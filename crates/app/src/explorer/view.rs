@@ -1232,7 +1232,7 @@ impl Explorer {
         let sync = self.cloud.snapshot();
         let shares = lists_shares(self.current_path());
         let (color_rules, rules_on) = {
-            let s = crate::settings::SettingsStore::global(cx).read(cx).settings;
+            let s = &crate::settings::SettingsStore::global(cx).read(cx).settings;
             (s.color_rules.clone(), s.color_rules_enabled)
         };
         // Skip the cursor ring when the only selected item is the cursor, to avoid doubling the
@@ -1442,7 +1442,7 @@ impl Explorer {
         let cursor = self.cursor;
         let shares = lists_shares(self.current_path());
         let (color_rules, rules_on) = {
-            let s = crate::settings::SettingsStore::global(cx).read(cx).settings;
+            let s = &crate::settings::SettingsStore::global(cx).read(cx).settings;
             (s.color_rules.clone(), s.color_rules_enabled)
         };
         let single = self.selection.len() <= 1;
@@ -1848,7 +1848,7 @@ impl Explorer {
     ) -> AnyElement {
         let entry = &hit.entry;
         let (color_rules, rules_on) = {
-            let s = crate::settings::SettingsStore::global(cx).read(cx).settings;
+            let s = &crate::settings::SettingsStore::global(cx).read(cx).settings;
             (s.color_rules.clone(), s.color_rules_enabled)
         };
         let parent = Path::new(&*hit.rel)

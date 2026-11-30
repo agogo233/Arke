@@ -460,12 +460,8 @@ impl Workspace {
             let exts_sub = cx.subscribe_in(&exts, window, Self::on_rule_exts_input);
             if let Some(ix) = target {
                 let rule = &rules[ix];
-                name.write(cx, |i: &mut TextInput, cx| {
-                    i.replace_text(rule.name.clone(), cx)
-                });
-                exts.write(cx, |i: &mut TextInput, cx| {
-                    i.replace_text(rule.exts.clone(), cx)
-                });
+                name.update(cx, |i, cx| i.replace_text(rule.name.clone(), cx));
+                exts.update(cx, |i, cx| i.replace_text(rule.exts.clone(), cx));
             }
             RuleEdit {
                 target: std::cell::Cell::new(target),
@@ -4123,7 +4119,7 @@ fn color_rules_section(
             Icon::Bolt,
             t!("settings.color_rules_enabled_rule"),
             None,
-            switch("rule-enabled", is_enabled, |st| {
+            switch("rule-enabled", is_enabled, move |st| {
                 if let Some(r) = st.color_rules.get_mut(target) {
                     r.enabled = !r.enabled;
                 }

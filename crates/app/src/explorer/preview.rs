@@ -2547,7 +2547,7 @@ impl Explorer {
     )]
     pub(super) fn preview_column(&self, pane: gpui::Div, cx: &mut Context<Self>) -> AnyElement {
         let (color_rules, rules_on) = {
-            let s = crate::settings::SettingsStore::global(cx).read(cx).settings;
+            let s = &crate::settings::SettingsStore::global(cx).read(cx).settings;
             (s.color_rules.clone(), s.color_rules_enabled)
         };
         // Several selected: previewing the cursor item means little, show a summary instead.
@@ -4188,7 +4188,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (color_rules, rules_on) = {
-            let s = crate::settings::SettingsStore::global(cx).read(cx).settings;
+            let s = &crate::settings::SettingsStore::global(cx).read(cx).settings;
             (s.color_rules.clone(), s.color_rules_enabled)
         };
         let open = || {

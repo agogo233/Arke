@@ -368,7 +368,7 @@ impl Explorer {
         let here = self.current_path().map(Path::to_path_buf);
         let shares = super::view::lists_shares(Some(&dir));
         let (color_rules, rules_on) = {
-            let s = crate::settings::SettingsStore::global(cx).read(cx).settings;
+            let s = &crate::settings::SettingsStore::global(cx).read(cx).settings;
             (s.color_rules.clone(), s.color_rules_enabled)
         };
         // System icons for .exe/.lnk/.ico like the middle column, loaded after it so they don't
