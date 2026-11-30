@@ -78,6 +78,33 @@ jobs:
           cargo xtask build nightly --arch x64
           ls -l dist
 
+      - name: give the portable exe a stable name (drop the nightly version)
+        shell: pwsh
+        run: |
+          # The artifact should unpack to a fixed name, not arke-<version>-nightly.<date>.exe; the
+          # version stays in the exe's embedded resources. Rename the exe and its .sha256 (whose
+          # first line names the file it hashes, so rewrite that too).
+          $exe = @(Get-ChildItem -Path dist -File |
+                   Where-Object { $_.Name -match '^arke-.*\.exe$' -and $_.Name -notmatch '-setup' })
+          if ($exe.Count -ne 1) {
+            throw "expected one portable exe to rename, found $($exe.Count)"
+          }
+          $sha = @(Get-ChildItem -Path dist -File |
+                   Where-Object { $_.Name -eq "$($exe[0].Name).sha256" })
+          if ($sha.Count -ne 1) {
+            throw "expected one sha256 to rename, found $($sha.Count)"
+          }
+          $content = Get-Content -Path $sha[0].FullName -Raw
+          $content = $content -replace [regex]::Escape($exe[0].Name), 'arke.exe'
+          Set-Content -Path $sha[0].FullName -Value $content -NoNewline -Encoding utf8
+          Rename-Item -Path $exe[0].FullName -NewName 'arke.exe'
+          Rename-Item -Path $sha[0].FullName -NewName 'arke.exe.sha256'
+          Write-Host "renamed $($exe[0].Name) -> arke.exe"
+          Get-ChildItem -Path dist -File |
+            Select-Object -ExpandProperty Name |
+            Sort-Object |
+            ForEach-Object { Write-Host "  $_" }
+
       - name: check the package is complete
         shell: pwsh
         run: |
@@ -85,8 +112,8 @@ jobs:
           $names = $all | Select-Object -ExpandProperty Name | Sort-Object
           Write-Host "dist contents ($($all.Count) files):"
           $names | ForEach-Object { Write-Host "  $_" }
-          $exe   = @($all | Where-Object { $_.Name -match '^arke-.*\.exe$' -and $_.Name -notmatch '-setup' })
-          $sha   = @($all | Where-Object { $_.Name -match '\.exe\.sha256$' -and $_.Name -notmatch '-setup' })
+          $exe   = @($all | Where-Object { $_.Name -eq 'arke.exe' })
+          $sha   = @($all | Where-Object { $_.Name -eq 'arke.exe.sha256' })
           $notes = @($all | Where-Object { $_.Name -match '^arke-.*\.md$' })
           $lic   = $all | Where-Object { $_.Name -eq 'THIRD_PARTY_LICENSES.md' }
           $setup = @($all | Where-Object { $_.Name -match '-setup\.exe$' })
