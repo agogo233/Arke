@@ -1926,6 +1926,7 @@ impl Explorer {
         scroll: &gpui::ScrollHandle,
         bars: office::SheetBars,
         frame_ratio: f32,
+        settings: &crate::settings::Settings,
     ) -> AnyElement {
         match &preview.body {
             // Give the element the frame's aspect ratio; otherwise GPUI sizes by the image's own
@@ -1971,7 +1972,7 @@ impl Explorer {
                 .child(super::markdown_view::markdown(text, false))
                 .into_any_element(),
             PreviewBody::Folder { entries, total } => {
-                Self::folder_list(&preview.path, entries, *total, scroll, None)
+                Self::folder_list(&preview.path, entries, *total, scroll, None, settings)
             }
             PreviewBody::Document(doc) => office::document_body(doc, false, scroll),
             PreviewBody::Workbook(view) => office::sheet_grid(view, false, scroll, Some(bars)),
@@ -2034,8 +2035,9 @@ impl Explorer {
         total: usize,
         scroll: &gpui::ScrollHandle,
         cx: Option<&mut Context<Self>>,
+        settings: &crate::settings::Settings,
     ) -> AnyElement {
-        Self::folder_list_at(dir, entries, total, None, scroll, cx)
+        Self::folder_list_at(dir, entries, total, None, scroll, cx, settings)
     }
 
     /// [`folder_list`](Self::folder_list); `zoom` is Quick Look's text scale (`None` in the
@@ -2046,7 +2048,8 @@ impl Explorer {
         total: usize,
         zoom: Option<f32>,
         scroll: &gpui::ScrollHandle,
-        mut cx: Option<&mut Context<Self>>,
+        cx: Option<&mut Context<Self>>,
+        settings: &crate::settings::Settings,
     ) -> AnyElement {
         let scale = zoom.unwrap_or(1.);
         if entries.is_empty() {
@@ -2073,7 +2076,13 @@ impl Explorer {
                     .items_center()
                     .gap(theme::s_8())
                     .rounded(theme::r_8())
-                    .when(entry.is_hidden(), |d| d.text_color(theme::text_subtle()))
+                    .text_color(super::view::row_rule_tint(settings, entry).unwrap_or(
+                        if entry.is_hidden() {
+                            theme::text_subtle()
+                        } else {
+                            theme::text()
+                        },
+                    ))
                     .child(kind_icon(file_kind(entry), theme::icon() * scale))
                     .child(
                         div()
@@ -2526,6 +2535,7 @@ impl Explorer {
         reason = "Layouts for each kind (no selection, archive, folder, other) are kept together for easy comparison"
     )]
     pub(super) fn preview_column(&self, pane: gpui::Div, cx: &mut Context<Self>) -> AnyElement {
+        let settings = crate::settings::SettingsStore::global(cx).read(cx);
         // Several selected: previewing the cursor item means little, show a summary instead.
         if self.selection.len() > 1 && !self.search.mode {
             return self.selection_summary(pane);
@@ -2567,7 +2577,14 @@ impl Explorer {
                     &drag,
                 ),
                 PreviewBody::Folder { entries, total } => Self::with_preview_scrollbar(
-                    Self::folder_list(&preview.path, entries, *total, &scroll, Some(cx)),
+                    Self::folder_list(
+                        &preview.path,
+                        entries,
+                        *total,
+                        &scroll,
+                        Some(cx),
+                        &settings.settings,
+                    ),
                     &scroll,
                     &drag,
                 ),
@@ -2723,6 +2740,7 @@ impl Explorer {
                                     Rc::clone(&self.previewer.hscrollbar),
                                 ),
                                 f32::from(shown.width) / f32::from(shown.height).max(1.),
+                                &settings.settings,
                             );
                             if Self::scrolls(&preview.body) {
                                 // A table reaches past the frame sideways: its own bar.
@@ -4153,6 +4171,7 @@ impl Explorer {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let settings = crate::settings::SettingsStore::global(cx).read(cx);
         let open = || {
             open_button(
                 "ql-empty-open",
@@ -4286,6 +4305,7 @@ impl Explorer {
                         Some(zoom),
                         &self.previewer.look_scroll,
                         None,
+                        &settings.settings,
                     ),
                     _ => Self::preview_body(
                         preview,
@@ -4295,6 +4315,7 @@ impl Explorer {
                             Rc::clone(&self.previewer.look_hscrollbar),
                         ),
                         PANE_IMAGE_RATIO,
+                        &settings.settings,
                     ),
                 };
                 let body = if Self::scrolls(&preview.body) {

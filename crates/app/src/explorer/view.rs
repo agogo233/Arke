@@ -1231,6 +1231,7 @@ impl Explorer {
         let in_cloud = self.current_path().is_some_and(|p| self.in_cloud(p));
         let sync = self.cloud.snapshot();
         let shares = lists_shares(self.current_path());
+        let settings = crate::settings::SettingsStore::global(cx).read(cx);
         // Skip the cursor ring when the only selected item is the cursor, to avoid doubling the
         // selection background.
         let single = self.selection.len() <= 1;
@@ -1266,11 +1267,13 @@ impl Explorer {
                         self.item_a11y_label(entry)
                     })
                     .map(|row| self.tree_a11y(ix, entry, row, cx))
-                    .text_color(if entry.is_hidden() {
-                        theme::text_subtle()
-                    } else {
-                        theme::text()
-                    })
+                    .text_color(row_rule_tint(&settings.settings, entry).unwrap_or(
+                        if entry.is_hidden() {
+                            theme::text_subtle()
+                        } else {
+                            theme::text()
+                        },
+                    ))
                     // Cut items pending paste are drawn semi-transparent, like Explorer.
                     .when(is_cut, |d| d.opacity(0.5))
                     .child(
@@ -1435,6 +1438,7 @@ impl Explorer {
         let images = self.media_for(&entries, start..end, true, cx);
         let cursor = self.cursor;
         let shares = lists_shares(self.current_path());
+        let settings = crate::settings::SettingsStore::global(cx).read(cx);
         let single = self.selection.len() <= 1;
         let renaming = self
             .renaming
@@ -1489,7 +1493,13 @@ impl Explorer {
                             .pt(theme::s_4())
                             .px(theme::s_4())
                             .gap(theme::s_4())
-                            .when(entry.is_hidden(), |d| d.text_color(theme::text_subtle()))
+                            .text_color(row_rule_tint(&settings.settings, entry).unwrap_or(
+                                if entry.is_hidden() {
+                                    theme::text_subtle()
+                                } else {
+                                    theme::text()
+                                },
+                            ))
                             .when(cut.get(k).copied().unwrap_or(false), |d| d.opacity(0.5))
                             .child(
                                 div()
@@ -1831,6 +1841,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let entry = &hit.entry;
+        let settings = crate::settings::SettingsStore::global(cx).read(cx);
         let parent = Path::new(&*hit.rel)
             .parent()
             .filter(|p| !p.as_os_str().is_empty());
@@ -1844,6 +1855,7 @@ impl Explorer {
         // As in a folder's rows: no ring when the cursor is the only selected item.
         let is_cursor = cursor == Some(ix) && !(is_selected && self.search_selected_count() <= 1);
         self.row_shell(ix, is_selected, is_cursor, focused, cx)
+            .text_color(row_rule_tint(&settings.settings, entry).unwrap_or(theme::text()))
             .a11y_item(ix, is_selected, cursor == Some(ix), || {
                 let modified = entry.modified.map(|t| shell.format_time(t));
                 let content = hit
@@ -3665,6 +3677,17 @@ pub(crate) fn listed_visual(
 /// Whether `dir` is a server whose items are its shares (see [`listed_visual`]).
 pub(crate) fn lists_shares(dir: Option<&Path>) -> bool {
     dir.and_then(arke_core::net::share_server).is_some()
+}
+
+/// Tint for a row from the color rules: the first enabled matching rule
+/// (`arke_core::color_rule`); `None` when the master switch is off or nothing
+/// matches, so the caller falls back to its baseline (hidden dimming, plain text).
+pub(crate) fn row_rule_tint(
+    settings: &crate::settings::Settings,
+    entry: &Entry,
+) -> Option<gpui::Rgba> {
+    arke_core::color_rule::resolve(&settings.color_rules, settings.color_rules_enabled, entry)
+        .map(crate::theme::hex)
 }
 
 fn plain_visual(

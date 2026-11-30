@@ -473,7 +473,9 @@ pub(crate) struct Palette {
     kind_c: f32,
 }
 
-const fn hex(v: u32) -> Rgba {
+/// An RGB color as a 24-bit `0xRRGGBB` value (alpha 1), like the rule tints in
+/// `settings.json`.
+pub const fn hex(v: u32) -> Rgba {
     Rgba {
         r: ((v >> 16) & 0xff) as f32 / 255.,
         g: ((v >> 8) & 0xff) as f32 / 255.,
