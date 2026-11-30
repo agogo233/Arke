@@ -1,0 +1,387 @@
+//! Rule-based row tints, ported from Pulse's `color_rule` semantics: the first
+//! enabled rule that matches an entry wins and tints its whole row.
+
+use std::time::{Duration, SystemTime};
+
+use serde::{Deserialize, Serialize};
+
+use crate::entry::{Entry, EntryKind};
+
+const MB: u64 = 1_048_576;
+const GB: u64 = 1_073_741_824;
+
+/// Which entries a rule applies to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorRuleScope {
+    Files,
+    Folders,
+    /// Default: files and folders alike.
+    #[default]
+    Both,
+}
+
+/// Size band, like Pulse's: `1-10mb` is inclusive at both ends, the
+/// "greater than" bands are strict.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorRuleSize {
+    #[default]
+    Any,
+    Empty,
+    Lt1Mb,
+    M1To10Mb,
+    Gt10Mb,
+    Gt100Mb,
+    Gt1Gb,
+}
+
+/// Recency band on the entry's last-write time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorRuleDate {
+    #[default]
+    Any,
+    Last7Days,
+    Last30Days,
+    Last90Days,
+}
+
+fn default_enabled() -> bool {
+    true
+}
+
+/// One row-tint rule. Empty `name` and `exts` and zero `attrs` are unconstrained.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ColorRule {
+    /// Active unless disabled, like Pulse's rules.
+    #[serde(default = "default_enabled")]
+    pub enabled: bool,
+    pub scope: ColorRuleScope,
+    /// Name pattern: a case-insensitive substring without `*`/`?`, a whole-name
+    /// wildcard with them. Empty = match every name.
+    pub name: String,
+    /// Semicolon-separated extensions ("jpg;png"; ".jpg" also reads as "jpg"),
+    /// case-insensitive. Empty = match every extension.
+    pub exts: String,
+    pub size: ColorRuleSize,
+    pub date: ColorRuleDate,
+    /// `FILE_ATTRIBUTE_*` mask: the rule matches when at least one of these bits
+    /// is set on the entry (OR semantics). Zero = unconstrained.
+    pub attrs: u32,
+    /// RGB tint, Pulse palette values (e.g. 0x22C55E).
+    pub color: u32,
+}
+
+impl Default for ColorRule {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            scope: ColorRuleScope::Both,
+            name: String::new(),
+            exts: String::new(),
+            size: ColorRuleSize::Any,
+            date: ColorRuleDate::Any,
+            attrs: 0,
+            color: 0,
+        }
+    }
+}
+
+/// Tint for one entry: master switch off or no enabled matching rule is `None`.
+/// Rules are tried in list order; the first hit wins.
+pub fn resolve(rules: &[ColorRule], master_enabled: bool, entry: &Entry) -> Option<u32> {
+    if !master_enabled {
+        return None;
+    }
+    resolve_at(rules, entry, SystemTime::now())
+}
+
+/// [`resolve`] with the clock supplied, so tests can fix "now".
+pub fn resolve_at(rules: &[ColorRule], entry: &Entry, now: SystemTime) -> Option<u32> {
+    for rule in rules {
+        if !rule.enabled {
+            continue;
+        }
+        if !scope_allows(rule.scope, entry) {
+            continue;
+        }
+        if !rule.name.is_empty() && !name_matches(&rule.name, &entry.name) {
+            continue;
+        }
+        if !rule.exts.is_empty() && !exts_match(&rule.exts, entry) {
+            continue;
+        }
+        if !size_matches(rule.size, entry.size) {
+            continue;
+        }
+        if !date_matches(rule.date, entry.modified, now) {
+            continue;
+        }
+        if !attrs_match(rule.attrs, entry.attributes) {
+            continue;
+        }
+        return Some(rule.color);
+    }
+    None
+}
+
+/// Folder-or-folder-link, like navigation: [`Entry::is_dir_like`].
+pub fn scope_allows(scope: ColorRuleScope, entry: &Entry) -> bool {
+    match scope {
+        ColorRuleScope::Both => true,
+        ColorRuleScope::Files => !entry.is_dir_like(),
+        ColorRuleScope::Folders => entry.is_dir_like(),
+    }
+}
+
+/// Case-insensitive: without `*`/`?` the pattern is a substring of the name
+/// (Pulse's KMP branch), with them a whole-name wildcard.
+pub fn name_matches(pattern: &str, name: &str) -> bool {
+    if pattern.contains('*') || pattern.contains('?') {
+        return wildcard_match(pattern, name);
+    }
+    name.to_lowercase().contains(&pattern.to_lowercase())
+}
+
+/// Whole-name `*`/`?` matching, case-insensitive on both sides; `.` and `/` get
+/// no special treatment, like Pulse.
+pub fn wildcard_match(pattern: &str, name: &str) -> bool {
+    let pattern: Vec<char> = pattern.chars().flat_map(|c| c.to_lowercase()).collect();
+    let name: Vec<char> = name.chars().flat_map(|c| c.to_lowercase()).collect();
+    let mut star: Option<usize> = None;
+    let (mut pi, mut si, mut match_at) = (0usize, 0usize, 0usize);
+    while si < name.len() {
+        if pi < pattern.len() && pattern[pi] == '*' {
+            star = Some(pi);
+            pi += 1;
+            match_at = si;
+        } else if pi < pattern.len() && (pattern[pi] == '?' || pattern[pi] == name[si]) {
+            pi += 1;
+            si += 1;
+        } else if let Some(at) = star {
+            pi = at + 1;
+            match_at += 1;
+            si = match_at;
+        } else {
+            return false;
+        }
+    }
+    while pi < pattern.len() && pattern[pi] == '*' {
+        pi += 1;
+    }
+    pi == pattern.len()
+}
+
+/// Semicolon list ("jpg;png", ".jpg" also reads as "jpg"), case-insensitive.
+/// The entry's extension is Arke's [`Entry::extension`]: lowercase without the
+/// dot, empty for folders and dot-prefixed names.
+pub fn exts_match(list: &str, entry: &Entry) -> bool {
+    let ext = entry.extension();
+    if ext.is_empty() {
+        return false;
+    }
+    list.split(';').any(|item| {
+        let item = item.trim();
+        item.eq_ignore_ascii_case(ext) || item.trim_start_matches('.').eq_ignore_ascii_case(ext)
+    })
+}
+
+/// Pulse's bands: `1-10mb` is inclusive at both ends, "greater than" is strict.
+pub fn size_matches(size: ColorRuleSize, bytes: u64) -> bool {
+    match size {
+        ColorRuleSize::Any => true,
+        ColorRuleSize::Empty => bytes == 0,
+        ColorRuleSize::Lt1Mb => bytes < MB,
+        ColorRuleSize::M1To10Mb => (MB..=10 * MB).contains(&bytes),
+        ColorRuleSize::Gt10Mb => bytes > 10 * MB,
+        ColorRuleSize::Gt100Mb => bytes > 100 * MB,
+        ColorRuleSize::Gt1Gb => bytes > GB,
+    }
+}
+
+/// The entry's last-write time within `N` days of `now`. An unknown time never
+/// matches; a time in the future does.
+pub fn date_matches(
+    date: ColorRuleDate,
+    modified: Option<SystemTime>,
+    now: SystemTime,
+) -> bool {
+    let days = match date {
+        ColorRuleDate::Any => return true,
+        ColorRuleDate::Last7Days => 7,
+        ColorRuleDate::Last30Days => 30,
+        ColorRuleDate::Last90Days => 90,
+    };
+    let when = match modified {
+        Some(when) => when,
+        None => return false,
+    };
+    let cutoff = match now.checked_sub(Duration::from_secs(days * 86_400)) {
+        Some(cutoff) => cutoff,
+        None => return false,
+    };
+    when >= cutoff
+}
+
+/// OR semantics: at least one of the mask's bits must be set; a zero mask is
+/// unconstrained.
+pub fn attrs_match(mask: u32, attributes: u32) -> bool {
+    mask == 0 || attributes & mask != 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::UNIX_EPOCH;
+
+    fn file(name: &str, size: u64, attrs: u32) -> Entry {
+        Entry::new(name, EntryKind::File, size, None, attrs)
+    }
+
+    fn folder(name: &str) -> Entry {
+        Entry::new(name, EntryKind::Dir, 0, None, 0)
+    }
+
+    fn rule() -> ColorRule {
+        ColorRule::default()
+    }
+
+    #[test]
+    fn name_substring_is_case_insensitive() {
+        assert!(name_matches("report", "My_REPORT.pdf"));
+        assert!(name_matches("报告", "季度报告-final.docx"));
+        assert!(!name_matches("xyz", "abc"));
+        assert!(name_matches("", "anything"));
+    }
+
+    #[test]
+    fn wildcards_match_whole_name() {
+        assert!(wildcard_match("*final*", "季度报告-final.docx"));
+        assert!(wildcard_match("a?c", "abc"));
+        assert!(!wildcard_match("a?c", "abbc"));
+        assert!(wildcard_match("*.pdf", "x.PDF"));
+        assert!(wildcard_match("?", "a"));
+        assert!(!wildcard_match("?", ""));
+        assert!(wildcard_match("**", "anything"));
+        assert!(wildcard_match("a**b", "ab"));
+        assert!(wildcard_match("", ""));
+        assert!(wildcard_match("*", ""));
+        assert!(wildcard_match("x*", "x"));
+    }
+
+    #[test]
+    fn exts_split_semicolons_and_dot_variants() {
+        let f = file("Screenshot_11-28.png", 1, 0);
+        assert!(exts_match("jpg;png", &f));
+        assert!(exts_match("jpg; PNG", &f));
+        assert!(exts_match(".png", &f));
+        assert!(exts_match("PNG", &f));
+        assert!(!exts_match("jpg", &f));
+        assert!(!exts_match("", &f));
+    }
+
+    #[test]
+    fn dotfiles_and_folders_have_no_extension() {
+        assert!(!exts_match("gitignore", &file(".gitignore", 1, 0)));
+        assert!(!exts_match("txt", &file("file.", 1, 0)));
+        assert!(!exts_match("txt", &folder("docs")));
+    }
+
+    #[test]
+    fn size_bands_match_pulse_boundaries() {
+        assert!(size_matches(ColorRuleSize::Empty, 0));
+        assert!(!size_matches(ColorRuleSize::Empty, 1));
+        assert!(size_matches(ColorRuleSize::Lt1Mb, MB - 1));
+        assert!(!size_matches(ColorRuleSize::Lt1Mb, MB));
+        assert!(size_matches(ColorRuleSize::M1To10Mb, MB));
+        assert!(size_matches(ColorRuleSize::M1To10Mb, 10 * MB));
+        assert!(!size_matches(ColorRuleSize::M1To10Mb, 10 * MB + 1));
+        assert!(!size_matches(ColorRuleSize::Gt10Mb, 10 * MB));
+        assert!(size_matches(ColorRuleSize::Gt10Mb, 10 * MB + 1));
+        assert!(size_matches(ColorRuleSize::Gt100Mb, 100 * MB + 1));
+        assert!(!size_matches(ColorRuleSize::Gt100Mb, 100 * MB));
+        assert!(size_matches(ColorRuleSize::Gt1Gb, GB + 1));
+        assert!(!size_matches(ColorRuleSize::Gt1Gb, GB));
+        assert!(size_matches(ColorRuleSize::Any, 12345));
+    }
+
+    #[test]
+    fn date_bands_include_the_future_but_not_unknown() {
+        let now = UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+        let days_ago = |d: i64| Some(now - Duration::from_secs(d * 86_400));
+        assert!(date_matches(ColorRuleDate::Last7Days, days_ago(3), now));
+        assert!(!date_matches(ColorRuleDate::Last7Days, days_ago(8), now));
+        assert!(date_matches(ColorRuleDate::Last7Days, days_ago(-2), now));
+        assert!(!date_matches(ColorRuleDate::Last7Days, None, now));
+        assert!(date_matches(ColorRuleDate::Any, None, now));
+        assert!(date_matches(ColorRuleDate::Last90Days, days_ago(89), now));
+    }
+
+    #[test]
+    fn attrs_are_or_semantics() {
+        assert!(attrs_match(0, 0));
+        assert!(attrs_match(0x2, 0x2 | 0x4));
+        assert!(!attrs_match(0x20 | 0x4000, 0x2 | 0x4));
+        assert!(attrs_match(0x2 | 0x20, 0x2 | 0x4));
+    }
+
+    #[test]
+    fn scope_covers_files_and_folders() {
+        let f = file("a.txt", 1, 0);
+        let d = folder("docs");
+        assert!(scope_allows(ColorRuleScope::Both, &f));
+        assert!(scope_allows(ColorRuleScope::Both, &d));
+        assert!(scope_allows(ColorRuleScope::Files, &f));
+        assert!(!scope_allows(ColorRuleScope::Files, &d));
+        assert!(!scope_allows(ColorRuleScope::Folders, &f));
+        assert!(scope_allows(ColorRuleScope::Folders, &d));
+        let link = Entry::new("lnk", EntryKind::Link { is_dir: true }, 0, None, 0);
+        assert!(scope_allows(ColorRuleScope::Folders, &link));
+    }
+
+    #[test]
+    fn first_matching_enabled_rule_wins() {
+        let f = file("report_final.pdf", 2 * MB, 0);
+        let mut wide = rule();
+        wide.color = 0xaabbcc;
+        let mut narrow = rule();
+        narrow.name = "report".into();
+        narrow.color = 0x112233;
+        assert_eq!(resolve_at(&[wide.clone(), narrow.clone()], &f, UNIX_EPOCH), Some(0xaabbcc));
+        assert_eq!(resolve_at(&[narrow, wide], &f, UNIX_EPOCH), Some(0x112233));
+    }
+
+    #[test]
+    fn master_switch_off_never_tints() {
+        let r = rule();
+        assert_eq!(resolve(&[r], false, &file("a", 1, 0)), None);
+    }
+
+    #[test]
+    fn disabled_rules_are_skipped() {
+        let mut r = rule();
+        r.enabled = false;
+        assert_eq!(resolve(&[r], true, &file("a", 1, 0)), None);
+    }
+
+    #[test]
+    fn empty_rules_never_tint() {
+        assert_eq!(resolve(&[], true, &file("a", 1, 0)), None);
+    }
+
+    #[test]
+    fn rule_json_round_trips_with_defaults() {
+        let r = ColorRule::default();
+        let json = serde_json::to_string(&r).unwrap();
+        assert!(json.contains("\"scope\":\"both\""));
+        assert!(json.contains("\"size\":\"any\""));
+        assert!(json.contains("\"date\":\"any\""));
+        assert_eq!(serde_json::from_str::<ColorRule>(&json).unwrap(), r);
+        // Old settings without the field: every field defaults, enabled stays on.
+        let d = serde_json::from_str::<ColorRule>("{}").unwrap();
+        assert_eq!(d, ColorRule::default());
+        assert!(d.enabled);
+    }
+}

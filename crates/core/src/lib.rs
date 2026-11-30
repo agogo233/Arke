@@ -96,6 +96,7 @@ pub use arke_formats::{exif, highlight, markdown, office, text, text_lines};
 
 pub mod archive;
 pub mod collate;
+pub mod color_rule;
 pub mod compare;
 pub mod content;
 pub mod dirsize;
