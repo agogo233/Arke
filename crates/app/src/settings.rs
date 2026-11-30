@@ -47,8 +47,9 @@ pub(crate) enum PinSlot {
     List(usize),
 }
 
-/// A sidebar section. Favorites, This PC and Network collapse to their heading; Home (its row and
-/// tiles) never collapses, nor do the tabs. Home, Favorites and This PC can be hidden (#323).
+/// A sidebar section. Favorites, This PC and Network collapse to their heading; Home (its row)
+/// never collapses, nor do the tabs. Home, Favorites and This PC can be hidden (#323); the tiles
+/// belong to Favorites.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum SidebarSection {
@@ -306,6 +307,9 @@ pub(crate) struct PropertiesPlace {
     pub(crate) width: f32,
     #[serde(default)]
     pub(crate) height: Option<f32>,
+    /// Scale of the monitor the size was saved on; absent in older files (then used as is).
+    #[serde(default)]
+    pub(crate) scale: Option<f32>,
 }
 
 /// Last window position and size in logical pixels. When maximized this is the restored size.
@@ -444,9 +448,11 @@ pub(crate) struct ColumnViewWidths {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum FolderOrder {
-    /// Folders always first, as in Windows Explorer.
+    /// Before files, as in File Explorer: first when ascending, last when descending.
     #[default]
     First,
+    /// Always first: on top in both directions (#499).
+    AlwaysFirst,
     /// Mixed with files.
     Mixed,
 }
@@ -470,10 +476,10 @@ impl Language {
     /// Locale for this option. `ARKE_LANG` always wins (tests, debugging).
     pub(crate) fn locale(self) -> String {
         if std::env::var_os("ARKE_LANG").is_some() {
-            return crate::win::ui_locale();
+            return crate::platform::sys::ui_locale();
         }
         match self {
-            Self::System => crate::win::ui_locale(),
+            Self::System => crate::platform::sys::ui_locale(),
             Self::ZhTw => "zh-TW".into(),
             Self::ZhCn => "zh-CN".into(),
             Self::En => "en".into(),
@@ -485,14 +491,8 @@ impl Language {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum Density {
-    Compact,
-    #[default]
-    Standard,
-    Comfortable,
-}
+// The density setting is the theme's: it sets row heights and the room around the paper.
+pub(crate) use arke_ui::theme::Density;
 
 /// How long reading a drive's whole file table through the index service took (Properties).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -522,7 +522,7 @@ impl TableTime {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-#[allow(
+#[expect(
     clippy::struct_excessive_bools,
     reason = "one bool per on/off setting in settings.json"
 )]
@@ -550,9 +550,10 @@ pub(crate) struct Settings {
     pub(crate) density: Density,
     /// Preview pane on the right.
     pub(crate) preview_pane: bool,
-    /// Space hands the item to QuickLook (QL-Win) instead of Arke's Quick Look (offered only
-    /// when it is installed).
-    pub(crate) space_quicklook: bool,
+    /// External preview program: Space hands the item to this command line instead of opening
+    /// Arke's Quick Look (`external.rs`). Empty: off. Before 0.10 `space_quicklook` (see
+    /// `legacy_tools::migrate`).
+    pub(crate) external_preview: String,
     /// Ctrl+T searches the whole PC. Needs an index, off by default.
     pub(crate) global_search: bool,
     /// Global search skips build and package cache folders (`node_modules`, Rust `target`, ...).
@@ -591,7 +592,8 @@ pub(crate) struct Settings {
     /// The collapsed sidebar opens over the content while the pointer rests on it (#122).
     pub(crate) sidebar_peek: bool,
     /// This PC's tree opens down to the current folder and scrolls to it (#241); off, the tree
-    /// only opens where the user opens it (#299).
+    /// only opens where the user opens it (#299). Off for new installs, as in File Explorer
+    /// (#416); a settings file that stores a value keeps it.
     pub(crate) sidebar_follow: bool,
     /// Sidebar sections collapsed to their heading. Before 0.8 only This PC could collapse
     /// (`this_pc_collapsed`, see [`Settings::migrate_this_pc_collapsed`]).
@@ -637,7 +639,7 @@ pub(crate) struct Settings {
     pub(crate) remember_folder_views: bool,
     /// Keep running in the background after the last window closes, for faster reopening.
     pub(crate) keep_running: bool,
-    /// Show folders opened from anywhere in Arke instead of File Explorer (`win_takeover.rs`).
+    /// Show folders opened from anywhere in Arke instead of File Explorer (`platform/src/windows/takeover.rs`).
     /// Only while Arke runs in the background; needs `keep_running`.
     pub(crate) open_folders_in_arke: bool,
     /// With `open_folders_in_arke`, Win+E and File Explorer started from the taskbar or Start
@@ -652,10 +654,10 @@ pub(crate) struct Settings {
     /// A two-finger swipe left or right on a precision touchpad goes back or forward (#70).
     pub(crate) swipe_nav: bool,
     /// Same-drive Recycle Bin moves done directly instead of through the Windows
-    /// engine (`win_fast_recycle.rs`).
+    /// engine (`platform/src/windows/fast_recycle.rs`).
     pub(crate) fast_recycle: bool,
     /// Copies of new items on local SSDs done by Arke, several files at once, instead of the
-    /// Windows engine (`win_fast_copy.rs`).
+    /// Windows engine (`platform/src/windows/fast_copy.rs`).
     pub(crate) fast_copy: bool,
     pub(crate) language: Language,
     /// Ask before moving to the Recycle Bin. Permanent deletes are always confirmed by Windows.
@@ -668,8 +670,10 @@ pub(crate) struct Settings {
     pub(crate) verify_copies: bool,
     /// Replace existing files when extracting an archive.
     pub(crate) overwrite_on_extract: bool,
-    /// Hand copies and moves to TeraCopy (offered only when it is installed).
-    pub(crate) use_teracopy: bool,
+    /// External copy program: copies and moves go to this command line instead of Arke's engine
+    /// (`external.rs`). Empty: off. Before 0.10 `use_teracopy` (see
+    /// `legacy_tools::migrate`).
+    pub(crate) external_copy: String,
     /// Double click on empty list space goes up one level.
     pub(crate) double_click_up: bool,
     /// Compute folder sizes in the background (local disks only).
@@ -719,7 +723,7 @@ pub(crate) struct Settings {
     pub(crate) decimal_sizes: bool,
     /// Notification area icon while running in the background.
     pub(crate) tray_icon: bool,
-    /// Arke context menu entries turned off (keys from `workspace_menuprefs.rs`).
+    /// Arke context menu entries turned off (keys from `workspace/menuprefs.rs`).
     pub(crate) menu_hidden: Vec<String>,
     /// Arke context menu entries in the order dragged to in Settings › Context menu (keys from
     /// `menu_order::DEFAULT`), empty for the built-in order. Unknown keys are ignored and missing
@@ -728,17 +732,19 @@ pub(crate) struct Settings {
     /// Windows commands pinned to the main menu from "More options" (`explorer_menu::pin_key` keys, in pin order).
     pub(crate) menu_pinned: Vec<String>,
     /// Where each pinned command comes from, learned from the menus seen
-    /// (`win_menu_parts::MenuHandler::owner`): an extension's class id, `verb:<verb>` for a
+    /// (`shell::MenuHandler::owner`): an extension's class id, `verb:<verb>` for a
     /// registry command, `command:{CLSID}` for a packaged app's, `-` for none of those (left to
     /// the whole Windows menu). Empty: learned by an older version, learned again. Lets a pinned
     /// command show before the whole Windows menu is read (#129, #278).
     pub(crate) menu_pin_owners: std::collections::BTreeMap<String, String>,
     /// Packaged apps' pinned commands (`command:{CLSID}` owners): the item kinds they are for,
-    /// from the app's manifest and the menus they were seen in (`win_menu_parts::item_kind`).
+    /// from the app's manifest and the menus they were seen in (`item_kind` in
+    /// `platform/src/windows/menu_parts.rs`).
     pub(crate) menu_pin_types: std::collections::BTreeMap<String, Vec<String>>,
-    /// Extensions' pinned commands, by pin key: the item kinds (`win_menu_parts::item_kind`) the
-    /// extension showed them for when last read. An extension decides for itself whether it adds
-    /// an item, so its row is drawn ahead only where it showed last time (#278).
+    /// Extensions' pinned commands, by pin key: the item kinds (`item_kind` in
+    /// `platform/src/windows/menu_parts.rs`) the extension showed them for when last read. An
+    /// extension decides for itself whether it adds an item, so its row is drawn ahead only where
+    /// it showed last time (#278).
     pub(crate) menu_pin_seen: std::collections::BTreeMap<String, Vec<String>>,
     /// "More options" has shown, once, the line saying its pins keep a command in the main menu.
     pub(crate) pin_hint_seen: bool,
@@ -764,15 +770,15 @@ pub(crate) struct Settings {
     pub(crate) update_route: String,
     /// Windows' RedirectionGuard is on for every program on this PC (a policy): the copy Arke
     /// started again through the desktop shell still had it, so later starts don't try that
-    /// (`redirection_guard.rs`). Cleared by a start without it. Per machine: not exported.
+    /// (`platform/src/windows/redirection_guard.rs`). Cleared by a start without it. Per machine:
+    /// not exported.
     pub(crate) redirection_guard_by_policy: bool,
     /// What's new (`whats_new.rs`): open it after an update, and the version it last saw (`None`
     /// before Arke 0.4 recorded it).
     pub(crate) whats_new_auto: bool,
     pub(crate) whats_new_seen: Option<String>,
-    /// "Open with": custom apps (exe paths) and detected editors to hide.
+    /// "Open with": the apps (exe paths) the user added.
     pub(crate) open_with_extra: Vec<PathBuf>,
-    pub(crate) open_with_hidden: Vec<PathBuf>,
     /// Start in the background at Windows sign-in, via a shortcut in the Startup folder (no registry).
     pub(crate) autostart: bool,
     /// A shortcut in the Start menu (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Arke.lnk`),
@@ -780,6 +786,11 @@ pub(crate) struct Settings {
     pub(crate) start_menu: bool,
     /// The first-run card offering the Start menu shortcut was answered or dismissed.
     pub(crate) start_menu_offered: bool,
+    /// The setup guide (`workspace/welcome.rs`) was finished or skipped, so a first run doesn't
+    /// show it again; it still opens from Settings › About and the command palette.
+    pub(crate) onboarding_done: bool,
+    /// What's new has shown, once, the entry offering the setup guide to someone who updated.
+    pub(crate) onboarding_offered: bool,
     /// The tabs of the window used last (the first of `session_windows`), which versions before
     /// 0.7 read as the whole last session.
     pub(crate) session: Session,
@@ -793,7 +804,7 @@ pub(crate) struct Settings {
 }
 
 impl Default for Settings {
-    #[allow(clippy::too_many_lines, reason = "one line per setting")]
+    #[expect(clippy::too_many_lines, reason = "one line per setting")]
     fn default() -> Self {
         Self {
             pinned: Vec::new(),
@@ -807,7 +818,7 @@ impl Default for Settings {
             last_tab: LastTabAction::default(),
             density: Density::default(),
             preview_pane: false,
-            space_quicklook: false,
+            external_preview: String::new(),
             global_search: false,
             search_network: Vec::new(),
             search_network_auto: true,
@@ -828,7 +839,7 @@ impl Default for Settings {
             dark_shade: DarkShade::default(),
             sidebar_collapsed: false,
             sidebar_peek: false,
-            sidebar_follow: true,
+            sidebar_follow: false,
             collapsed_sections: Vec::new(),
             hidden_sections: Vec::new(),
             font: String::new(),
@@ -861,7 +872,7 @@ impl Default for Settings {
             queue_same_drive: true,
             verify_copies: false,
             overwrite_on_extract: false,
-            use_teracopy: false,
+            external_copy: String::new(),
             double_click_up: false,
             folder_sizes: true,
             hide_dotfiles: false,
@@ -902,13 +913,14 @@ impl Default for Settings {
             whats_new_auto: true,
             whats_new_seen: None,
             open_with_extra: Vec::new(),
-            open_with_hidden: Vec::new(),
             show_checkboxes: false,
             group_rows: false,
             details_tree: false,
             autostart: false,
             start_menu: false,
             start_menu_offered: false,
+            onboarding_done: false,
+            onboarding_offered: false,
             session: Session::default(),
             session_windows: Vec::new(),
             window: None,
@@ -928,6 +940,7 @@ impl Settings {
             !self.sort_descending,
             self.folders == FolderOrder::Mixed,
         )
+        .with_always_first(self.folders == FolderOrder::AlwaysFirst)
     }
 
     pub(crate) fn remember(&mut self, path: &Path) {
@@ -1267,7 +1280,7 @@ impl SettingsStore {
         let file = loaded.clone();
         // What this start found out about RedirectionGuard, written like any change.
         loaded.redirection_guard_by_policy =
-            crate::redirection_guard::remembered_policy(loaded.redirection_guard_by_policy);
+            crate::platform::sys::remembered_redirection_policy(loaded.redirection_guard_by_policy);
         for path in self.settings.recent.iter().rev() {
             loaded.remember(path);
         }
@@ -1360,7 +1373,7 @@ fn save_change(path: &Path, settings: &Settings, change: u64, written: &parking_
 
 /// `%APPDATA%\Arke\settings.json` (string handling only).
 pub(crate) fn default_path() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join("Arke").join("settings.json"))
+    crate::paths::settings_file()
 }
 
 /// Turns "Open folders in Arke" off in the settings file (for `--restore-explorer`, which runs
@@ -1427,6 +1440,9 @@ fn parse_settings(bytes: &[u8], path: &Path) -> Option<Settings> {
             settings.migrate_single_window(bytes);
             settings.migrate_this_pc_collapsed(bytes);
             settings.migrate_pin_owners(bytes);
+            // The TeraCopy and QuickLook switches of 0.9, which ran only on Windows.
+            #[cfg(windows)]
+            crate::legacy_tools::migrate(&mut settings, bytes);
             Some(settings)
         }
         Err(err) => {
@@ -1728,6 +1744,43 @@ mod tests {
         assert!(s.global_search && s.show_hidden);
     }
 
+    /// #499: "first", as 0.10 saved it, now means "before files" (File Explorer); "always_first" is
+    /// the new choice, and each gives its own sort spec.
+    #[test]
+    fn folder_order_is_read_and_reaches_the_sort_spec() {
+        let path = Path::new("settings.json");
+        let load = |json: &[u8]| parse_settings(json, path).unwrap();
+        let before = load(br#"{"folders": "first"}"#);
+        assert_eq!(before.folders, FolderOrder::First);
+        let spec = before.default_sort();
+        assert!(!spec.mixed && !spec.always_first);
+        assert!(
+            !SortSpec {
+                ascending: false,
+                ..spec
+            }
+            .folders_lead()
+        );
+        let always = load(br#"{"folders": "always_first"}"#);
+        assert_eq!(always.folders, FolderOrder::AlwaysFirst);
+        let spec = always.default_sort();
+        assert!(!spec.mixed && spec.always_first);
+        assert!(
+            SortSpec {
+                ascending: false,
+                ..spec
+            }
+            .folders_lead()
+        );
+        let mixed = load(br#"{"folders": "mixed"}"#);
+        assert!(mixed.default_sort().mixed);
+        assert_eq!(
+            load(b"{}").folders,
+            FolderOrder::First,
+            "File Explorer's by default"
+        );
+    }
+
     /// Changed shortcuts are written to the file and read back; files from before have none.
     #[test]
     fn changed_shortcuts_survive_a_save() {
@@ -1930,7 +1983,8 @@ mod tests {
     /// leaves the newer one in the file.
     #[test]
     fn an_older_write_never_replaces_a_newer_one() {
-        let dir = std::env::temp_dir().join(format!("arke-save-order-{}", std::process::id()));
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let dir = tmp_dir.path().to_path_buf();
         let path = dir.join("settings.json");
         let written = parking_lot::Mutex::new(0);
         let with_recent = |p: &str| Settings {
@@ -1946,7 +2000,6 @@ mod tests {
         save_change(&path, &with_recent(r"C:\newer"), 3, &written);
         assert_eq!(load(&path).unwrap().recent, [PathBuf::from(r"C:\newer")]);
         assert_eq!(*written.lock(), 3);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Settings saved before the Recycle Bin moved into the pinned list keep it pinned.
@@ -1957,6 +2010,26 @@ mod tests {
         let unpinned =
             parse_settings(br#"{"recycle_pinned": false}"#, Path::new("settings.json")).unwrap();
         assert!(!unpinned.recycle_pinned);
+    }
+
+    /// #416: the tree doesn't follow the folder on a new install, and a file that stores the
+    /// switch keeps it, either way.
+    #[test]
+    fn sidebar_follow_is_off_unless_the_file_says_otherwise() {
+        assert!(!Settings::default().sidebar_follow);
+        let read = |json: &[u8]| parse_settings(json, Path::new("settings.json")).unwrap();
+        assert!(!read(b"{}").sidebar_follow, "no value stored");
+        assert!(read(br#"{"sidebar_follow": true}"#).sidebar_follow);
+        assert!(!read(br#"{"sidebar_follow": false}"#).sidebar_follow);
+        let on = Settings {
+            sidebar_follow: true,
+            ..Settings::default()
+        };
+        let bytes = serde_json::to_vec(&on).unwrap();
+        assert!(
+            read(&bytes).sidebar_follow,
+            "written, so stored from then on"
+        );
     }
 
     #[test]
@@ -2152,7 +2225,8 @@ mod tests {
 
     #[test]
     fn round_trips_and_tolerates_missing_fields() {
-        let dir = std::env::temp_dir().join(format!("arke-settings-test-{}", std::process::id()));
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let dir = tmp_dir.path().to_path_buf();
         let path = dir.join("settings.json");
         let mut s = Settings::default();
         s.toggle_pin(Path::new(r"C:\a"), &[]);
@@ -2230,7 +2304,6 @@ mod tests {
         // A corrupt file does not panic.
         std::fs::write(&path, b"{not json").unwrap();
         assert_eq!(load(&path), None);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -2346,9 +2419,9 @@ mod tests {
 
     #[test]
     fn uninstall_keeps_settings_but_turns_takeover_off() {
-        let dir = std::env::temp_dir().join(format!("arke-test-takeover-{}", std::process::id()));
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let dir = tmp_dir.path().to_path_buf();
         let path = dir.join("settings.json");
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(turn_off_takeover(&path), "no file, nothing to do");
         let settings = Settings {
             open_folders_in_arke: true,
@@ -2360,6 +2433,5 @@ mod tests {
         let kept = load(&path).unwrap();
         assert!(!kept.open_folders_in_arke);
         assert!(kept.show_hidden, "other settings stay");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

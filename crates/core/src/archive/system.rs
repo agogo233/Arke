@@ -57,6 +57,7 @@ pub(super) fn extract(
                     progress: opts.progress,
                     decode_legacy: opts.decode_legacy,
                     password: opts.password,
+                    workers: opts.workers,
                     overwrite: false,
                 };
                 let mut summary = super::bsdtar::extract(&tar, kind, archive, dest, &safe)?;

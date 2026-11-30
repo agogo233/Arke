@@ -6,8 +6,8 @@
 //!
 //! - A standby host starts in the background and reads one menu up front, so slow
 //!   first-time parts like "Send to" are already warm.
-//! - The host is asked to read as soon as the context menu opens (`win_menu.rs` runs
-//!   inside it), so the menu is usually ready by the time "More options" is reached.
+//! - The host is asked to read as soon as the context menu opens (`platform/src/windows/menu.rs`
+//!   runs inside it), so the menu is usually ready by the time "More options" is reached.
 //! - A read past the timeout means the host is stuck: kill it and start a new one later.
 //!   A crash looks the same to Arke: the read just fails.
 //! - An invoked item runs in the host that read it (some commands open dialogs or keep
@@ -24,18 +24,17 @@
 //!   isn't set up), so a host kept for days would collect hundreds. The spare takes over when the
 //!   next menu opens; the old one stays a minute for menus it still holds.
 //!
-//! - Single extensions (`win_menu_parts.rs`) are found and read as soon as they are asked for,
-//!   each on a thread of its own, and answer as each one is ready, even while a whole menu is
-//!   still being read.
-//! - A submenu filled only when opened (`win_menu::fill_submenu`) is filled in the host that read
-//!   its menu, answered the same way.
+//! - Single extensions (`platform/src/windows/menu_parts.rs`) are found and read as soon as they
+//!   are asked for, each on a thread of its own, and answer as each one is ready, even while a
+//!   whole menu is still being read.
+//! - A submenu filled only when opened (`platform::context_menu::fill_submenu`) is filled in the
+//!   host that read its menu, answered the same way.
 //!
 //! Transport is one JSON message per line over stdin/stdout. Arke reads and writes on
 //! dedicated threads; the UI thread never waits on the host.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
@@ -45,14 +44,10 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
-use windows::Win32::Foundation::{HWND, LPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, EnumWindows, GetWindowThreadProcessId, IsWindowVisible,
-};
-use windows::core::BOOL;
 
+use crate::shell::MenuHandler;
+use crate::shell::WindowRef;
 use crate::shell::{ShellError, ShellMenu, ShellMenuEntry};
-use crate::win_menu_parts::MenuHandler;
 
 /// Starts arke.exe as a menu host only: no window, no tray, no settings.
 pub(crate) const HOST_ARG: &str = "--shell-host";
@@ -63,7 +58,6 @@ const QUERY_TIMEOUT: Duration = Duration::from_secs(10);
 /// A retired host exits after its windows have been closed this long; some extensions
 /// keep working after the command returns.
 const LINGER: Duration = Duration::from_secs(20);
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// Reply for a query skipped because a later one replaced it.
 const SUPERSEDED: &str = "superseded";
 
@@ -84,7 +78,7 @@ enum HostRequest {
         session: u64,
         item: u32,
         client_point: (i32, i32),
-        owner: Option<isize>,
+        owner: Option<WindowRef>,
     },
     Release {
         session: u64,
@@ -186,7 +180,7 @@ where
                 } => HostReply {
                     id,
                     result: if Some(i) == last_query {
-                        crate::win_menu::query(&paths, background, extended)
+                        crate::platform::context_menu::query(&paths, background, extended)
                             .map(Reply::Menu)
                             .map_err(|e| e.to_string())
                     } else {
@@ -203,13 +197,18 @@ where
                     invoked = true;
                     HostReply {
                         id,
-                        result: crate::win_menu::invoke(session, item, client_point, owner)
-                            .map(|()| Reply::Invoked)
-                            .map_err(|e| e.to_string()),
+                        result: crate::platform::context_menu::invoke(
+                            session,
+                            item,
+                            client_point,
+                            owner,
+                        )
+                        .map(|()| Reply::Invoked)
+                        .map_err(|e| e.to_string()),
                     }
                 }
                 HostRequest::Release { session } => {
-                    crate::win_menu::release(session);
+                    crate::platform::context_menu::release(session);
                     continue;
                 }
                 HostRequest::Handlers { .. }
@@ -231,7 +230,7 @@ where
     let mut idle = Duration::ZERO;
     while idle < linger {
         std::thread::sleep(step);
-        idle = if has_visible_window() {
+        idle = if crate::platform::sys::has_visible_window() {
             Duration::ZERO
         } else {
             idle + step
@@ -239,7 +238,7 @@ where
     }
     // After a command like Copy the clipboard data lives in this process; hand it to
     // the system before exiting.
-    crate::win_menu::flush_clipboard();
+    crate::platform::context_menu::flush_clipboard();
 }
 
 /// The thread that owns the output: replies come from the request loop and from extension
@@ -322,7 +321,7 @@ fn serve_extension(request: HostRequest, send_reply: impl Fn(&HostReply) + Send 
                     background,
                 } => HostReply {
                     id,
-                    result: Ok(Reply::Handlers(crate::win_menu_parts::handlers(
+                    result: Ok(Reply::Handlers(crate::platform::context_menu::handlers(
                         &paths, background,
                     ))),
                 },
@@ -335,7 +334,7 @@ fn serve_extension(request: HostRequest, send_reply: impl Fn(&HostReply) + Send 
                     group,
                 } => {
                     let started = std::time::Instant::now();
-                    let menu = crate::win_menu::query_handler(
+                    let menu = crate::platform::context_menu::query_handler(
                         &paths, background, extended, &handler, group,
                     );
                     let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -348,7 +347,7 @@ fn serve_extension(request: HostRequest, send_reply: impl Fn(&HostReply) + Send 
                 }
                 HostRequest::FillSubmenu { id, session, index } => HostReply {
                     id,
-                    result: crate::win_menu::fill_submenu(session, index)
+                    result: crate::platform::context_menu::fill_submenu(session, index)
                         .map(Reply::Submenu)
                         .map_err(|e| e.to_string()),
                 },
@@ -363,16 +362,22 @@ fn warm_up() {
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
-    if let Ok(menu) = crate::win_menu::query(std::slice::from_ref(&exe), false, false) {
-        crate::win_menu::release(menu.session);
+    if let Ok(menu) = crate::platform::context_menu::query(std::slice::from_ref(&exe), false, false)
+    {
+        crate::platform::context_menu::release(menu.session);
     }
     // Send To, which Arke lists itself (#278).
-    crate::win_menu::warm_send_to(&exe);
+    crate::platform::context_menu::warm_send_to(&exe);
 }
 
 /// A host asked nothing for [`idle::AFTER`] lowers its memory priority, so Windows takes its
-/// pages first when memory runs short; the next request puts it back first. Nothing changes while
-/// memory is plentiful, and nothing wakes up while it waits.
+/// pages first when memory runs short, and then hands its working set back (`EmptyWorkingSet`)
+/// once no window of its own shows: about 14 MB in use to about 0. The next request puts the
+/// priority back first. Its pages stay in memory as standby pages, so the next menu reads them
+/// back for a few ms (measured: 388 ms against 384 ms for a host never trimmed); only when Windows
+/// needed the memory meanwhile does it read them from disk, and then freeing them was the point.
+/// Exiting instead would cost a cold start, about 1.2–1.7 s, on the next menu. Nothing wakes up
+/// while it waits, except every [`idle::AFTER`] while an extension's window stays open.
 mod idle {
     use std::sync::OnceLock;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -385,6 +390,15 @@ mod idle {
     /// Memory priority is low now.
     static LOW: AtomicBool = AtomicBool::new(false);
 
+    /// What the watcher does once the host is idle.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Step {
+        /// Lower the memory priority.
+        Lower,
+        /// Hand the working set back.
+        Trim,
+    }
+
     /// Starts the watcher thread.
     pub(super) fn watch() {
         let (tx, rx) = flume::unbounded::<()>();
@@ -394,22 +408,61 @@ mod idle {
         let _ = std::thread::Builder::new()
             .name("shell-host-idle".into())
             .spawn(move || {
-                let after = after();
-                loop {
-                    match rx.recv_timeout(after) {
-                        Ok(()) => {}
-                        Err(flume::RecvTimeoutError::Timeout) => {
+                run(
+                    &rx,
+                    after(),
+                    crate::platform::sys::has_visible_window,
+                    |step| match step {
+                        Step::Lower => {
                             LOW.store(true, Ordering::Release);
-                            crate::resident::set_memory_priority_low(true);
-                            // Asleep until the next request.
-                            if rx.recv().is_err() {
-                                return;
-                            }
+                            crate::platform::sys::set_memory_priority_low(true);
                         }
-                        Err(flume::RecvTimeoutError::Disconnected) => return,
-                    }
-                }
+                        // A spare still waiting hands its memory back itself, on its own schedule.
+                        Step::Trim if !super::spare::waiting() => trim(),
+                        Step::Trim => {}
+                    },
+                );
             });
+    }
+
+    /// Waits for requests on `asked`. After `after` without one: [`Step::Lower`], then
+    /// [`Step::Trim`] once `has_window` says no window of this process shows (checked again
+    /// every `after`: an extension's dialog in use would only read its pages back), then sleeps
+    /// until the next request. Returns when the requests end.
+    fn run(
+        asked: &flume::Receiver<()>,
+        after: Duration,
+        has_window: impl Fn() -> bool,
+        mut step: impl FnMut(Step),
+    ) {
+        'serving: loop {
+            match asked.recv_timeout(after) {
+                Ok(()) => continue,
+                Err(flume::RecvTimeoutError::Timeout) => {}
+                Err(flume::RecvTimeoutError::Disconnected) => return,
+            }
+            step(Step::Lower);
+            while has_window() {
+                match asked.recv_timeout(after) {
+                    Ok(()) => continue 'serving,
+                    Err(flume::RecvTimeoutError::Timeout) => {}
+                    Err(flume::RecvTimeoutError::Disconnected) => return,
+                }
+            }
+            step(Step::Trim);
+            // Asleep until the next request.
+            if asked.recv().is_err() {
+                return;
+            }
+        }
+    }
+
+    /// Moves this process's pages out of its working set; they stay in memory as standby pages
+    /// until Windows needs the memory.
+    fn trim() {
+        if !crate::platform::sys::trim_working_set() {
+            log::debug!("menu host: working set not trimmed");
+        }
     }
 
     /// [`AFTER`]; `ARKE_MENU_HOST_IDLE` (seconds) overrides it in debug builds, for measuring.
@@ -430,9 +483,128 @@ mod idle {
             return;
         };
         if LOW.swap(false, Ordering::AcqRel) {
-            crate::resident::set_memory_priority_low(false);
+            crate::platform::sys::set_memory_priority_low(false);
         }
         let _ = tx.send(());
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::time::Duration;
+
+        use super::{Step, run};
+
+        /// Long enough that a test waiting on a step never gives up on a loaded machine.
+        const PATIENCE: Duration = Duration::from_secs(20);
+        const AFTER: Duration = Duration::from_millis(20);
+
+        struct Watcher {
+            asked: Option<flume::Sender<()>>,
+            steps: flume::Receiver<Step>,
+            window: Arc<AtomicBool>,
+            checks: Arc<AtomicUsize>,
+            thread: Option<std::thread::JoinHandle<()>>,
+        }
+
+        impl Watcher {
+            fn start(window: bool) -> Self {
+                let (asked, rx) = flume::unbounded();
+                let (step_tx, steps) = flume::unbounded();
+                let window = Arc::new(AtomicBool::new(window));
+                let checks = Arc::new(AtomicUsize::new(0));
+                let thread = {
+                    let window = Arc::clone(&window);
+                    let checks = Arc::clone(&checks);
+                    std::thread::spawn(move || {
+                        run(
+                            &rx,
+                            AFTER,
+                            || {
+                                checks.fetch_add(1, Ordering::SeqCst);
+                                window.load(Ordering::SeqCst)
+                            },
+                            |step| {
+                                let _ = step_tx.send(step);
+                            },
+                        );
+                    })
+                };
+                Self {
+                    asked: Some(asked),
+                    steps,
+                    window,
+                    checks,
+                    thread: Some(thread),
+                }
+            }
+
+            fn next(&self) -> Step {
+                self.steps.recv_timeout(PATIENCE).expect("a step")
+            }
+
+            fn ask(&self) {
+                self.asked.as_ref().unwrap().send(()).unwrap();
+            }
+
+            /// Waits until the window has been looked for `n` times in all.
+            fn wait_checks(&self, n: usize) {
+                let deadline = std::time::Instant::now() + PATIENCE;
+                while self.checks.load(Ordering::SeqCst) < n {
+                    assert!(std::time::Instant::now() < deadline, "not checked again");
+                    std::thread::yield_now();
+                }
+            }
+
+            /// Ends the requests; the watcher returns.
+            fn stop(mut self) {
+                drop(self.asked.take());
+                self.thread.take().unwrap().join().unwrap();
+            }
+        }
+
+        #[test]
+        fn an_idle_host_lowers_its_priority_then_trims() {
+            let w = Watcher::start(false);
+            assert_eq!(w.next(), Step::Lower);
+            assert_eq!(w.next(), Step::Trim);
+            // Asleep: only a request wakes it, and it is idle again after it.
+            w.ask();
+            assert_eq!(w.next(), Step::Lower);
+            assert_eq!(w.next(), Step::Trim);
+            w.stop();
+        }
+
+        #[test]
+        fn no_trim_while_a_window_of_its_own_shows() {
+            let w = Watcher::start(true);
+            assert_eq!(w.next(), Step::Lower);
+            // Looked twice and still showing: no trim yet.
+            w.wait_checks(2);
+            assert!(w.steps.try_recv().is_err(), "trimmed with a window open");
+            w.window.store(false, Ordering::SeqCst);
+            assert_eq!(w.next(), Step::Trim);
+            w.stop();
+        }
+
+        #[test]
+        fn a_request_while_a_window_shows_starts_over() {
+            let w = Watcher::start(true);
+            assert_eq!(w.next(), Step::Lower);
+            w.ask();
+            // Idle again from the request on: lowered again, and still no trim.
+            assert_eq!(w.next(), Step::Lower);
+            w.window.store(false, Ordering::SeqCst);
+            assert_eq!(w.next(), Step::Trim);
+            w.stop();
+        }
+
+        #[test]
+        fn the_watcher_ends_with_the_requests() {
+            let w = Watcher::start(false);
+            w.stop();
+        }
     }
 }
 
@@ -444,13 +616,6 @@ mod spare {
     use std::time::Duration;
 
     use parking_lot::Mutex;
-    use windows::Win32::System::Memory::{
-        GetProcessWorkingSetSizeEx, QUOTA_LIMITS_HARDWS_MAX_DISABLE,
-        QUOTA_LIMITS_HARDWS_MAX_ENABLE, QUOTA_LIMITS_HARDWS_MIN_DISABLE,
-        SetProcessWorkingSetSizeEx,
-    };
-    use windows::Win32::System::ProcessStatus::K32EmptyWorkingSet;
-    use windows::Win32::System::Threading::GetCurrentProcess;
 
     enum State {
         Serving,
@@ -471,11 +636,16 @@ mod spare {
 
     pub(super) fn begin() {
         *STATE.lock() = State::Idle { before_cap: None };
-        crate::resident::set_background_priority(true);
+        crate::platform::sys::set_background_priority(true);
+    }
+
+    /// A spare not asked anything yet.
+    pub(super) fn waiting() -> bool {
+        matches!(*STATE.lock(), State::Idle { .. })
     }
 
     /// A request came in: normal priority and memory again.
-    #[allow(
+    #[expect(
         clippy::significant_drop_tightening,
         reason = "held across the change, so a cap never lands after the host has taken over"
     )]
@@ -485,25 +655,16 @@ mod spare {
             return;
         };
         *state = State::Serving;
-        if let Some((min, max)) = before_cap {
-            // SAFETY: GetCurrentProcess is a pseudo handle that needs no closing.
-            let lifted = unsafe {
-                SetProcessWorkingSetSizeEx(
-                    GetCurrentProcess(),
-                    min,
-                    max,
-                    QUOTA_LIMITS_HARDWS_MAX_DISABLE | QUOTA_LIMITS_HARDWS_MIN_DISABLE,
-                )
-            };
-            if let Err(e) = lifted {
-                log::warn!("spare menu host: memory limit not lifted: {e}");
-            }
+        if let Some((min, max)) = before_cap
+            && let Err(e) = crate::platform::sys::lift_working_set_cap(min, max)
+        {
+            log::warn!("spare menu host: memory limit not lifted: {e}");
         }
-        crate::resident::set_background_priority(false);
+        crate::platform::sys::set_background_priority(false);
     }
 
     /// Hands memory back on a thread of its own, per [`AFTER`], while still idle.
-    #[allow(
+    #[expect(
         clippy::significant_drop_tightening,
         reason = "held across the change, so a cap never lands after the host has taken over"
     )]
@@ -520,57 +681,13 @@ mod spare {
                     let State::Idle { before_cap } = &mut *state else {
                         return;
                     };
-                    // SAFETY: returns a pseudo handle that needs no closing.
-                    let process = unsafe { GetCurrentProcess() };
                     if step + 1 == AFTER.len() {
-                        *before_cap = cap(process);
+                        *before_cap = crate::platform::sys::cap_working_set(CAP);
                     }
-                    // SAFETY: the pseudo handle above.
-                    let _ = unsafe { K32EmptyWorkingSet(process) };
+                    let _ = crate::platform::sys::trim_working_set();
                 }
             });
     }
-
-    /// Puts a hard limit of [`CAP`] on the working set; the limits it had before.
-    fn cap(process: windows::Win32::Foundation::HANDLE) -> Option<(usize, usize)> {
-        let (mut min, mut max, mut flags) = (0usize, 0usize, 0u32);
-        // SAFETY: a pseudo handle that needs no closing; valid out pointers.
-        unsafe {
-            GetProcessWorkingSetSizeEx(process, &raw mut min, &raw mut max, &raw mut flags)
-                .ok()
-                .ok()?;
-            SetProcessWorkingSetSizeEx(
-                process,
-                min.min(CAP / 2),
-                CAP,
-                QUOTA_LIMITS_HARDWS_MAX_ENABLE | QUOTA_LIMITS_HARDWS_MIN_DISABLE,
-            )
-            .ok()?;
-        }
-        Some((min, max))
-    }
-}
-
-/// Whether this process still has a visible window (extension dialogs, progress windows).
-fn has_visible_window() -> bool {
-    unsafe extern "system" fn check(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        let mut pid = 0u32;
-        // SAFETY: hwnd comes from EnumWindows; pid is a valid out pointer.
-        unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut pid)) };
-        // SAFETY: hwnd comes from EnumWindows.
-        if pid == std::process::id() && unsafe { IsWindowVisible(hwnd) }.as_bool() {
-            // SAFETY: lparam is the &mut bool passed below, valid until EnumWindows returns.
-            unsafe { *(lparam.0 as *mut bool) = true };
-            return BOOL(0);
-        }
-        BOOL(1)
-    }
-    let mut found = false;
-    // SAFETY: the callback only uses the address of `found` while EnumWindows runs.
-    unsafe {
-        let _ = EnumWindows(Some(check), LPARAM((&raw mut found) as isize));
-    }
-    found
 }
 
 // ───────────────────────── Arke side ─────────────────────────
@@ -653,13 +770,14 @@ fn spawn_host(spare: bool) -> Result<Host, SpawnError> {
         return Err(SpawnError::TestBlocked);
     }
     let exe = std::env::current_exe().map_err(SpawnError::Exe)?;
-    let mut child = Command::new(exe)
+    let mut command = Command::new(exe);
+    command
         .arg(HOST_ARG)
         .args(spare.then_some(SPARE_ARG))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
+        .stderr(Stdio::null());
+    let mut child = crate::platform::sys::without_console(&mut command)
         .spawn()
         .map_err(SpawnError::Spawn)?;
     let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
@@ -860,7 +978,8 @@ pub(crate) fn query(
     extended: bool,
 ) -> Result<ShellMenu, ShellError> {
     if !isolated() {
-        return crate::win_menu::query(paths, background, extended);
+        return crate::platform::context_menu::query(paths, background, extended)
+            .map_err(ShellError::from);
     }
     query_host(paths, background, extended)
 }
@@ -907,7 +1026,7 @@ pub(crate) fn menu_handlers(
     background: bool,
 ) -> Result<Vec<MenuHandler>, ShellError> {
     if !isolated() {
-        return Ok(crate::win_menu_parts::handlers(paths, background));
+        return Ok(crate::platform::context_menu::handlers(paths, background));
     }
     let wait = with_host(|h| {
         submit(h, |id| HostRequest::Handlers {
@@ -936,7 +1055,9 @@ pub(crate) fn query_handler(
 ) -> Result<(ShellMenu, Duration), ShellError> {
     if !isolated() {
         let started = std::time::Instant::now();
-        let menu = crate::win_menu::query_handler(paths, background, extended, handler, group)?;
+        let menu = crate::platform::context_menu::query_handler(
+            paths, background, extended, handler, group,
+        )?;
         return Ok((menu, started.elapsed()));
     }
     let (generation, wait) = with_host(|h| {
@@ -966,7 +1087,8 @@ pub(crate) fn query_handler(
 pub(crate) fn fill_submenu(session: u64, index: u32) -> Result<Vec<ShellMenuEntry>, ShellError> {
     let generation = session >> 32;
     if generation == IN_PROCESS {
-        return crate::win_menu::fill_submenu(session, index);
+        return crate::platform::context_menu::fill_submenu(session, index)
+            .map_err(ShellError::from);
     }
     let make = |id| HostRequest::FillSubmenu {
         id,
@@ -996,11 +1118,12 @@ pub(crate) fn invoke(
     session: u64,
     item: u32,
     client_point: (i32, i32),
-    owner: Option<isize>,
+    owner: Option<WindowRef>,
 ) -> Result<(), ShellError> {
     let generation = session >> 32;
     if generation == IN_PROCESS {
-        return crate::win_menu::invoke(session, item, client_point, owner);
+        return crate::platform::context_menu::invoke(session, item, client_point, owner)
+            .map_err(ShellError::from);
     }
     let host = HOST
         .lock()
@@ -1008,8 +1131,7 @@ pub(crate) fn invoke(
         .or_else(|| RETIRED.lock().take_if(|h| h.generation == generation))
         .ok_or(ShellError::MenuExpired)?;
     // Arke owns the foreground; let the host bring any dialog the command opens to the front.
-    // SAFETY: plain Win32 call taking the host's PID.
-    let _ = unsafe { AllowSetForegroundWindow(host.child.id()) };
+    crate::platform::sys::allow_foreground(host.child.id());
     let wait = submit(&host, |id| HostRequest::Invoke {
         id,
         session: session & 0xFFFF_FFFF,
@@ -1033,7 +1155,7 @@ pub(crate) fn invoke(
 pub(crate) fn release(session: u64) {
     let generation = session >> 32;
     if generation == IN_PROCESS {
-        crate::win_menu::release(session);
+        crate::platform::context_menu::release(session);
         return;
     }
     let request = HostRequest::Release {
@@ -1223,6 +1345,7 @@ mod tests {
         let menu = ShellMenu {
             session: 3,
             entries: vec![ShellMenuEntry::Item {
+                access: None,
                 id: 9,
                 verb: Some("copy".into()),
                 label: "Compress".into(),

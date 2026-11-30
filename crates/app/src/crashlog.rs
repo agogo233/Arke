@@ -119,9 +119,11 @@ pub(crate) fn init() {
     // Tests check the file path in a child process of their own.
     let release = !cfg!(debug_assertions) || (cfg!(test) && std::env::var_os(TEST_CHILD).is_some());
     let to_file = release && std::env::var_os("ARKE_LOG_STDERR").is_none();
-    let dir = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Arke"));
-    if to_file && let Some(dir) = dir {
-        let path = dir.join("arke.log");
+    let path = crate::paths::log_file();
+    if to_file && let Some(path) = path {
+        let dir = path
+            .parent()
+            .map_or_else(PathBuf::new, std::path::Path::to_path_buf);
         let (tx, rx) = flume::unbounded::<Message>();
         let target = path.clone();
         let spawned = std::thread::Builder::new()
@@ -168,73 +170,27 @@ pub(crate) fn init() {
     install_crash_filter();
 }
 
-/// Last-chance exception filter: log one line and let Windows continue.
+/// Last-chance crash handler: log one line and let the system go on ending the process.
 fn install_crash_filter() {
-    use windows::Win32::System::Diagnostics::Debug::{
-        EXCEPTION_POINTERS, SetUnhandledExceptionFilter,
-    };
-
-    unsafe extern "system" fn on_crash(info: *const EXCEPTION_POINTERS) -> i32 {
-        // SAFETY: the pointer from Windows is valid for the duration of the callback; read only.
-        let (code, address) = unsafe {
-            info.as_ref()
-                .and_then(|i| i.ExceptionRecord.as_ref())
-                .map_or((0u32, 0usize), |r| {
-                    (
-                        r.ExceptionCode.0.cast_unsigned(),
-                        r.ExceptionAddress as usize,
-                    )
-                })
-        };
-        let module = module_at(address);
-        // What led up to it, before the crash line.
-        flush(CRASH_FLUSH);
-        if let Some(path) = LOG_PATH.get()
-            && let Ok(mut file) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(path)
-        {
-            let _ = writeln!(
-                file,
-                "[crash] exception 0x{code:08X} at 0x{address:X} in module {module} (thread {})",
-                std::thread::current().name().unwrap_or("?")
-            );
-        }
-        // EXCEPTION_CONTINUE_SEARCH: Windows proceeds with error reporting and termination.
-        0
-    }
-
-    // SAFETY: registers a process-wide callback; the callback is a 'static fn.
-    unsafe {
-        SetUnhandledExceptionFilter(Some(on_crash));
-    }
+    crate::platform::sys::on_crash(log_crash);
 }
 
-/// Path of the module (DLL or exe) containing `address`.
-fn module_at(address: usize) -> String {
-    use windows::Win32::Foundation::HMODULE;
-    use windows::Win32::System::LibraryLoader::{
-        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-        GetModuleFileNameW, GetModuleHandleExW,
-    };
-    let mut module = HMODULE::default();
-    // SAFETY: with FROM_ADDRESS the second argument is any address inside the module, not a
-    // string; `module` is the out parameter.
-    let found = unsafe {
-        GetModuleHandleExW(
-            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            windows::core::PCWSTR(address as *const u16),
-            &raw mut module,
-        )
-    };
-    if found.is_err() {
-        return "?".into();
+/// Writes what [`crate::platform::sys::on_crash`] reports, after what led up to it.
+fn log_crash(code: u32, address: usize, module: &str) {
+    // What led up to it, before the crash line.
+    flush(CRASH_FLUSH);
+    if let Some(path) = LOG_PATH.get()
+        && let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+    {
+        let _ = writeln!(
+            file,
+            "[crash] exception 0x{code:08X} at 0x{address:X} in module {module} (thread {})",
+            std::thread::current().name().unwrap_or("?")
+        );
     }
-    let mut buf = [0u16; 520];
-    // SAFETY: `buf` is a correctly sized output buffer.
-    let len = unsafe { GetModuleFileNameW(Some(module), &mut buf) } as usize;
-    String::from_utf16_lossy(&buf[..len.min(buf.len())])
 }
 
 #[cfg(test)]
@@ -298,9 +254,8 @@ mod tests {
 
     #[test]
     fn a_panic_that_ends_the_process_leaves_its_lines_in_the_file() {
-        let dir = std::env::temp_dir().join(format!("arke-crashlog-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let dir = tmp_dir.path().to_path_buf();
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
@@ -317,7 +272,6 @@ mod tests {
             .status()
             .unwrap();
         let text = std::fs::read_to_string(dir.join("Arke").join("arke.log")).unwrap_or_default();
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(!status.success(), "the child should end with the panic");
         assert!(
             text.contains("before the panic 1999"),

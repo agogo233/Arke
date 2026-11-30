@@ -124,8 +124,8 @@ O Arke foi destaque no [boletim semanal de tecnologia de Ruan Yifeng, edição 4
   também), PDF, Word, Excel e PowerPoint, texto e código com realce de sintaxe, Markdown, arquivos
   compactados, arquivos `.gz` e pastas.
 - Vídeos mostram um quadro e PDFs mostram a primeira página como miniatura. A visualização rápida
-  amplia texto, documentos e páginas de PDF (Ctrl+roda), e, com o QuickLook instalado, o Espaço
-  pode abri-lo no lugar.
+  amplia texto, documentos e páginas de PDF (Ctrl+roda), e o Espaço pode passar o item a outro
+  programa de visualização, como o QuickLook.
 
 **Pesquisa**
 - Enquanto você digita, nesta pasta, nas subpastas ou em todo o computador, com correspondência
@@ -136,7 +136,7 @@ O Arke foi destaque no [boletim semanal de tecnologia de Ruan Yifeng, edição 4
 **Arquivos**
 - Copiar e mover pelo mecanismo do shell do Windows, com progresso, desfazer e refazer. Tarefas no
   mesmo disco entram em fila e podem ser pausadas, com verificação opcional após a cópia ou
-  delegação ao TeraCopy (experimental). Muitos arquivos pequenos entre SSDs locais são copiados
+  delegação a outro programa de cópia, como o TeraCopy (experimental). Muitos arquivos pequenos entre SSDs locais são copiados
   vários de uma vez, bem mais rápido que um por um.
 - Renomear em lote, "Mover para nova pasta" e um menu de mover/copiar/atalho quando você arrasta com
   o botão direito do mouse ou solta com Alt pressionado.
@@ -462,8 +462,12 @@ cargo lint                     # clippy, as strict as CI
 | Caminho | |
 | --- | --- |
 | `crates/core` | Modelo independente de plataforma: listagem, ordenação, filtragem, pesquisa, índice |
-| `crates/app` | O aplicativo GPUI e a integração com o Windows |
+| `crates/formats` | Formatos de arquivo para a pré-visualização e a busca no conteúdo: Office, Markdown, EXIF, codificações de texto, realce de sintaxe |
+| `crates/app` | O aplicativo GPUI e o código do Windows que depende dele |
+| `crates/platform` | A camada do sistema operacional, sem o aplicativo: operações com arquivos, os menus do shell, unidades, a Lixeira (por enquanto só Windows) |
+| `crates/ui` | O sistema de design e os controles GPUI: tema, ícones, animações, campo de texto, pop-ups |
 | `crates/indexd` | O serviço opcional em segundo plano (MFT e journal USN) |
+| `crates/notes` | Notas da versão: o formato dos changesets e os changelogs (a página Novidades e o xtask) |
 | `tools/xtask` | Ferramentas de lançamento: changesets, versionamento, empacotamento, publicação |
 
 Por enquanto, o Arke não aceita pull requests, mas relatos de bugs e ideias são muito bem-vindos
@@ -477,6 +481,8 @@ framework de interface do editor Zed, e sobre os crates de código aberto listad
 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). A sintaxe de pesquisa segue o
 [Everything](https://www.voidtools.com/), o visual deve muito ao aplicativo
 [Files](https://files.community/), e a barra lateral de guias é uma homenagem ao navegador Arc.
+
+Obrigado à comunidade [LINUX DO](https://linux.do).
 
 O nome vem da mitologia grega: Arke é a irmã gêmea de Íris, ambas mensageiras aladas.
 

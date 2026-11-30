@@ -67,7 +67,7 @@ pub(crate) enum Roots {
     /// Local fixed drives (discovered in the background)
     LocalDrives,
     /// Explicit roots (tests)
-    #[cfg_attr(not(test), allow(dead_code, reason = "only tests use fixed roots"))]
+    #[cfg_attr(not(test), expect(dead_code, reason = "only tests use fixed roots"))]
     Fixed(Vec<PathBuf>),
 }
 
@@ -215,14 +215,14 @@ impl GlobalSearch {
         let want_net = if want {
             let real = matches!(self.roots, Roots::LocalDrives);
             let drives = if real {
-                crate::win::network_drive_roots()
+                crate::platform::sys::network_drive_roots()
             } else {
                 Vec::new()
             };
             // Where a mapped drive points comes from Windows' own record, no network access.
             one_walk_per_share(settings.searched_network(&drives), |root| {
                 use arke_core::net::NetProbe as _;
-                real.then(|| crate::win_net::WinNetProbe.unc(root))
+                real.then(|| crate::platform::sys::SystemNetProbe.unc(root))
                     .flatten()
             })
         } else {
@@ -273,9 +273,10 @@ impl GlobalSearch {
             flume::bounded::<(Arc<IndexService>, bool, Option<String>)>(1);
         crate::explorer::spawn_thread("index-roots", move || {
             // The background service only applies to real drives, not the fake ones in tests.
-            let installed = matches!(roots, Roots::LocalDrives) && arke_indexd::client::installed();
+            let installed = matches!(roots, Roots::LocalDrives)
+                && crate::platform::sys::search_service_installed();
             let outdated = installed
-                .then(|| service_outdated(arke_indexd::client::installed_version()))
+                .then(|| service_outdated(crate::platform::sys::search_service_version()))
                 .flatten();
             let roots = match roots {
                 Roots::Fixed(roots) => roots,
@@ -287,7 +288,7 @@ impl GlobalSearch {
                 roots,
                 cache,
                 installed.then(|| {
-                    Arc::new(arke_indexd::client::ServiceJournal::new()) as Arc<dyn Journal>
+                    Arc::new(crate::platform::sys::SearchServiceJournal::new()) as Arc<dyn Journal>
                 }),
                 can_build(real),
                 skip_build_dirs,
@@ -386,7 +387,7 @@ impl GlobalSearch {
             let target = real
                 .then(|| {
                     use arke_core::net::NetProbe as _;
-                    crate::win_net::WinNetProbe.unc(&root)
+                    crate::platform::sys::SystemNetProbe.unc(&root)
                 })
                 .flatten();
             let cache = cache_dir.map(|dir| dir.join(net_cache_name(&root, target.as_deref())));
@@ -396,7 +397,7 @@ impl GlobalSearch {
                 // Each listing waits on the server: several at once, but few enough that the NAS
                 // still answers everyone else.
                 threads: NET_THREADS,
-                thread_init: Arc::new(crate::win::lower_io_priority),
+                thread_init: Arc::new(crate::platform::sys::lower_io_priority),
                 // The watcher keeps it current while Arke runs; changes made while it was closed come
                 // in with a daily rewalk, which lists again only folders that may have changed.
                 refresh_after: std::time::Duration::from_hours(24),
@@ -561,7 +562,7 @@ impl GlobalSearch {
         let flag = Arc::clone(&cancel);
         crate::explorer::spawn_thread("global-search", move || {
             let cancel = flag.as_ref();
-            let clock = crate::win::clock();
+            let clock = crate::platform::sys::clock();
             // Top hits from each index, merged and ordered by match quality, then by what the
             // user opens and where it is (`arke_core::rank`).
             let pass = |names: NameMatch| -> Option<Vec<IndexHit>> {
@@ -621,7 +622,7 @@ impl GlobalSearch {
         let (tx, rx) = flume::bounded::<bool>(1);
         crate::explorer::spawn_thread("index-service-setup", move || {
             let args = if install {
-                let Some(sid) = arke_indexd::sec::current_user_sid() else {
+                let Some(sid) = crate::platform::sys::current_user_sid() else {
                     let _ = tx.send(false);
                     return;
                 };
@@ -629,7 +630,7 @@ impl GlobalSearch {
             } else {
                 "--indexd uninstall".to_string()
             };
-            let ok = match crate::win::run_elevated(&exe, &args) {
+            let ok = match crate::platform::sys::run_elevated(&exe, &args) {
                 Ok(0) => true,
                 Ok(code) => {
                     log::warn!(
@@ -730,7 +731,7 @@ pub(crate) fn local_index_options(
         roots,
         cache,
         threads,
-        thread_init: Arc::new(crate::win::lower_io_priority),
+        thread_init: Arc::new(crate::platform::sys::lower_io_priority),
         // An index under a day old is used as is, no rescan at startup (changes while closed wait
         // for the scheduled rebuild).
         refresh_after: std::time::Duration::from_hours(24),
@@ -756,7 +757,7 @@ pub(crate) fn without_skipped(roots: Vec<PathBuf>, skipped: &[PathBuf]) -> Vec<P
 /// saver); fake test drives always can.
 fn can_build(real: bool) -> Arc<dyn Fn() -> bool + Send + Sync> {
     if real {
-        Arc::new(crate::win::background_work_ok)
+        Arc::new(crate::platform::sys::background_work_ok)
     } else {
         Arc::new(|| true)
     }
@@ -766,7 +767,7 @@ fn can_build(real: bool) -> Arc<dyn Fn() -> bool + Send + Sync> {
 /// seconds at most; call from a background thread.
 fn reachable(root: &std::path::Path) -> bool {
     use arke_core::net::{NetProbe, Reach};
-    let probe = crate::win_net::WinNetProbe;
+    let probe = crate::platform::sys::SystemNetProbe;
     let Some(server) = probe
         .unc(root)
         .and_then(|unc| arke_core::net::server_of(&unc))
@@ -793,12 +794,7 @@ fn net_cache_name(root: &std::path::Path, target: Option<&std::path::Path>) -> S
 
 /// Hash for network cache file names (FNV-1a, case-insensitive, stable across versions).
 fn fnv(path: &std::path::Path) -> u64 {
-    path.to_string_lossy()
-        .to_lowercase()
-        .bytes()
-        .fold(0xcbf2_9ce4_8422_2325, |h, b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-        })
+    arke_core::hash::fnv1a(path.to_string_lossy().to_lowercase().as_bytes())
 }
 
 /// Network locations to index, each part of a share once: a mapped drive and the same
@@ -910,11 +906,11 @@ pub(crate) fn local_drives(shell: &dyn Shell) -> Vec<PathBuf> {
         .into_iter()
         .filter(|p| matches!(p.kind, PlaceKind::Drive { remote: false, .. }))
         .map(|p| p.path)
-        .filter(|p| shell.is_local_disk(p))
+        .filter(|p| shell.is_fixed_disk(p))
         .collect();
     distinct_volumes(roots, |root| {
         drive_of(root)
-            .and_then(crate::win::dos_device)
+            .and_then(crate::platform::sys::dos_device)
             .map(|device| DriveTarget::parse(&device))
     })
 }
@@ -1026,21 +1022,10 @@ fn is_within(path: &std::path::Path, root: &std::path::Path) -> bool {
 
 /// `%LOCALAPPDATA%\Arke\index.bin` (string handling only).
 pub(crate) fn default_cache_path() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|dir| PathBuf::from(dir).join("Arke").join("index.bin"))
+    crate::paths::index_cache_file()
 }
 
-/// Whether a path is on the network (`\\server\share\…` or a mapped drive). Uses the path and the
-/// drive type Windows records, no network access.
-pub(crate) fn is_network_path(path: &std::path::Path) -> bool {
-    let text = path.to_string_lossy();
-    if text.starts_with(r"\\") && !text.starts_with(r"\\?\") && !text.starts_with(r"\\.\") {
-        return true;
-    }
-    path.components().next().is_some_and(|first| {
-        let root = PathBuf::from(format!("{}\\", first.as_os_str().to_string_lossy()));
-        crate::win::network_drive_roots().contains(&root)
-    })
-}
+pub(crate) use crate::platform::sys::is_network_path;
 
 /// Whether a network location is in "this PC" search: added explicitly, or (in auto mode) a mapped
 /// drive or recent share that isn't excluded.
@@ -1052,7 +1037,9 @@ pub(crate) fn is_searched(st: &crate::settings::Settings, path: &std::path::Path
 fn auto_covered(st: &crate::settings::Settings, path: &std::path::Path) -> bool {
     st.search_network_auto
         && (st.net_places.iter().any(|p| p == path)
-            || crate::win::network_drive_roots().iter().any(|p| p == path))
+            || crate::platform::sys::network_drive_roots()
+                .iter()
+                .any(|p| p == path))
 }
 
 /// Add to or remove from "this PC" search (sidebar and folder context menus). Auto-added locations
@@ -1207,7 +1194,7 @@ mod tests {
     /// The real DOS device table: a fixed drive maps to a volume device, never to a folder.
     #[test]
     fn the_system_drive_is_a_volume() {
-        let device = crate::win::dos_device('C').expect("C: exists");
+        let device = crate::platform::sys::dos_device('C').expect("C: exists");
         assert!(
             matches!(DriveTarget::parse(&device), DriveTarget::Volume(v) if v.starts_with(r"\device\")),
             "{device}"

@@ -115,7 +115,7 @@ pub(crate) enum UpdateError {
     NoUpdatesDir,
     /// The release list or a file could not be fetched.
     #[error(transparent)]
-    Http(#[from] crate::win_http::HttpError),
+    Http(#[from] crate::platform::http::HttpError),
     /// A download file could not be created, read or moved.
     #[error("{0}")]
     Io(#[from] std::io::Error),
@@ -270,7 +270,7 @@ pub(crate) fn check(channel: Channel) -> Result<Option<Release>, UpdateError> {
         Ok(json) => pick(&json, channel, &current),
         // The API allows 60 requests an hour per address without signing in, soon used up
         // where many people share one (a school, an office, a café) (#183).
-        Err(crate::win_http::HttpError::Status(403 | 429)) => {
+        Err(crate::platform::http::HttpError::Status(403 | 429)) => {
             log::info!("update check: GitHub API limit reached, reading the releases feed");
             let feed = routed_text(&format!("https://github.com/{repo}/releases.atom"), &[])?;
             pick_from_feed(&feed, repo, channel, &current)
@@ -317,9 +317,9 @@ pub(crate) fn signed_text(url: &str, asset: &str, version: &str) -> Result<Strin
 
 /// GETs `url` (a GitHub address) through the update route (`update_route.rs`), or from GitHub
 /// directly when that fails.
-fn routed_text(url: &str, headers: &[&str]) -> Result<String, crate::win_http::HttpError> {
+fn routed_text(url: &str, headers: &[&str]) -> Result<String, crate::platform::http::HttpError> {
     crate::update_route::fetch(url, |url, proxy| {
-        crate::win_http::get_text_via(url, headers, proxy)
+        crate::platform::http::get_text_via(url, headers, proxy)
     })
 }
 
@@ -330,13 +330,15 @@ fn signature_at(url: &str) -> Result<String, UpdateError> {
 
 /// [`signature_at`] straight from GitHub.
 fn signature_direct(url: &str) -> Result<String, UpdateError> {
-    signature_from(crate::win_http::get_text(url, &[]))
+    signature_from(crate::platform::http::get_text(url, &[]))
 }
 
-fn signature_from(got: Result<String, crate::win_http::HttpError>) -> Result<String, UpdateError> {
+fn signature_from(
+    got: Result<String, crate::platform::http::HttpError>,
+) -> Result<String, UpdateError> {
     match got {
         Ok(text) => Ok(text),
-        Err(crate::win_http::HttpError::Status(404)) => Err(UpdateError::BadSignature),
+        Err(crate::platform::http::HttpError::Status(404)) => Err(UpdateError::BadSignature),
         Err(err) => Err(err.into()),
     }
 }
@@ -450,7 +452,7 @@ fn notes_from_feed(content: &str) -> String {
 }
 
 pub(crate) fn updates_dir() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Arke").join("updates"))
+    crate::paths::updates_dir()
 }
 
 /// Download the new version (background thread) and verify SHA-256. `progress(downloaded, total)`.
@@ -496,10 +498,15 @@ pub(crate) fn download_to(
                 .write(true)
                 .open(&part)?;
             if direct {
-                crate::win_http::get_resumed_via(&release.exe_url, &mut file, progress, None)?;
+                crate::platform::http::get_resumed_via(
+                    &release.exe_url,
+                    &mut file,
+                    progress,
+                    None,
+                )?;
             } else {
                 crate::update_route::fetch(&release.exe_url, |url, proxy| {
-                    crate::win_http::get_resumed_via(url, &mut file, progress, proxy)
+                    crate::platform::http::get_resumed_via(url, &mut file, progress, proxy)
                 })?;
             }
         }
@@ -532,13 +539,7 @@ pub(crate) fn download_to(
             .next()
             .unwrap_or_default()
             .to_lowercase();
-        let actual = Sha256::digest(&bytes)
-            .iter()
-            .fold(String::new(), |mut s, b| {
-                use std::fmt::Write as _;
-                let _ = write!(s, "{b:02x}");
-                s
-            });
+        let actual = arke_core::format::hex(&Sha256::digest(&bytes));
         if actual != expected {
             let _ = std::fs::remove_file(&part);
             return Err(UpdateError::BadHash);
@@ -691,9 +692,6 @@ pub(crate) fn start_handled() {
 /// New version launched by the old one: wait for the old process to exit (up to 15 s) before taking
 /// over residency and single instance.
 pub(crate) fn wait_for_previous(args: &[String]) {
-    use windows::Win32::System::Threading::{
-        OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
-    };
     let Some(pid) = args
         .windows(2)
         .find(|w| w[0] == AFTER_UPDATE_ARG)
@@ -701,13 +699,7 @@ pub(crate) fn wait_for_previous(args: &[String]) {
     else {
         return;
     };
-    // SAFETY: only requests wait access; the handle is closed after use.
-    unsafe {
-        if let Ok(handle) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
-            let _ = WaitForSingleObject(handle, 15_000);
-            let _ = windows::Win32::Foundation::CloseHandle(handle);
-        }
-    }
+    crate::platform::sys::wait_for_process(pid, std::time::Duration::from_secs(15));
 }
 
 // ───────────────────────── Package managers ─────────────────────────
@@ -1136,8 +1128,14 @@ pub(crate) fn channel_changed(channel: Channel, cx: &mut App) {
     }
 }
 
-/// Automatic check after startup: when enabled and more than 20 hours since the last check (nightly
-/// ships daily).
+/// Least time between two automatic checks. A release can follow another within hours (0.10.0
+/// and 0.10.1 came out the same day), so Arke looks about once an hour, as VS Code does; just
+/// under the hour, so the hourly timer in `lib.rs` isn't skipped by a few seconds' drift. When
+/// many people share one address the API limit falls back to the releases feed (`check`).
+const CHECK_EVERY_SECS: u64 = 50 * 60;
+
+/// Automatic check after startup and on the hourly timer: when enabled and at least
+/// [`CHECK_EVERY_SECS`] since the last check.
 pub(crate) fn auto_check(cx: &mut App) {
     let settings = crate::settings::SettingsStore::global(cx)
         .read(cx)
@@ -1150,15 +1148,19 @@ pub(crate) fn auto_check(cx: &mut App) {
     {
         return;
     }
-    let due = settings
-        .update_checked
-        .is_none_or(|at| unix_now().saturating_sub(at) > 20 * 3600);
-    if due {
+    if check_due(settings.update_checked, unix_now()) {
         start_check(settings.update_channel(), cx);
     } else {
         // Found on a metered connection: download it once the connection allows.
         crate::update_quiet::resume(cx);
     }
+}
+
+/// Whether an automatic check is due at `now`, the last one having been at `last` (Unix seconds).
+/// A last check in the future means the clock was set back: due, or checks would wait for the
+/// clock to catch up.
+fn check_due(last: Option<u64>, now: u64) -> bool {
+    last.is_none_or(|at| now < at || now - at >= CHECK_EVERY_SECS)
 }
 
 fn unix_now() -> u64 {
@@ -1170,6 +1172,23 @@ fn unix_now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The hourly timer checks on every tick, even one a little early, and never twice in a row
+    /// right after a check (a restart soon after starting doesn't ask GitHub again).
+    #[test]
+    fn automatic_checks_come_about_hourly() {
+        let at = 1_000_000;
+        assert!(check_due(None, at), "never checked");
+        assert!(!check_due(Some(at), at + 60), "a minute later");
+        assert!(check_due(Some(at), at + 3600), "an hour later");
+        assert!(check_due(Some(at), at + 3590), "a tick a few seconds early");
+        assert!(check_due(Some(at), at + 20 * 3600), "after a day away");
+        // A clock set back doesn't hold checks until it catches up.
+        assert!(
+            check_due(Some(at), at - 3 * 86_400),
+            "clock set back three days"
+        );
+    }
 
     #[test]
     fn detects_scoop_and_winget_installs() {
@@ -1376,13 +1395,13 @@ mod tests {
     #[test]
     #[ignore = "network"]
     fn live_channels() {
-        let json = crate::win_http::get_text(
+        let json = crate::platform::http::get_text(
             "https://api.github.com/repos/Koimsurai/Arke/releases?per_page=30",
             &["Accept: application/vnd.github+json"],
         )
         .unwrap();
         let feed =
-            crate::win_http::get_text("https://github.com/Koimsurai/Arke/releases.atom", &[])
+            crate::platform::http::get_text("https://github.com/Koimsurai/Arke/releases.atom", &[])
                 .unwrap();
         for (current, channel) in [
             (v("0.3.0"), Channel::Stable),
@@ -1402,7 +1421,7 @@ mod tests {
         assert!(pick(&json, Channel::Stable, &v("0.3.0")).is_none_or(|r| !r.version.contains('-')));
         let latest =
             pick_from_feed_for(&feed, "Koimsurai/Arke", Channel::Stable, &v("0.5.2"), "").unwrap();
-        let sha = crate::win_http::get_text(latest.sha_url.as_deref().unwrap(), &[]).unwrap();
+        let sha = crate::platform::http::get_text(latest.sha_url.as_deref().unwrap(), &[]).unwrap();
         assert_eq!(sha.split_whitespace().next().map(str::len), Some(64));
         assert!(latest.notes.starts_with("### ") && latest.notes.contains("\n\n### "));
     }
@@ -1416,7 +1435,8 @@ mod tests {
         let proxy = std::env::var("ARKE_TEST_PROXY").expect("ARKE_TEST_PROXY=host:port");
         crate::update_route::set(&proxy);
         let url = "https://github.com/Koimsurai/Arke/releases/download/v0.8.1/arke-0.8.1-setup.exe";
-        let path = std::env::temp_dir().join(format!("arke-live-route-{}.exe", std::process::id()));
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let path = tmp_dir.path().join("arke-live-route.exe");
         let mut file = std::fs::OpenOptions::new()
             .create(true)
             .truncate(true)
@@ -1425,7 +1445,7 @@ mod tests {
             .open(&path)
             .unwrap();
         crate::update_route::fetch(url, |url, proxy| {
-            crate::win_http::get_resumed_via(url, &mut file, &mut |_, _| true, proxy)
+            crate::platform::http::get_resumed_via(url, &mut file, &mut |_, _| true, proxy)
         })
         .unwrap();
         drop(file);
@@ -1435,19 +1455,12 @@ mod tests {
             "{used:?}"
         );
         let sha = crate::update_route::fetch(&format!("{url}.sha256"), |url, proxy| {
-            crate::win_http::get_text_via(url, &[], proxy)
+            crate::platform::http::get_text_via(url, &[], proxy)
         })
         .unwrap();
         let bytes = std::fs::read(&path).unwrap();
-        let _ = std::fs::remove_file(&path);
         crate::update_route::set("");
-        let actual = Sha256::digest(&bytes)
-            .iter()
-            .fold(String::new(), |mut s, b| {
-                use std::fmt::Write as _;
-                let _ = write!(s, "{b:02x}");
-                s
-            });
+        let actual = arke_core::format::hex(&Sha256::digest(&bytes));
         assert_eq!(
             sha.split_whitespace().next().map(str::to_ascii_lowercase),
             Some(actual),
@@ -1524,9 +1537,8 @@ mod tests {
 
     #[test]
     fn a_new_exe_that_cant_start_is_rolled_back() {
-        let dir = std::env::temp_dir().join(format!("arke-test-rollback-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let dir = tmp_dir.path().to_path_buf();
         let exe = dir.join("arke.exe");
         // What `install` leaves: the new exe in place, the running one beside it as .old.
         std::fs::write(&exe, b"new").unwrap();
@@ -1538,7 +1550,6 @@ mod tests {
         std::fs::write(&exe, b"new").unwrap();
         assert!(roll_back(&exe).is_err());
         assert_eq!(std::fs::read(&exe).unwrap(), b"new");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -1565,9 +1576,8 @@ mod tests {
     /// newer partial one for the next try); what went in already or was overtaken goes.
     #[test]
     fn startup_keeps_only_a_newer_download() {
-        let dir = std::env::temp_dir().join(format!("arke-test-pending-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let dir = tmp_dir.path().to_path_buf();
         for name in [
             "arke-0.3.0.exe",
             "arke-0.4.0.exe",
@@ -1589,15 +1599,13 @@ mod tests {
         assert_eq!(left, ["arke-0.6.0.exe", "arke-0.7.0.part"]);
         assert_eq!(keep_pending(&dir, &v("0.7.0"), ""), None, "all went in");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// The new exe goes in by two renames after the copy, the old one stays as `.old`.
     #[test]
     fn swaps_the_exe_keeping_the_old_one() {
-        let dir = std::env::temp_dir().join(format!("arke-test-swap-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let dir = tmp_dir.path().to_path_buf();
         let exe = dir.join("arke.exe");
         let new = dir.join("arke-0.5.0.exe");
         std::fs::write(&exe, b"old").unwrap();
@@ -1606,19 +1614,16 @@ mod tests {
         assert_eq!(std::fs::read(&exe).unwrap(), b"new");
         assert_eq!(std::fs::read(old_path(&exe)).unwrap(), b"old");
         assert!(!new.exists() && !dir.join("arke.exe.new").exists());
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn tells_installed_copies_by_the_uninstaller_next_to_them() {
-        let dir = std::env::temp_dir().join(format!("arke-test-setup-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let dir = tmp_dir.path().to_path_buf();
         let exe = dir.join("arke.exe");
         std::fs::write(&exe, b"").unwrap();
         assert!(!setup_install_at(&exe));
         std::fs::write(dir.join(SETUP_UNINSTALLER), b"").unwrap();
         assert!(setup_install_at(&exe));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

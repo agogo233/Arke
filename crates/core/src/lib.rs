@@ -11,7 +11,7 @@
 // Tests may unwrap / panic.
 #![cfg_attr(
     test,
-    allow(
+    expect(
         clippy::unwrap_used,
         clippy::expect_used,
         clippy::unwrap_in_result,
@@ -91,13 +91,15 @@ pub(crate) mod alloc_peak {
         (out, (peak - base).max(0).cast_unsigned())
     }
 }
+// File formats live in arke-formats; they keep their paths here (`arke_core::office`, ...).
+pub use arke_formats::{exif, highlight, markdown, office, text, text_lines};
+
 pub mod archive;
 pub mod collate;
 pub mod compare;
 pub mod content;
 pub mod dirsize;
 pub mod entry;
-pub mod exif;
 pub mod failure;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake;
@@ -108,7 +110,7 @@ pub mod format;
 pub mod frecency;
 pub mod fs;
 pub mod gzip;
-pub mod highlight;
+pub mod hash;
 pub mod history;
 pub mod index;
 pub mod index_query;
@@ -116,10 +118,8 @@ pub mod index_service;
 pub mod journal;
 pub mod link;
 pub mod loader;
-pub mod markdown;
 pub mod model;
 pub mod net;
-pub mod office;
 pub mod path;
 pub mod pdf_text;
 pub mod rank;
@@ -130,20 +130,22 @@ pub mod selection;
 pub mod service;
 pub mod sort;
 pub mod takeover;
-pub mod text;
 pub mod thumb_cache;
 pub mod thumbs;
+pub mod time;
 pub mod timeline;
 pub mod tree;
 pub mod typeahead;
 pub mod verify;
 pub mod watches;
 #[cfg(windows)]
+mod wide;
+#[cfg(windows)]
 mod winfs;
 
 pub use entry::{Entry, EntryKind};
 pub use fs::{Fs, RealFs};
-pub use history::{History, NavKind};
+pub use history::{History, Location, NavKind, NavPage};
 pub use model::{Delta, DeltaOutcome, DirModel};
 pub use search::{SearchHit, SearchResults, SearchService};
 pub use selection::Selection;
@@ -153,3 +155,5 @@ pub use sort::{
     sort_search_hits,
 };
 pub use typeahead::TypeAhead;
+#[cfg(windows)]
+pub use wide::wide;

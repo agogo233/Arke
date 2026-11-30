@@ -24,6 +24,8 @@ use gpui::{
     MouseUpEvent, NavigationDirection, PlatformInput, Point, Styled, Window, canvas, point, px,
 };
 
+pub(crate) use arke_ui::press::is_double_click;
+
 /// Buttons a window saw pressed and not yet released.
 #[derive(Clone, Default)]
 pub(crate) struct HeldButtons(Rc<Cell<u8>>);
@@ -116,7 +118,7 @@ impl HeldButtons {
                         return;
                     }
                     // A right-button drag replays its press as a left one while the right button
-                    // is the one down (`explorer_dnd.rs`); the right release ends it.
+                    // is the one down (`explorer/dnd.rs`); the right release ends it.
                     if e.button == MouseButton::Left
                         && cx.has_global::<crate::explorer::RightDrag>()
                     {

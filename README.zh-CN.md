@@ -93,8 +93,8 @@ Arke 登上了[阮一峰《科技爱好者周刊》第 420 期](https://www.ruan
 **预览**
 - 可调宽度的预览窗格和快速预览（空格键）：图片（含 SVG）、PDF、Word、Excel、PowerPoint、带语法高亮的
   文本和代码、Markdown、压缩包、`.gz` 文件、文件夹。
-- 视频用其中一帧、PDF 用第一页作为缩略图。快速预览可以放大缩小文本、文档和 PDF 页面（Ctrl+滚轮）；装了
-  QuickLook 的话，空格键也可以改成打开 QuickLook。
+- 视频用其中一帧、PDF 用第一页作为缩略图。快速预览可以放大缩小文本、文档和 PDF 页面（Ctrl+滚轮）；空格键
+  也可以改成交给其他预览程序（例如 QuickLook）。
 
 **搜索**
 - 边打边搜索，范围可以是当前文件夹、包含子文件夹或整台电脑，支持模糊匹配和类型、大小、日期筛选
@@ -104,7 +104,7 @@ Arke 登上了[阮一峰《科技爱好者周刊》第 420 期](https://www.ruan
 
 **文件操作**
 - 交给 Windows 的引擎，有进度、撤销和重做。同一块磁盘上的任务会排队、可以暂停，也可以选择复制后校验，
-  或交给 TeraCopy（实验性）。本机 SSD 之间的大量小文件一次复制好几个，比逐个复制快很多。
+  或交给其他复制程序（例如 TeraCopy，实验性）。本机 SSD 之间的大量小文件一次复制好几个，比逐个复制快很多。
 - 一次重命名多个文件、“移到新文件夹”；用右键拖动或按住 Alt 放下时，可以选择移动、复制或创建快捷方式。
 - 自己的属性窗口（Alt+Enter）：大小、文件夹的空间用在哪里、属性、打开文件的程序、SHA-256，以及解除
   下载文件的锁定；Windows 原来的属性窗口点一下就能打开。整个磁盘几秒就算完：从搜索索引，或在装了搜索服务时
@@ -367,8 +367,12 @@ cargo lint                     # clippy，和 CI 一样严格
 | 路径 | |
 | --- | --- |
 | `crates/core` | 和平台无关的部分：列目录、排序、筛选、搜索、索引 |
-| `crates/app` | GPUI 界面和 Windows 集成 |
+| `crates/formats` | 预览和内容搜索用到的文件格式：Office、Markdown、EXIF、文本编码、语法高亮 |
+| `crates/app` | GPUI 界面，以及依赖它的 Windows 代码 |
+| `crates/platform` | 不依赖应用的操作系统层：文件操作、外壳菜单、驱动器、回收站（目前只有 Windows） |
+| `crates/ui` | 设计系统和 GPUI 控件：主题、图标、动画、文本框、弹出窗口 |
 | `crates/indexd` | 可选的后台服务（主文件表和 USN 更改日志） |
+| `crates/notes` | 版本说明：changeset 格式和 changelog（“新功能”页面和 xtask 共用） |
 | `tools/xtask` | 发版工具：changeset、升版、打包、发布 |
 
 Arke 暂时不接受 PR，但非常欢迎用 [issue](https://github.com/Koimsurai/Arke/issues) 报告问题或提建议。
@@ -380,6 +384,8 @@ Arke 基于 Zed 编辑器的界面框架 [GPUI](https://github.com/zed-industrie
 和 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) 列出的开源软件包。搜索语法参考了
 [Everything](https://www.voidtools.com/)，外观深受 [Files](https://files.community/) 影响，
 侧边栏标签页则致敬了 Arc 浏览器。
+
+感谢 [LINUX DO](https://linux.do) 社区。
 
 名字来自希腊神话：Arke 是 Iris 的双胞胎姐妹，两人都是长着翅膀的信使。
 

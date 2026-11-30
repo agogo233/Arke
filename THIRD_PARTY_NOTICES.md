@@ -11,7 +11,7 @@ Settings › About › Licenses).
 - Copyright © Zed Industries, Inc.
 - Source: <https://github.com/zed-industries/zed/tree/main/crates/gpui>
 
-Arke depends on GPUI as a library. `crates/app/src/text_input.rs` is adapted from GPUI's
+Arke depends on GPUI as a library. `crates/ui/src/text_input.rs` is adapted from GPUI's
 `examples/input.rs` (single-line input and IME handling); the file header notes the source and
 the changes. Full license text: in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) (under
 gpui-pre) and at <https://www.apache.org/licenses/LICENSE-2.0>

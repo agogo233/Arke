@@ -12,12 +12,12 @@
 //! - Icon and file version info (`arke.rc` template). The icon is generated from SVG by
 //!   `cargo run -p genicon`.
 
-#![allow(
+#![expect(
     clippy::panic,
     reason = "A failing build script should panic; cargo shows the message and stops"
 )]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn env_or(name: &str, default: impl FnOnce() -> String) -> String {
     println!("cargo:rerun-if-env-changed={name}");
@@ -78,7 +78,15 @@ fn pending_changesets(manifest: &std::path::Path, channel: &str) {
 /// DLLs that only the window (graphics, text, accessibility, networking, devices) needs are
 /// loaded on first use instead of at start. A short-lived `arke.exe` that only hands a folder to
 /// the running Arke (Win+E, opening a folder from another program, `--api`) then skips them.
-/// Every one ships with all supported Windows versions, so a delayed load can't fail.
+/// A delayed load that fails is an exception that ends the process, so what is here must be
+/// there or never called:
+/// - Core DLLs every Windows has (graphics, text, window manager, common controls, crypto,
+///   sockets, devices, shell properties, process and version info, multimedia): Windows can't
+///   run without them.
+/// - Optional ones that a stripped install can lack: `uiautomationcore.dll` (checked where GPUI
+///   sets up accessibility, `third_party/gpui-pre-windows`), `winhttp.dll`, `mpr.dll`,
+///   `netapi32.dll`, `cldapi.dll` and `rstrtmgr.dll`. Their callers ask
+///   `win_dll::system_dll` first and turn the feature off when it is missing.
 const DELAY_LOADED: &[&str] = &[
     "d3d11.dll",
     "dxgi.dll",
@@ -102,7 +110,6 @@ const DELAY_LOADED: &[&str] = &[
     "psapi.dll",
     "userenv.dll",
     "version.dll",
-    "icuuc.dll",
 ];
 
 fn delay_load() {
@@ -113,6 +120,39 @@ fn delay_load() {
         println!("cargo:rustc-link-arg-bin=arke=/DELAYLOAD:{dll}");
     }
     println!("cargo:rustc-link-arg-bin=arke=delayimp.lib");
+}
+
+/// The checkout's git directory: `.git` itself, or in a linked worktree the folder its `.git` file
+/// names (`gitdir: ...`), which holds that worktree's own HEAD. `None` outside a checkout (a source
+/// archive).
+fn git_dir(root: &Path) -> Option<PathBuf> {
+    let dot = root.join(".git");
+    if dot.is_dir() {
+        return Some(dot);
+    }
+    let text = std::fs::read_to_string(&dot).ok()?;
+    let dir = PathBuf::from(text.strip_prefix("gitdir:")?.trim());
+    Some(if dir.is_absolute() {
+        dir
+    } else {
+        root.join(dir)
+    })
+}
+
+/// Where the branches are: the git directory itself, or for a linked worktree the main checkout's,
+/// named by its `commondir` file.
+fn common_dir(git: &Path) -> PathBuf {
+    std::fs::read_to_string(git.join("commondir")).map_or_else(
+        |_| git.to_path_buf(),
+        |common| {
+            let common = PathBuf::from(common.trim());
+            if common.is_absolute() {
+                common
+            } else {
+                git.join(common)
+            }
+        },
+    )
 }
 
 fn main() {
@@ -141,13 +181,26 @@ fn main() {
     if !updates {
         println!("cargo::rustc-cfg=arke_updates_disabled");
     }
-    // Rerun on a new commit so dev builds don't show a stale hash.
-    let git = manifest.join("../../.git");
-    println!("cargo:rerun-if-changed={}", git.join("HEAD").display());
-    println!(
-        "cargo:rerun-if-changed={}",
-        git.join("refs/heads").display()
-    );
+    // Rerun on a new commit so dev builds don't show a stale hash. A path that doesn't exist would
+    // rerun the script on every build, so outside a checkout nothing is watched.
+    if let Some(git) = git_dir(&manifest.join("../..")) {
+        println!("cargo:rerun-if-changed={}", git.join("HEAD").display());
+        // On a branch a commit moves only that branch's ref. Watching every branch would rerun the
+        // script whenever another worktree of the same repository commits.
+        if let Some(branch) = std::fs::read_to_string(git.join("HEAD"))
+            .ok()
+            .and_then(|head| head.strip_prefix("ref:").map(|r| r.trim().to_owned()))
+        {
+            let common = common_dir(&git);
+            let loose = common.join(&branch);
+            let packed = common.join("packed-refs");
+            if loose.exists() {
+                println!("cargo:rerun-if-changed={}", loose.display());
+            } else if packed.exists() {
+                println!("cargo:rerun-if-changed={}", packed.display());
+            }
+        }
+    }
 
     pending_changesets(&manifest, &channel);
     delay_load();

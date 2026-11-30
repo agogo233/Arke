@@ -31,6 +31,15 @@ const EXPLORER_PAGES: &[&str] = &[
     "WhatsNewPage",
 ];
 const LIST: &[&str] = &["FileList"];
+/// Where Tab walks the window's stops (`workspace/sidebar_keys.rs`).
+const TAB_STOPS: &[&str] = &[
+    "FileList",
+    "Sidebar",
+    "HomePage",
+    "Toolbar",
+    "PathBar",
+    "FilterBar",
+];
 
 /// Command palette rows for recently run commands.
 const RECENT_MAX: usize = 8;
@@ -48,7 +57,7 @@ pub(crate) struct Command {
     /// Default keys, the first one is shown.
     keys: &'static [&'static str],
     /// Keys bound only in the list, left as they are when `keys` change.
-    #[cfg_attr(not(test), allow(dead_code, reason = "only the list test reads it"))]
+    #[cfg_attr(not(test), expect(dead_code, reason = "only the list test reads it"))]
     also: &'static [&'static str],
     /// Changes files (paste, delete, new folder, undo...): never run through the integration API
     /// (`api.rs`), which only lists and runs the others. Mark new commands that change files too.
@@ -187,6 +196,12 @@ pub(crate) static COMMANDS: &[Command] = &[
         WORKSPACE,
         ["ctrl-,"],
         crate::workspace::OpenSettings
+    ),
+    command!(
+        "open_setup_guide",
+        WORKSPACE,
+        [],
+        crate::workspace::OpenSetupGuide
     ),
     command!(
         "go_up",
@@ -353,8 +368,20 @@ pub(crate) static COMMANDS: &[Command] = &[
     command!(
         "focus_other_pane",
         LIST,
-        ["tab", "shift-tab"],
+        [],
         crate::explorer::FocusOtherPane
+    ),
+    command!(
+        "focus_next_stop",
+        TAB_STOPS,
+        ["tab"],
+        crate::workspace::sidebar_keys::FocusNextStop
+    ),
+    command!(
+        "focus_prev_stop",
+        TAB_STOPS,
+        ["shift-tab"],
+        crate::workspace::sidebar_keys::FocusPrevStop
     ),
     command!(
         files "copy_to_peer",

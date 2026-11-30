@@ -53,14 +53,8 @@ pub(crate) struct FolderView {
 /// of those have to land on one entry. String work only; the file system is never asked.
 pub(crate) fn folder_key(path: &Path) -> String {
     let text = path.to_string_lossy().replace('/', "\\");
-    let text = if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
-        format!(r"\\{rest}")
-    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
-        rest.to_owned()
-    } else {
-        text
-    };
-    let normal = arke_core::path::normalize(Path::new(&text));
+    let text = arke_core::path::strip_verbatim_text(&text);
+    let normal = arke_core::path::normalize(Path::new(&*text));
     normal
         .to_string_lossy()
         .trim_end_matches('\\')
@@ -375,7 +369,7 @@ fn save(path: &Path, file: &StoredFile) -> Result<(), FolderViewsError> {
 
 /// `%APPDATA%\Arke\folder_views.json`, next to the settings (string work only).
 pub(crate) fn default_path() -> Option<PathBuf> {
-    crate::settings::default_path().map(|p| p.with_file_name("folder_views.json"))
+    crate::paths::roaming_file("folder_views.json")
 }
 
 /// The app-wide memory. Tabs look up and record through it; it saves itself.
@@ -627,7 +621,8 @@ mod tests {
     /// the same order (so eviction after a restart still drops the right folder).
     #[test]
     fn file_round_trip_keeps_order_and_paths() {
-        let dir = std::env::temp_dir().join(format!("arke-folder-views-{}", std::process::id()));
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let dir = tmp_dir.path().to_path_buf();
         let path = dir.join("folder_views.json");
         let mut views = FolderViews::default();
         views.insert(Path::new(r"C:\Old"), icons());
@@ -655,8 +650,8 @@ mod tests {
         assert!(tight.peek(Path::new(r"C:\Old")).is_none());
         assert!(tight.peek(Path::new(r"D:\Music")).is_some());
 
-        std::fs::remove_dir_all(&dir).unwrap();
         // No file yet: empty, not an error
+        std::fs::remove_file(&path).unwrap();
         assert!(load(&path).unwrap().is_empty());
     }
 
