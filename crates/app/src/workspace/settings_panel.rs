@@ -444,13 +444,19 @@ impl Workspace {
             });
         // The color-rule editor: one rule at a time, name and extensions as drafts.
         let rule_edit = {
-            let rules = SettingsStore::global(cx).read(cx).settings.color_rules.clone();
+            let rules = SettingsStore::global(cx)
+                .read(cx)
+                .settings
+                .color_rules
+                .clone();
             let target = (!rules.is_empty()).then_some(0);
-            let name =
-                cx.new(|cx| TextInput::new(t!("settings.color_rules_name_ph").to_string(), cx).key_stop());
+            let name = cx.new(|cx| {
+                TextInput::new(t!("settings.color_rules_name_ph").to_string(), cx).key_stop()
+            });
             let name_sub = cx.subscribe_in(&name, window, Self::on_rule_name_input);
-            let exts =
-                cx.new(|cx| TextInput::new(t!("settings.color_rules_exts_ph").to_string(), cx).key_stop());
+            let exts = cx.new(|cx| {
+                TextInput::new(t!("settings.color_rules_exts_ph").to_string(), cx).key_stop()
+            });
             let exts_sub = cx.subscribe_in(&exts, window, Self::on_rule_exts_input);
             if let Some(ix) = target {
                 let rule = &rules[ix];
@@ -748,10 +754,7 @@ impl Workspace {
             ),
             None => (String::new(), String::new()),
         };
-        for (input, text) in [
-            (&page.rule_edit.name, &name),
-            (&page.rule_edit.exts, &exts),
-        ] {
+        for (input, text) in [(&page.rule_edit.name, &name), (&page.rule_edit.exts, &exts)] {
             let text = text.clone();
             input.update(cx, |i, cx| {
                 if i.text() != text {
@@ -766,7 +769,11 @@ impl Workspace {
         let Some(page) = &mut self.pages.settings else {
             return;
         };
-        let n = SettingsStore::global(cx).read(cx).settings.color_rules.len();
+        let n = SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .color_rules
+            .len();
         if n >= MAX_COLOR_RULES {
             return;
         }
@@ -793,7 +800,11 @@ impl Workspace {
                 s.color_rules.remove(ix);
             }
         });
-        let n = SettingsStore::global(cx).read(cx).settings.color_rules.len();
+        let n = SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .color_rules
+            .len();
         page.rule_edit.target.set(n.checked_sub(1));
         self.sync_rule_inputs(cx);
         cx.notify();
@@ -804,7 +815,11 @@ impl Workspace {
         let Some(page) = &self.pages.settings else {
             return;
         };
-        let n = SettingsStore::global(cx).read(cx).settings.color_rules.len();
+        let n = SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .color_rules
+            .len();
         let from = page
             .rule_edit
             .target
@@ -3811,7 +3826,11 @@ fn color_rules_section(
         t!("settings.color_rules_add"),
         cx.listener(|this, _: &ClickEvent, _, cx| this.rule_add(cx)),
     );
-    let target = page.rule_edit.target.get().and_then(|i| (i < n).then_some(i));
+    let target = page
+        .rule_edit
+        .target
+        .get()
+        .and_then(|i| (i < n).then_some(i));
     let mut rows: Vec<AnyElement> = vec![card(
         Icon::Check,
         t!("settings.color_rules_master"),
@@ -3839,34 +3858,36 @@ fn color_rules_section(
             }
         };
         // The apply closures write the picked rule in place; out of range is a no-op.
-        let apply = |field: RuleField| move |st: &mut Settings, v: usize| {
-            if let Some(r) = st.color_rules.get_mut(target) {
-                match field {
-                    RuleField::Scope => {
-                        r.scope = match v {
-                            0 => arke_core::color_rule::ColorRuleScope::Files,
-                            1 => arke_core::color_rule::ColorRuleScope::Folders,
-                            _ => arke_core::color_rule::ColorRuleScope::Both,
-                        };
-                    }
-                    RuleField::Size => {
-                        r.size = match v {
-                            0 => arke_core::color_rule::ColorRuleSize::Empty,
-                            1 => arke_core::color_rule::ColorRuleSize::Lt1Mb,
-                            2 => arke_core::color_rule::ColorRuleSize::M1To10Mb,
-                            3 => arke_core::color_rule::ColorRuleSize::Gt10Mb,
-                            4 => arke_core::color_rule::ColorRuleSize::Gt100Mb,
-                            5 => arke_core::color_rule::ColorRuleSize::Gt1Gb,
-                            _ => arke_core::color_rule::ColorRuleSize::Any,
-                        };
-                    }
-                    RuleField::Date => {
-                        r.date = match v {
-                            1 => arke_core::color_rule::ColorRuleDate::Last7Days,
-                            2 => arke_core::color_rule::ColorRuleDate::Last30Days,
-                            3 => arke_core::color_rule::ColorRuleDate::Last90Days,
-                            _ => arke_core::color_rule::ColorRuleDate::Any,
-                        };
+        let apply = |field: RuleField| {
+            move |st: &mut Settings, v: usize| {
+                if let Some(r) = st.color_rules.get_mut(target) {
+                    match field {
+                        RuleField::Scope => {
+                            r.scope = match v {
+                                0 => arke_core::color_rule::ColorRuleScope::Files,
+                                1 => arke_core::color_rule::ColorRuleScope::Folders,
+                                _ => arke_core::color_rule::ColorRuleScope::Both,
+                            };
+                        }
+                        RuleField::Size => {
+                            r.size = match v {
+                                0 => arke_core::color_rule::ColorRuleSize::Empty,
+                                1 => arke_core::color_rule::ColorRuleSize::Lt1Mb,
+                                2 => arke_core::color_rule::ColorRuleSize::M1To10Mb,
+                                3 => arke_core::color_rule::ColorRuleSize::Gt10Mb,
+                                4 => arke_core::color_rule::ColorRuleSize::Gt100Mb,
+                                5 => arke_core::color_rule::ColorRuleSize::Gt1Gb,
+                                _ => arke_core::color_rule::ColorRuleSize::Any,
+                            };
+                        }
+                        RuleField::Date => {
+                            r.date = match v {
+                                1 => arke_core::color_rule::ColorRuleDate::Last7Days,
+                                2 => arke_core::color_rule::ColorRuleDate::Last30Days,
+                                3 => arke_core::color_rule::ColorRuleDate::Last90Days,
+                                _ => arke_core::color_rule::ColorRuleDate::Any,
+                            };
+                        }
                     }
                 }
             }
@@ -3899,7 +3920,14 @@ fn color_rules_section(
                 .flex()
                 .items_center()
                 .gap(theme::s_8())
-                .child(choice_with("color-rule-pick", &options, target, pick, None, ui))
+                .child(choice_with(
+                    "color-rule-pick",
+                    &options,
+                    target,
+                    pick,
+                    None,
+                    ui,
+                ))
                 .child(add.clone())
                 .into_any_element(),
         ));
@@ -3945,139 +3973,179 @@ fn color_rules_section(
                 .gap(theme::s_8())
                 .child(sub_row(
                     t!("settings.color_rules_scope"),
-                    choice("rule-scope", &scope_opts, scope_value, apply(RuleField::Scope), ui),
+                    choice(
+                        "rule-scope",
+                        &scope_opts,
+                        scope_value,
+                        apply(RuleField::Scope),
+                        ui,
+                    ),
                 ))
                 .child(sub_row(
                     t!("settings.color_rules_size"),
-                    choice("rule-size", &size_opts, size_value, apply(RuleField::Size), ui),
+                    choice(
+                        "rule-size",
+                        &size_opts,
+                        size_value,
+                        apply(RuleField::Size),
+                        ui,
+                    ),
                 ))
                 .child(sub_row(
                     t!("settings.color_rules_date"),
-                    choice("rule-date", &date_opts, date_value, apply(RuleField::Date), ui),
+                    choice(
+                        "rule-date",
+                        &date_opts,
+                        date_value,
+                        apply(RuleField::Date),
+                        ui,
+                    ),
                 ))
                 .into_any_element(),
         ));
         // Attribute switches toggle the picked rule's bits in place.
-        let toggle = |bit: u32| move |st: &mut Settings| {
-            if let Some(r) = st.color_rules.get_mut(target) {
-                r.attrs ^= bit;
+        let toggle = |bit: u32| {
+            move |st: &mut Settings| {
+                if let Some(r) = st.color_rules.get_mut(target) {
+                    r.attrs ^= bit;
+                }
             }
         };
         let is_on = |bit: u32| rule.attrs & bit != 0;
-        rows.push(
-            card(
-                Icon::Settings,
-                t!("settings.color_rules_attrs"),
-                None,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme::s_4())
-                    .child(sub_row(
-                        t!("settings.attr_readonly"),
-                        switch("rule-attr-ro", is_on(RULE_ATTR_READONLY), toggle(RULE_ATTR_READONLY)),
-                    ))
-                    .child(sub_row(
-                        t!("settings.attr_hidden"),
-                        switch("rule-attr-hid", is_on(RULE_ATTR_HIDDEN), toggle(RULE_ATTR_HIDDEN)),
-                    ))
-                    .child(sub_row(
-                        t!("settings.attr_system"),
-                        switch("rule-attr-sys", is_on(RULE_ATTR_SYSTEM), toggle(RULE_ATTR_SYSTEM)),
-                    ))
-                    .child(sub_row(
-                        t!("settings.attr_archive"),
-                        switch("rule-attr-arc", is_on(RULE_ATTR_ARCHIVE), toggle(RULE_ATTR_ARCHIVE)),
-                    ))
-                    .child(sub_row(
-                        t!("settings.attr_compressed"),
-                        switch("rule-attr-cmp", is_on(RULE_ATTR_COMPRESSED), toggle(RULE_ATTR_COMPRESSED)),
-                    ))
-                    .child(sub_row(
-                        t!("settings.attr_encrypted"),
-                        switch("rule-attr-enc", is_on(RULE_ATTR_ENCRYPTED), toggle(RULE_ATTR_ENCRYPTED)),
-                    ))
-                    .into_any_element(),
-            ),
-            .into_any_element(),
-        );
-        rows.push(
-            card(
-                Icon::Accent,
-                t!("settings.color_rules_color"),
-                None,
-                div()
-                    .flex()
-                    .gap(theme::s_8())
-                    .children(
-                        RULE_COLORS
-                            .iter()
-                            .enumerate()
-                            .map(|(ix, color)| {
-                                let selected = rule.color == *color;
-                                div()
-                                    .debug_selector(move || format!("rule-color-{ix}"))
-                                    .a11y_lazy(
-                                        gpui::Role::Button,
-                                        || t!("settings.color_rules_color").to_string(),
-                                    )
-                                    .key_stop()
-                                    .h(theme::h_ctl_sm())
-                                    .w(crate::theme::scaled_px(28.))
-                                    .rounded(theme::r_8())
-                                    .bg(theme::hex(*color))
-                                    .cursor_pointer()
-                                    .border_1()
-                                    .border_color(if selected {
-                                        theme::signal()
-                                    } else {
-                                        theme::line_strong()
-                                    })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.rule_set_color(*color, cx);
-                                    }))
-                                    .into_any_element()
-                            })
-                            .collect::<Vec<_>>(),
-                    )
-                    .into_any_element(),
-            ),
-            .into_any_element(),
-        );
-        rows.push(
-            card(
-                Icon::Grip,
-                t!("settings.color_rules_order"),
-                None,
-                div()
-                    .flex()
-                    .gap(theme::s_8())
-                    .child(text_button(
-                        "rule-up",
-                        t!("settings.color_rules_up"),
-                        cx.listener(|this, _: &ClickEvent, _, cx| this.rule_move(true, cx)),
-                    ))
-                    .child(text_button(
-                        "rule-down",
-                        t!("settings.color_rules_down"),
-                        cx.listener(|this, _: &ClickEvent, _, cx| this.rule_move(false, cx)),
-                    ))
-                    .child(text_button(
-                        "rule-remove",
-                        t!("settings.color_rules_remove"),
-                        cx.listener(|this, _: &ClickEvent, _, cx| this.rule_remove(cx)),
-                    ))
-                    .into_any_element(),
-            ),
-            .into_any_element(),
-        );
-    } else {
         rows.push(card(
-            Icon::Plus,
-            t!("settings.color_rules_none"),
+            Icon::Settings,
+            t!("settings.color_rules_attrs"),
             None,
-            add,
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::s_4())
+                .child(sub_row(
+                    t!("settings.attr_readonly"),
+                    switch(
+                        "rule-attr-ro",
+                        is_on(RULE_ATTR_READONLY),
+                        toggle(RULE_ATTR_READONLY),
+                    ),
+                ))
+                .child(sub_row(
+                    t!("settings.attr_hidden"),
+                    switch(
+                        "rule-attr-hid",
+                        is_on(RULE_ATTR_HIDDEN),
+                        toggle(RULE_ATTR_HIDDEN),
+                    ),
+                ))
+                .child(sub_row(
+                    t!("settings.attr_system"),
+                    switch(
+                        "rule-attr-sys",
+                        is_on(RULE_ATTR_SYSTEM),
+                        toggle(RULE_ATTR_SYSTEM),
+                    ),
+                ))
+                .child(sub_row(
+                    t!("settings.attr_archive"),
+                    switch(
+                        "rule-attr-arc",
+                        is_on(RULE_ATTR_ARCHIVE),
+                        toggle(RULE_ATTR_ARCHIVE),
+                    ),
+                ))
+                .child(sub_row(
+                    t!("settings.attr_compressed"),
+                    switch(
+                        "rule-attr-cmp",
+                        is_on(RULE_ATTR_COMPRESSED),
+                        toggle(RULE_ATTR_COMPRESSED),
+                    ),
+                ))
+                .child(sub_row(
+                    t!("settings.attr_encrypted"),
+                    switch(
+                        "rule-attr-enc",
+                        is_on(RULE_ATTR_ENCRYPTED),
+                        toggle(RULE_ATTR_ENCRYPTED),
+                    ),
+                ))
+                .into_any_element(),
         ));
+        rows.push(card(
+            Icon::Accent,
+            t!("settings.color_rules_color"),
+            None,
+            div()
+                .flex()
+                .gap(theme::s_8())
+                .children(
+                    RULE_COLORS
+                        .iter()
+                        .enumerate()
+                        .map(|(ix, color)| {
+                            let selected = rule.color == *color;
+                            div()
+                                .debug_selector(move || format!("rule-color-{ix}"))
+                                .a11y_lazy(gpui::Role::Button, || {
+                                    t!("settings.color_rules_color").to_string()
+                                })
+                                .key_stop()
+                                .h(theme::h_ctl_sm())
+                                .w(crate::theme::scaled_px(28.))
+                                .rounded(theme::r_8())
+                                .bg(theme::hex(*color))
+                                .cursor_pointer()
+                                .border_1()
+                                .border_color(if selected {
+                                    theme::signal()
+                                } else {
+                                    theme::line_strong()
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.rule_set_color(*color, cx);
+                                }))
+                                .into_any_element()
+                        })
+                        .collect::<Vec<_>>(),
+                )
+                .into_any_element(),
+        ));
+        let is_enabled = rule.enabled;
+        rows.push(card(
+            Icon::Bolt,
+            t!("settings.color_rules_enabled_rule"),
+            None,
+            switch("rule-enabled", is_enabled, |st| {
+                if let Some(r) = st.color_rules.get_mut(target) {
+                    r.enabled = !r.enabled;
+                }
+            }),
+        ));
+        rows.push(card(
+            Icon::Grip,
+            t!("settings.color_rules_order"),
+            None,
+            div()
+                .flex()
+                .gap(theme::s_8())
+                .child(text_button(
+                    "rule-up",
+                    t!("settings.color_rules_up"),
+                    cx.listener(|this, _: &ClickEvent, _, cx| this.rule_move(true, cx)),
+                ))
+                .child(text_button(
+                    "rule-down",
+                    t!("settings.color_rules_down"),
+                    cx.listener(|this, _: &ClickEvent, _, cx| this.rule_move(false, cx)),
+                ))
+                .child(text_button(
+                    "rule-remove",
+                    t!("settings.color_rules_remove"),
+                    cx.listener(|this, _: &ClickEvent, _, cx| this.rule_remove(cx)),
+                ))
+                .into_any_element(),
+        ));
+    } else {
+        rows.push(card(Icon::Plus, t!("settings.color_rules_none"), None, add));
     }
     expander(
         "color-rules",
@@ -4113,12 +4181,10 @@ fn rule_input_box(
         .border_1()
         .text_size(theme::fs_12())
         .when(focused, |d| {
-            d.bg(theme::surface())
-                .border_color(theme::signal_line())
+            d.bg(theme::surface()).border_color(theme::signal_line())
         })
         .when(!focused, |d| {
-            d.bg(theme::wash())
-                .border_color(theme::line())
+            d.bg(theme::wash()).border_color(theme::line())
         })
         .child(input.clone())
         .into_any_element()

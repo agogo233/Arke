@@ -203,11 +203,7 @@ pub fn size_matches(size: ColorRuleSize, bytes: u64) -> bool {
 
 /// The entry's last-write time within `N` days of `now`. An unknown time never
 /// matches; a time in the future does.
-pub fn date_matches(
-    date: ColorRuleDate,
-    modified: Option<SystemTime>,
-    now: SystemTime,
-) -> bool {
+pub fn date_matches(date: ColorRuleDate, modified: Option<SystemTime>, now: SystemTime) -> bool {
     let days = match date {
         ColorRuleDate::Any => return true,
         ColorRuleDate::Last7Days => 7,
@@ -349,7 +345,10 @@ mod tests {
         let mut narrow = rule();
         narrow.name = "report".into();
         narrow.color = 0x112233;
-        assert_eq!(resolve_at(&[wide.clone(), narrow.clone()], &f, UNIX_EPOCH), Some(0xaabbcc));
+        assert_eq!(
+            resolve_at(&[wide.clone(), narrow.clone()], &f, UNIX_EPOCH),
+            Some(0xaabbcc)
+        );
         assert_eq!(resolve_at(&[narrow, wide], &f, UNIX_EPOCH), Some(0x112233));
     }
 

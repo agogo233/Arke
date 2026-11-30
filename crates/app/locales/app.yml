@@ -1356,6 +1356,14 @@ settings.color_rules_master:
   es: Activar reglas de color
   pt-BR: Ativar regras de cor
   ja: カラールールを有効にする
+settings.color_rules_enabled_rule:
+  en: "Rule enabled"
+  zh-TW: "規則啟用"
+  zh-CN: "规则启用"
+  de: Regel aktiv
+  es: Regla activada
+  pt-BR: Regra ativada
+  ja: ルールを有効にする
 settings.color_rules_rule:
   en: "Rule"
   zh-TW: "規則"
