@@ -144,6 +144,21 @@ pub(super) struct SettingsPage {
     pub(super) uninstall: Option<super::uninstall_page::UninstallAsk>,
     /// The search box in the title bar and what it found (#400).
     search: search::Search,
+    /// The color-rule editor: the rule its name/extension inputs show, and the
+    /// draft inputs themselves, committed on Enter or focus-out.
+    pub(super) rule_edit: RuleEdit,
+}
+
+/// The color-rule editor's state: which rule the inputs show and the two draft
+/// inputs (name and extensions), which commit on Enter or focus-out like the
+/// other setting inputs.
+pub(super) struct RuleEdit {
+    /// The rule the inputs show; `None` while there are no rules.
+    pub(super) target: std::cell::Cell<Option<usize>>,
+    pub(super) name: Entity<TextInput>,
+    pub(super) _name_sub: Subscription,
+    pub(super) exts: Entity<TextInput>,
+    pub(super) _exts_sub: Subscription,
 }
 
 /// The background image card's thumbnail.
@@ -318,6 +333,27 @@ const SHORTCUTS: usize = 6;
 /// Index of the About category; the "Import Arke settings" context menu opens it directly.
 pub(super) const ABOUT: usize = 7;
 
+/// As many color rules as the editor offers; the add button stays closed past this.
+pub(super) const MAX_COLOR_RULES: usize = 100;
+/// The rule tints, Pulse's palette: red, orange, yellow, green, blue, purple, gray.
+pub(super) const RULE_COLORS: [u32; 7] = [
+    0xef4444, 0xf59e0b, 0xeab308, 0x22c55e, 0x3b82f6, 0xa855f7, 0x94a3b8,
+];
+/// The `FILE_ATTRIBUTE_*` bits the rule attribute switches toggle, like the engine's mask.
+const RULE_ATTR_READONLY: u32 = 0x1;
+const RULE_ATTR_HIDDEN: u32 = 0x2;
+const RULE_ATTR_SYSTEM: u32 = 0x4;
+const RULE_ATTR_ARCHIVE: u32 = 0x20;
+const RULE_ATTR_COMPRESSED: u32 = 0x800;
+const RULE_ATTR_ENCRYPTED: u32 = 0x4000;
+
+/// Which of the two rule inputs a commit lands in.
+#[derive(Copy, Clone)]
+enum RuleText {
+    Name,
+    Exts,
+}
+
 /// Changes a setting: applies now, saves in the background shortly after.
 pub(super) fn set(cx: &mut App, f: impl FnOnce(&mut Settings)) {
     SettingsStore::global(cx).update(cx, |s, cx| s.update(f, cx));
@@ -406,6 +442,29 @@ impl Workspace {
             cx.subscribe_in(&preview_input, window, |this, input, event, window, cx| {
                 this.on_command_input(input, event, |s| &mut s.external_preview, window, cx);
             });
+        // The color-rule editor: one rule at a time, name and extensions as drafts.
+        let rule_edit = {
+            let rules = SettingsStore::global(cx).read(cx).settings.color_rules.clone();
+            let target = (!rules.is_empty()).then_some(0);
+            let name =
+                cx.new(|cx| TextInput::new(t!("settings.color_rules_name_ph").to_string(), cx).key_stop());
+            let name_sub = cx.subscribe_in(&name, window, Self::on_rule_name_input);
+            let exts =
+                cx.new(|cx| TextInput::new(t!("settings.color_rules_exts_ph").to_string(), cx).key_stop());
+            let exts_sub = cx.subscribe_in(&exts, window, Self::on_rule_exts_input);
+            if let Some(ix) = target {
+                let rule = &rules[ix];
+                name.write(cx, |i, cx| i.replace_text(rule.name.clone(), cx));
+                exts.write(cx, |i, cx| i.replace_text(rule.exts.clone(), cx));
+            }
+            RuleEdit {
+                target: std::cell::Cell::new(target),
+                name,
+                _name_sub: name_sub,
+                exts,
+                _exts_sub: exts_sub,
+            }
+        };
         let shortcuts = super::shortcuts::Page::new(window, cx);
         let search = search::Search::new(window, cx);
         // List fonts in the background; there can be hundreds.
@@ -459,6 +518,7 @@ impl Workspace {
             _preview_input: preview_sub,
             shortcuts,
             backup: None,
+            rule_edit,
             dropdown: None,
             list_scroll: UniformListScrollHandle::new(),
             dropdown_panel: Rc::default(),
@@ -614,6 +674,170 @@ impl Workspace {
             window.focus(&page.focus, cx);
             self.sync_accent_input(window, cx);
         }
+    }
+
+    /// The rule the color-rule inputs edit: name or extensions.
+    fn on_rule_name_input(
+        &mut self,
+        input: &Entity<TextInput>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.commit_rule_text(input, event, RuleText::Name, window, cx);
+    }
+
+    fn on_rule_exts_input(
+        &mut self,
+        input: &Entity<TextInput>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.commit_rule_text(input, event, RuleText::Exts, window, cx);
+    }
+
+    /// Rule name/extensions: typing keeps the draft in the box; Enter or focus-out
+    /// commits it to the rule being edited.
+    fn commit_rule_text(
+        &mut self,
+        input: &Entity<TextInput>,
+        event: &InputEvent,
+        field: RuleText,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(event, InputEvent::Confirm | InputEvent::Cancel) {
+            return;
+        }
+        let text = input.read(cx).committed_text();
+        let Some(page) = &self.pages.settings else {
+            return;
+        };
+        let target = page.rule_edit.target.get();
+        set(cx, move |s| {
+            if let Some(ix) = target.and_then(|i| (i < s.color_rules.len()).then_some(i))
+                && let Some(rule) = s.color_rules.get_mut(ix)
+            {
+                match field {
+                    RuleText::Name => rule.name = text.to_string(),
+                    RuleText::Exts => rule.exts = text.to_string(),
+                }
+            }
+        });
+        window.focus(&page.focus, cx);
+    }
+
+    /// Reload the rule's name/extensions into the inputs after the pick moved or the
+    /// rule list changed; the pick is deliberate, so the boxes are overwritten.
+    pub(super) fn sync_rule_inputs(&mut self, cx: &mut Context<Self>) {
+        let Some(page) = &self.pages.settings else {
+            return;
+        };
+        let settings = SettingsStore::global(cx).read(cx).settings.clone();
+        let target = page
+            .rule_edit
+            .target
+            .get()
+            .and_then(|i| (i < settings.color_rules.len()).then_some(i));
+        page.rule_edit.target.set(target);
+        let (name, exts) = match target {
+            Some(ix) => (
+                settings.color_rules[ix].name.clone(),
+                settings.color_rules[ix].exts.clone(),
+            ),
+            None => (String::new(), String::new()),
+        };
+        for (input, text) in [
+            (&page.rule_edit.name, &name),
+            (&page.rule_edit.exts, &exts),
+        ] {
+            let text = text.clone();
+            input.update(cx, |i, cx| {
+                if i.text() != text {
+                    i.replace_text(text, cx);
+                }
+            });
+        }
+    }
+
+    /// Add a rule (the palette cycles as new rules land) and show it in the editor.
+    pub(super) fn rule_add(&mut self, cx: &mut Context<Self>) {
+        let Some(page) = &mut self.pages.settings else {
+            return;
+        };
+        let n = SettingsStore::global(cx).read(cx).settings.color_rules.len();
+        if n >= MAX_COLOR_RULES {
+            return;
+        }
+        let color = RULE_COLORS[n % RULE_COLORS.len()];
+        set(cx, move |s| {
+            s.color_rules.push(arke_core::color_rule::ColorRule {
+                color,
+                ..Default::default()
+            });
+        });
+        page.rule_edit.target.set(Some(n));
+        self.sync_rule_inputs(cx);
+        cx.notify();
+    }
+
+    /// Remove the rule in the editor; the last one moves in.
+    pub(super) fn rule_remove(&mut self, cx: &mut Context<Self>) {
+        let Some(page) = &self.pages.settings else {
+            return;
+        };
+        let target = page.rule_edit.target.get();
+        set(cx, move |s| {
+            if let Some(ix) = target.and_then(|i| (i < s.color_rules.len()).then_some(i)) {
+                s.color_rules.remove(ix);
+            }
+        });
+        let n = SettingsStore::global(cx).read(cx).settings.color_rules.len();
+        page.rule_edit.target.set(n.checked_sub(1));
+        self.sync_rule_inputs(cx);
+        cx.notify();
+    }
+
+    /// Move the rule in the editor up or down; the list order is the priority order.
+    pub(super) fn rule_move(&mut self, up: bool, cx: &mut Context<Self>) {
+        let Some(page) = &self.pages.settings else {
+            return;
+        };
+        let n = SettingsStore::global(cx).read(cx).settings.color_rules.len();
+        let from = page
+            .rule_edit
+            .target
+            .get()
+            .and_then(|i| (i < n).then_some(i));
+        let to = from.and_then(|ix| {
+            let to = if up {
+                ix.saturating_sub(1)
+            } else {
+                (ix + 1).min(n - 1)
+            };
+            (to != ix).then_some(to)
+        });
+        if let Some(to) = to {
+            let from = from.unwrap();
+            set(cx, move |s| s.color_rules.swap(from, to));
+            page.rule_edit.target.set(Some(to));
+            self.sync_rule_inputs(cx);
+            cx.notify();
+        }
+    }
+
+    /// Paint the rule in the editor with one of the palette colors.
+    pub(super) fn rule_set_color(&mut self, color: u32, cx: &mut Context<Self>) {
+        let Some(page) = &self.pages.settings else {
+            return;
+        };
+        let target = page.rule_edit.target.get();
+        set(cx, move |s| {
+            if let Some(ix) = target.and_then(|i| (i < s.color_rules.len()).then_some(i)) {
+                s.color_rules[ix].color = color;
+            }
+        });
     }
 
     #[cfg(test)]
@@ -1437,6 +1661,7 @@ impl Workspace {
                 tint_body(s, &page.radios[2], keys(&page.radios[2])),
                 cx,
             ),
+            color_rules_section(s, page, &ui, window, cx),
             expander(
                 "background",
                 Icon::Image,
@@ -3563,6 +3788,348 @@ fn accent_body(
                 .child(code),
         )
         .into_any_element()
+}
+
+/// The "Color rules" expander: the master switch, and the one-at-a-time rule
+/// editor. The name/extensions boxes keep drafts (Enter or focus-out commits);
+/// everything else applies at once, like the rest of the page.
+fn color_rules_section(
+    s: &Settings,
+    page: &SettingsPage,
+    ui: &Ui,
+    window: &Window,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let n = s.color_rules.len();
+    let summary = text_summary(if !s.color_rules_enabled {
+        t!("settings.color_rules_off").into_owned()
+    } else {
+        t!("settings.color_rules_count", n = n).into_owned()
+    });
+    let add = text_button(
+        "color-rule-add",
+        t!("settings.color_rules_add"),
+        cx.listener(|this, _: &ClickEvent, _, cx| this.rule_add(cx)),
+    );
+    let target = page.rule_edit.target.get().and_then(|i| (i < n).then_some(i));
+    let mut rows: Vec<AnyElement> = vec![card(
+        Icon::Check,
+        t!("settings.color_rules_master"),
+        None,
+        switch("color-rules-master", s.color_rules_enabled, |st| {
+            st.color_rules_enabled = !st.color_rules_enabled;
+        }),
+    )];
+    if let Some(target) = target {
+        let rule = &s.color_rules[target];
+        // The pick moves the editor and re-loads its drafts from the picked rule.
+        let options: Vec<(usize, Cow<'static, str>)> = (0..n)
+            .map(|i| (i, t!("settings.color_rules_rule_num", n = i + 1)))
+            .collect();
+        let workspace = cx.entity().downgrade();
+        let pick = move |value: usize, cx: &mut App| {
+            if let Some(ws) = workspace.upgrade() {
+                ws.update(cx, |this, cx| {
+                    if let Some(page) = &mut this.pages.settings {
+                        page.rule_edit.target.set(Some(value));
+                    }
+                    this.sync_rule_inputs(cx);
+                    cx.notify();
+                });
+            }
+        };
+        // The apply closures write the picked rule in place; out of range is a no-op.
+        let apply = |field: RuleField| move |st: &mut Settings, v: usize| {
+            if let Some(r) = st.color_rules.get_mut(target) {
+                match field {
+                    RuleField::Scope => {
+                        r.scope = match v {
+                            0 => arke_core::color_rule::ColorRuleScope::Files,
+                            1 => arke_core::color_rule::ColorRuleScope::Folders,
+                            _ => arke_core::color_rule::ColorRuleScope::Both,
+                        };
+                    }
+                    RuleField::Size => {
+                        r.size = match v {
+                            0 => arke_core::color_rule::ColorRuleSize::Empty,
+                            1 => arke_core::color_rule::ColorRuleSize::Lt1Mb,
+                            2 => arke_core::color_rule::ColorRuleSize::M1To10Mb,
+                            3 => arke_core::color_rule::ColorRuleSize::Gt10Mb,
+                            4 => arke_core::color_rule::ColorRuleSize::Gt100Mb,
+                            5 => arke_core::color_rule::ColorRuleSize::Gt1Gb,
+                            _ => arke_core::color_rule::ColorRuleSize::Any,
+                        };
+                    }
+                    RuleField::Date => {
+                        r.date = match v {
+                            1 => arke_core::color_rule::ColorRuleDate::Last7Days,
+                            2 => arke_core::color_rule::ColorRuleDate::Last30Days,
+                            3 => arke_core::color_rule::ColorRuleDate::Last90Days,
+                            _ => arke_core::color_rule::ColorRuleDate::Any,
+                        };
+                    }
+                }
+            }
+        };
+        let scope_value = match rule.scope {
+            arke_core::color_rule::ColorRuleScope::Files => 0,
+            arke_core::color_rule::ColorRuleScope::Folders => 1,
+            arke_core::color_rule::ColorRuleScope::Both => 2,
+        };
+        let size_value = match rule.size {
+            arke_core::color_rule::ColorRuleSize::Empty => 0,
+            arke_core::color_rule::ColorRuleSize::Lt1Mb => 1,
+            arke_core::color_rule::ColorRuleSize::M1To10Mb => 2,
+            arke_core::color_rule::ColorRuleSize::Gt10Mb => 3,
+            arke_core::color_rule::ColorRuleSize::Gt100Mb => 4,
+            arke_core::color_rule::ColorRuleSize::Gt1Gb => 5,
+            arke_core::color_rule::ColorRuleSize::Any => 6,
+        };
+        let date_value = match rule.date {
+            arke_core::color_rule::ColorRuleDate::Last7Days => 1,
+            arke_core::color_rule::ColorRuleDate::Last30Days => 2,
+            arke_core::color_rule::ColorRuleDate::Last90Days => 3,
+            arke_core::color_rule::ColorRuleDate::Any => 0,
+        };
+        rows.push(card(
+            Icon::Theme,
+            t!("settings.color_rules_rule"),
+            None,
+            div()
+                .flex()
+                .items_center()
+                .gap(theme::s_8())
+                .child(choice_with("color-rule-pick", &options, target, pick, None, ui))
+                .child(add.clone())
+                .into_any_element(),
+        ));
+        rows.push(card(
+            Icon::FileExt,
+            t!("settings.color_rules_name"),
+            None,
+            rule_input_box(&page.rule_edit.name, window, cx),
+        ));
+        rows.push(card(
+            Icon::FileExt,
+            t!("settings.color_rules_exts"),
+            None,
+            rule_input_box(&page.rule_edit.exts, window, cx),
+        ));
+        let scope_opts: [(usize, Cow<'static, str>); 3] = [
+            (0, t!("settings.scope_files")),
+            (1, t!("settings.scope_folders")),
+            (2, t!("settings.scope_both")),
+        ];
+        let size_opts: [(usize, Cow<'static, str>); 7] = [
+            (6, t!("settings.size_any")),
+            (0, t!("settings.size_empty")),
+            (1, t!("settings.size_lt1mb")),
+            (2, t!("settings.size_m1to10mb")),
+            (3, t!("settings.size_gt10mb")),
+            (4, t!("settings.size_gt100mb")),
+            (5, t!("settings.size_gt1gb")),
+        ];
+        let date_opts: [(usize, Cow<'static, str>); 4] = [
+            (0, t!("settings.date_any")),
+            (1, t!("settings.date_last7")),
+            (2, t!("settings.date_last30")),
+            (3, t!("settings.date_last90")),
+        ];
+        rows.push(card(
+            Icon::Dimensions,
+            t!("settings.color_rules_match"),
+            None,
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::s_8())
+                .child(sub_row(
+                    t!("settings.color_rules_scope"),
+                    choice("rule-scope", &scope_opts, scope_value, apply(RuleField::Scope), ui),
+                ))
+                .child(sub_row(
+                    t!("settings.color_rules_size"),
+                    choice("rule-size", &size_opts, size_value, apply(RuleField::Size), ui),
+                ))
+                .child(sub_row(
+                    t!("settings.color_rules_date"),
+                    choice("rule-date", &date_opts, date_value, apply(RuleField::Date), ui),
+                ))
+                .into_any_element(),
+        ));
+        // Attribute switches toggle the picked rule's bits in place.
+        let toggle = |bit: u32| move |st: &mut Settings| {
+            if let Some(r) = st.color_rules.get_mut(target) {
+                r.attrs ^= bit;
+            }
+        };
+        let is_on = |bit: u32| rule.attrs & bit != 0;
+        rows.push(
+            card(
+                Icon::Settings,
+                t!("settings.color_rules_attrs"),
+                None,
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme::s_4())
+                    .child(sub_row(
+                        t!("settings.attr_readonly"),
+                        switch("rule-attr-ro", is_on(RULE_ATTR_READONLY), toggle(RULE_ATTR_READONLY)),
+                    ))
+                    .child(sub_row(
+                        t!("settings.attr_hidden"),
+                        switch("rule-attr-hid", is_on(RULE_ATTR_HIDDEN), toggle(RULE_ATTR_HIDDEN)),
+                    ))
+                    .child(sub_row(
+                        t!("settings.attr_system"),
+                        switch("rule-attr-sys", is_on(RULE_ATTR_SYSTEM), toggle(RULE_ATTR_SYSTEM)),
+                    ))
+                    .child(sub_row(
+                        t!("settings.attr_archive"),
+                        switch("rule-attr-arc", is_on(RULE_ATTR_ARCHIVE), toggle(RULE_ATTR_ARCHIVE)),
+                    ))
+                    .child(sub_row(
+                        t!("settings.attr_compressed"),
+                        switch("rule-attr-cmp", is_on(RULE_ATTR_COMPRESSED), toggle(RULE_ATTR_COMPRESSED)),
+                    ))
+                    .child(sub_row(
+                        t!("settings.attr_encrypted"),
+                        switch("rule-attr-enc", is_on(RULE_ATTR_ENCRYPTED), toggle(RULE_ATTR_ENCRYPTED)),
+                    ))
+                    .into_any_element(),
+            ),
+            .into_any_element(),
+        );
+        rows.push(
+            card(
+                Icon::Accent,
+                t!("settings.color_rules_color"),
+                None,
+                div()
+                    .flex()
+                    .gap(theme::s_8())
+                    .children(
+                        RULE_COLORS
+                            .iter()
+                            .enumerate()
+                            .map(|(ix, color)| {
+                                let selected = rule.color == *color;
+                                div()
+                                    .debug_selector(move || format!("rule-color-{ix}"))
+                                    .a11y_lazy(
+                                        gpui::Role::Button,
+                                        || t!("settings.color_rules_color").to_string(),
+                                    )
+                                    .key_stop()
+                                    .h(theme::h_ctl_sm())
+                                    .w(crate::theme::scaled_px(28.))
+                                    .rounded(theme::r_8())
+                                    .bg(theme::hex(*color))
+                                    .cursor_pointer()
+                                    .border_1()
+                                    .border_color(if selected {
+                                        theme::signal()
+                                    } else {
+                                        theme::line_strong()
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.rule_set_color(*color, cx);
+                                    }))
+                                    .into_any_element()
+                            })
+                            .collect::<Vec<_>>(),
+                    )
+                    .into_any_element(),
+            ),
+            .into_any_element(),
+        );
+        rows.push(
+            card(
+                Icon::Grip,
+                t!("settings.color_rules_order"),
+                None,
+                div()
+                    .flex()
+                    .gap(theme::s_8())
+                    .child(text_button(
+                        "rule-up",
+                        t!("settings.color_rules_up"),
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.rule_move(true, cx)),
+                    ))
+                    .child(text_button(
+                        "rule-down",
+                        t!("settings.color_rules_down"),
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.rule_move(false, cx)),
+                    ))
+                    .child(text_button(
+                        "rule-remove",
+                        t!("settings.color_rules_remove"),
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.rule_remove(cx)),
+                    ))
+                    .into_any_element(),
+            ),
+            .into_any_element(),
+        );
+    } else {
+        rows.push(card(
+            Icon::Plus,
+            t!("settings.color_rules_none"),
+            None,
+            add,
+        ));
+    }
+    expander(
+        "color-rules",
+        Icon::Accent,
+        t!("settings.color_rules"),
+        t!("settings.color_rules_desc"),
+        summary,
+        page.expanded.contains("color-rules"),
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme::s_8())
+            .children(rows)
+            .into_any_element(),
+        cx,
+    )
+}
+
+/// The rule editor's name and extensions boxes, framed like the accent code box.
+fn rule_input_box(
+    input: &Entity<TextInput>,
+    window: &Window,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let focused = input.focus_handle(cx).is_focused(window);
+    div()
+        .w(crate::theme::scaled_px(180.))
+        .h(theme::h_ctl_sm())
+        .px(theme::s_8())
+        .flex()
+        .items_center()
+        .rounded(theme::r_8())
+        .border_1()
+        .text_size(theme::fs_12())
+        .when(focused, |d| {
+            d.bg(theme::surface())
+                .border_color(theme::signal_line())
+        })
+        .when(!focused, |d| {
+            d.bg(theme::wash())
+                .border_color(theme::line())
+        })
+        .child(input.clone())
+        .into_any_element()
+}
+
+/// Which rule field the numeric scope/size/date pickers write.
+#[derive(Copy, Clone)]
+enum RuleField {
+    Scope,
+    Size,
+    Date,
 }
 
 /// Background tint options: neutral gray, follow accent, and a preview tile per swatch.
