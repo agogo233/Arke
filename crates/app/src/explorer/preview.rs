@@ -1926,7 +1926,8 @@ impl Explorer {
         scroll: &gpui::ScrollHandle,
         bars: office::SheetBars,
         frame_ratio: f32,
-        settings: &crate::settings::Settings,
+        color_rules: &Vec<arke_core::color_rule::ColorRule>,
+        rules_on: bool,
     ) -> AnyElement {
         match &preview.body {
             // Give the element the frame's aspect ratio; otherwise GPUI sizes by the image's own
@@ -1971,9 +1972,15 @@ impl Explorer {
                 .map(theme::preview_sheet)
                 .child(super::markdown_view::markdown(text, false))
                 .into_any_element(),
-            PreviewBody::Folder { entries, total } => {
-                Self::folder_list(&preview.path, entries, *total, scroll, None, settings)
-            }
+            PreviewBody::Folder { entries, total } => Self::folder_list(
+                &preview.path,
+                entries,
+                *total,
+                scroll,
+                None,
+                color_rules,
+                rules_on,
+            ),
             PreviewBody::Document(doc) => office::document_body(doc, false, scroll),
             PreviewBody::Workbook(view) => office::sheet_grid(view, false, scroll, Some(bars)),
             PreviewBody::Slides(view) => office::slides_pane(view),
@@ -2035,9 +2042,10 @@ impl Explorer {
         total: usize,
         scroll: &gpui::ScrollHandle,
         cx: Option<&mut Context<Self>>,
-        settings: &crate::settings::Settings,
+        color_rules: &Vec<arke_core::color_rule::ColorRule>,
+        rules_on: bool,
     ) -> AnyElement {
-        Self::folder_list_at(dir, entries, total, None, scroll, cx, settings)
+        Self::folder_list_at(dir, entries, total, None, scroll, cx, color_rules, rules_on)
     }
 
     /// [`folder_list`](Self::folder_list); `zoom` is Quick Look's text scale (`None` in the
@@ -2048,8 +2056,9 @@ impl Explorer {
         total: usize,
         zoom: Option<f32>,
         scroll: &gpui::ScrollHandle,
-        cx: Option<&mut Context<Self>>,
-        settings: &crate::settings::Settings,
+        mut cx: Option<&mut Context<Self>>,
+        color_rules: &Vec<arke_core::color_rule::ColorRule>,
+        rules_on: bool,
     ) -> AnyElement {
         let scale = zoom.unwrap_or(1.);
         if entries.is_empty() {
@@ -2076,13 +2085,15 @@ impl Explorer {
                     .items_center()
                     .gap(theme::s_8())
                     .rounded(theme::r_8())
-                    .text_color(super::view::row_rule_tint(settings, entry).unwrap_or(
-                        if entry.is_hidden() {
-                            theme::text_subtle()
-                        } else {
-                            theme::text()
-                        },
-                    ))
+                    .text_color(
+                        super::view::row_rule_tint(color_rules, rules_on, entry).unwrap_or(
+                            if entry.is_hidden() {
+                                theme::text_subtle()
+                            } else {
+                                theme::text()
+                            },
+                        ),
+                    )
                     .child(kind_icon(file_kind(entry), theme::icon() * scale))
                     .child(
                         div()
@@ -2535,7 +2546,10 @@ impl Explorer {
         reason = "Layouts for each kind (no selection, archive, folder, other) are kept together for easy comparison"
     )]
     pub(super) fn preview_column(&self, pane: gpui::Div, cx: &mut Context<Self>) -> AnyElement {
-        let settings = crate::settings::SettingsStore::global(cx).read(cx);
+        let (color_rules, rules_on) = {
+            let s = crate::settings::SettingsStore::global(cx).read(cx).settings;
+            (s.color_rules.clone(), s.color_rules_enabled)
+        };
         // Several selected: previewing the cursor item means little, show a summary instead.
         if self.selection.len() > 1 && !self.search.mode {
             return self.selection_summary(pane);
@@ -2583,7 +2597,8 @@ impl Explorer {
                         *total,
                         &scroll,
                         Some(cx),
-                        &settings.settings,
+                        &color_rules,
+                        rules_on,
                     ),
                     &scroll,
                     &drag,
@@ -2740,7 +2755,8 @@ impl Explorer {
                                     Rc::clone(&self.previewer.hscrollbar),
                                 ),
                                 f32::from(shown.width) / f32::from(shown.height).max(1.),
-                                &settings.settings,
+                                &color_rules,
+                                rules_on,
                             );
                             if Self::scrolls(&preview.body) {
                                 // A table reaches past the frame sideways: its own bar.
@@ -4171,7 +4187,10 @@ impl Explorer {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let settings = crate::settings::SettingsStore::global(cx).read(cx);
+        let (color_rules, rules_on) = {
+            let s = crate::settings::SettingsStore::global(cx).read(cx).settings;
+            (s.color_rules.clone(), s.color_rules_enabled)
+        };
         let open = || {
             open_button(
                 "ql-empty-open",
@@ -4305,7 +4324,8 @@ impl Explorer {
                         Some(zoom),
                         &self.previewer.look_scroll,
                         None,
-                        &settings.settings,
+                        &color_rules,
+                        rules_on,
                     ),
                     _ => Self::preview_body(
                         preview,
@@ -4315,7 +4335,8 @@ impl Explorer {
                             Rc::clone(&self.previewer.look_hscrollbar),
                         ),
                         PANE_IMAGE_RATIO,
-                        &settings.settings,
+                        &color_rules,
+                        rules_on,
                     ),
                 };
                 let body = if Self::scrolls(&preview.body) {

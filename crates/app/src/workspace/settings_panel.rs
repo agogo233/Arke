@@ -460,8 +460,12 @@ impl Workspace {
             let exts_sub = cx.subscribe_in(&exts, window, Self::on_rule_exts_input);
             if let Some(ix) = target {
                 let rule = &rules[ix];
-                name.write(cx, |i, cx| i.replace_text(rule.name.clone(), cx));
-                exts.write(cx, |i, cx| i.replace_text(rule.exts.clone(), cx));
+                name.write(cx, |i: &mut TextInput, cx| {
+                    i.replace_text(rule.name.clone(), cx)
+                });
+                exts.write(cx, |i: &mut TextInput, cx| {
+                    i.replace_text(rule.exts.clone(), cx)
+                });
             }
             RuleEdit {
                 target: std::cell::Cell::new(target),
@@ -3932,7 +3936,7 @@ fn color_rules_section(
                     None,
                     ui,
                 ))
-                .child(add.clone())
+                .child(add)
                 .into_any_element(),
         ));
         rows.push(card(
@@ -4088,6 +4092,7 @@ fn color_rules_section(
                         .map(|(ix, color)| {
                             let selected = rule.color == *color;
                             div()
+                                .id(format!("rule-color-{ix}"))
                                 .debug_selector(move || format!("rule-color-{ix}"))
                                 .a11y_lazy(gpui::Role::Button, || {
                                     t!("settings.color_rules_color").to_string()

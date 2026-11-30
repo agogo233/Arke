@@ -367,7 +367,10 @@ impl Explorer {
         let dir = listing.model.path.clone();
         let here = self.current_path().map(Path::to_path_buf);
         let shares = super::view::lists_shares(Some(&dir));
-        let settings = crate::settings::SettingsStore::global(cx).read(cx);
+        let (color_rules, rules_on) = {
+            let s = crate::settings::SettingsStore::global(cx).read(cx).settings;
+            (s.color_rules.clone(), s.color_rules_enabled)
+        };
         // System icons for .exe/.lnk/.ico like the middle column, loaded after it so they don't
         // compete.
         let images: Vec<Option<Arc<gpui::RenderImage>>> = if self.media_ok(&dir, cx) {
@@ -419,7 +422,7 @@ impl Explorer {
                     // The folder shown on the right: neutral selection (focus is there).
                     .when(current, |d| d.bg(theme::selection()))
                     .when(!current, |d| d.hover(|s| s.bg(theme::wash())))
-                    .text_color(super::view::row_rule_tint(&settings.settings, entry).unwrap_or(
+                    .text_color(super::view::row_rule_tint(&color_rules, rules_on, entry).unwrap_or(
                         if entry.is_hidden() {
                             theme::text_subtle()
                         } else {

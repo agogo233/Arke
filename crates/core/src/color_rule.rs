@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
-use crate::entry::{Entry, EntryKind};
+use crate::entry::Entry;
 
 const MB: u64 = 1_048_576;
 const GB: u64 = 1_073_741_824;
@@ -14,7 +14,9 @@ const GB: u64 = 1_073_741_824;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ColorRuleScope {
+    /// Regular files only.
     Files,
+    /// Folders and folder links only.
     Folders,
     /// Default: files and folders alike.
     #[default]
@@ -26,13 +28,20 @@ pub enum ColorRuleScope {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ColorRuleSize {
+    /// Default: any size.
     #[default]
     Any,
+    /// Zero-byte files.
     Empty,
+    /// Below 1 MiB (strict).
     Lt1Mb,
+    /// 1 to 10 MiB, inclusive at both ends.
     M1To10Mb,
+    /// Above 10 MiB (strict).
     Gt10Mb,
+    /// Above 100 MiB (strict).
     Gt100Mb,
+    /// Above 1 GiB (strict).
     Gt1Gb,
 }
 
@@ -40,10 +49,14 @@ pub enum ColorRuleSize {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ColorRuleDate {
+    /// Default: any date.
     #[default]
     Any,
+    /// Written within the last 7 days.
     Last7Days,
+    /// Written within the last 30 days.
     Last30Days,
+    /// Written within the last 90 days.
     Last90Days,
 }
 
@@ -58,6 +71,7 @@ pub struct ColorRule {
     /// Active unless disabled, like Pulse's rules.
     #[serde(default = "default_enabled")]
     pub enabled: bool,
+    /// Which entries the rule applies to.
     pub scope: ColorRuleScope,
     /// Name pattern: a case-insensitive substring without `*`/`?`, a whole-name
     /// wildcard with them. Empty = match every name.
@@ -65,7 +79,9 @@ pub struct ColorRule {
     /// Semicolon-separated extensions ("jpg;png"; ".jpg" also reads as "jpg"),
     /// case-insensitive. Empty = match every extension.
     pub exts: String,
+    /// Size band.
     pub size: ColorRuleSize,
+    /// Recency band.
     pub date: ColorRuleDate,
     /// `FILE_ATTRIBUTE_*` mask: the rule matches when at least one of these bits
     /// is set on the entry (OR semantics). Zero = unconstrained.
@@ -233,6 +249,7 @@ pub fn attrs_match(mask: u32, attributes: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::entry::EntryKind;
     use std::time::UNIX_EPOCH;
 
     fn file(name: &str, size: u64, attrs: u32) -> Entry {
