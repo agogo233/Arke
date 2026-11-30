@@ -2072,6 +2072,7 @@ impl Explorer {
                 .child(t!("list.empty").into_owned())
                 .into_any_element();
         }
+        let clock = crate::platform::sys::clock();
         let rows: Vec<AnyElement> = entries
             .iter()
             .enumerate()
@@ -2086,7 +2087,7 @@ impl Explorer {
                     .gap(theme::s_8())
                     .rounded(theme::r_8())
                     .text_color(
-                        super::view::row_rule_tint(color_rules, rules_on, entry).unwrap_or(
+                        super::view::row_rule_tint(color_rules, rules_on, entry, clock).unwrap_or(
                             if entry.is_hidden() {
                                 theme::text_subtle()
                             } else {

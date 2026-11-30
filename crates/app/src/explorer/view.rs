@@ -1235,6 +1235,7 @@ impl Explorer {
             let s = &crate::settings::SettingsStore::global(cx).read(cx).settings;
             (s.color_rules.clone(), s.color_rules_enabled)
         };
+        let clock = crate::platform::sys::clock();
         // Skip the cursor ring when the only selected item is the cursor, to avoid doubling the
         // selection background.
         let single = self.selection.len() <= 1;
@@ -1270,7 +1271,7 @@ impl Explorer {
                         self.item_a11y_label(entry)
                     })
                     .map(|row| self.tree_a11y(ix, entry, row, cx))
-                    .text_color(row_rule_tint(&color_rules, rules_on, entry).unwrap_or(
+                    .text_color(row_rule_tint(&color_rules, rules_on, entry, clock).unwrap_or(
                         if entry.is_hidden() {
                             theme::text_subtle()
                         } else {
@@ -1445,6 +1446,7 @@ impl Explorer {
             let s = &crate::settings::SettingsStore::global(cx).read(cx).settings;
             (s.color_rules.clone(), s.color_rules_enabled)
         };
+        let clock = crate::platform::sys::clock();
         let single = self.selection.len() <= 1;
         let renaming = self
             .renaming
@@ -1499,13 +1501,15 @@ impl Explorer {
                             .pt(theme::s_4())
                             .px(theme::s_4())
                             .gap(theme::s_4())
-                            .text_color(row_rule_tint(&color_rules, rules_on, entry).unwrap_or(
-                                if entry.is_hidden() {
-                                    theme::text_subtle()
-                                } else {
-                                    theme::text()
-                                },
-                            ))
+                            .text_color(
+                                row_rule_tint(&color_rules, rules_on, entry, clock).unwrap_or(
+                                    if entry.is_hidden() {
+                                        theme::text_subtle()
+                                    } else {
+                                        theme::text()
+                                    },
+                                ),
+                            )
                             .when(cut.get(k).copied().unwrap_or(false), |d| d.opacity(0.5))
                             .child(
                                 div()
@@ -1851,6 +1855,7 @@ impl Explorer {
             let s = &crate::settings::SettingsStore::global(cx).read(cx).settings;
             (s.color_rules.clone(), s.color_rules_enabled)
         };
+        let clock = crate::platform::sys::clock();
         let parent = Path::new(&*hit.rel)
             .parent()
             .filter(|p| !p.as_os_str().is_empty());
@@ -1864,7 +1869,7 @@ impl Explorer {
         // As in a folder's rows: no ring when the cursor is the only selected item.
         let is_cursor = cursor == Some(ix) && !(is_selected && self.search_selected_count() <= 1);
         self.row_shell(ix, is_selected, is_cursor, focused, cx)
-            .text_color(row_rule_tint(&color_rules, rules_on, entry).unwrap_or_else(|| theme::text()))
+            .text_color(row_rule_tint(&color_rules, rules_on, entry, clock).unwrap_or_else(|| theme::text()))
             .a11y_item(ix, is_selected, cursor == Some(ix), || {
                 let modified = entry.modified.map(|t| shell.format_time(t));
                 let content = hit
@@ -3691,12 +3696,14 @@ pub(crate) fn lists_shares(dir: Option<&Path>) -> bool {
 /// Tint for a row from the color rules: the first enabled matching rule
 /// (`arke_core::color_rule`); `None` when the master switch is off or nothing
 /// matches, so the caller falls back to its baseline (hidden dimming, plain text).
+/// `clock` supplies the local day the calendar date presets bound against.
 pub(crate) fn row_rule_tint(
     rules: &[arke_core::color_rule::ColorRule],
     enabled: bool,
     entry: &Entry,
+    clock: arke_core::index_query::Clock,
 ) -> Option<gpui::Rgba> {
-    arke_core::color_rule::resolve(rules, enabled, entry).map(crate::theme::hex)
+    arke_core::color_rule::resolve(rules, enabled, entry, clock).map(crate::theme::hex)
 }
 
 fn plain_visual(

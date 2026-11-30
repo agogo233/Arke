@@ -1580,6 +1580,22 @@ settings.size_m1to10mb:
   es: 1–10 MB
   pt-BR: 1–10 MB
   ja: 1–10 MB
+settings.size_m10to100mb:
+  en: "10–100 MB"
+  zh-TW: "10–100 MB"
+  zh-CN: "10–100 MB"
+  de: 10–100 MB
+  es: 10–100 MB
+  pt-BR: 10–100 MB
+  ja: 10–100 MB
+settings.size_m100to1gb:
+  en: "100 MB–1 GB"
+  zh-TW: "100 MB–1 GB"
+  zh-CN: "100 MB–1 GB"
+  de: 100 MB–1 GB
+  es: 100 MB–1 GB
+  pt-BR: 100 MB–1 GB
+  ja: 100 MB–1 GB
 settings.size_gt10mb:
   en: "Over 10 MB"
   zh-TW: "大於 10 MB"
@@ -1612,30 +1628,46 @@ settings.date_any:
   es: Cualquier momento
   pt-BR: Qualquer momento
   ja: いつでも
-settings.date_last7:
-  en: "Last 7 days"
-  zh-TW: "最近 7 天"
-  zh-CN: "最近 7 天"
-  de: Letzte 7 Tage
-  es: Últimos 7 días
-  pt-BR: Últimos 7 dias
-  ja: 直近 7 日間
-settings.date_last30:
-  en: "Last 30 days"
-  zh-TW: "最近 30 天"
-  zh-CN: "最近 30 天"
-  de: Letzte 30 Tage
-  es: Últimos 30 días
-  pt-BR: Últimos 30 dias
-  ja: 直近 30 日間
-settings.date_last90:
-  en: "Last 90 days"
-  zh-TW: "最近 90 天"
-  zh-CN: "最近 90 天"
-  de: Letzte 90 Tage
-  es: Últimos 90 días
-  pt-BR: Últimos 90 dias
-  ja: 直近 90 日間
+settings.date_today:
+  en: "Today"
+  zh-TW: "今天"
+  zh-CN: "今天"
+  de: Heute
+  es: Hoy
+  pt-BR: Hoje
+  ja: 今日
+settings.date_yesterday:
+  en: "Yesterday"
+  zh-TW: "昨天"
+  zh-CN: "昨天"
+  de: Gestern
+  es: Ayer
+  pt-BR: Ontem
+  ja: 昨日
+settings.date_thisweek:
+  en: "This week"
+  zh-TW: "本週"
+  zh-CN: "本周"
+  de: Diese Woche
+  es: Esta semana
+  pt-BR: Esta semana
+  ja: 今週
+settings.date_thismonth:
+  en: "This month"
+  zh-TW: "本月"
+  zh-CN: "本月"
+  de: Dieser Monat
+  es: Este mes
+  pt-BR: Este mês
+  ja: 今月
+settings.date_thisyear:
+  en: "This year"
+  zh-TW: "今年"
+  zh-CN: "今年"
+  de: Dieses Jahr
+  es: Este año
+  pt-BR: Este ano
+  ja: 今年
 settings.attr_readonly:
   en: "Read-only"
   zh-TW: "唯讀"

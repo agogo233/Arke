@@ -1,12 +1,15 @@
 //! Rule-based row tints, ported from Pulse's `color_rule` semantics: the first
 //! enabled rule that matches an entry wins and tints its whole row.
 
-use std::time::{Duration, SystemTime};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::entry::Entry;
+use crate::index_query::Clock;
+use crate::time::{civil_from_days, days_from_civil};
 
+const DAY: i64 = 86_400;
 const MB: u64 = 1_048_576;
 const GB: u64 = 1_073_741_824;
 
@@ -24,7 +27,8 @@ pub enum ColorRuleScope {
 }
 
 /// Size band, like Pulse's: `1-10mb` is inclusive at both ends, the
-/// "greater than" bands are strict.
+/// "greater than" bands are strict, and the mid ranges are open at the low end
+/// so a boundary value never falls in two bands at once.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ColorRuleSize {
@@ -37,6 +41,10 @@ pub enum ColorRuleSize {
     Lt1Mb,
     /// 1 to 10 MiB, inclusive at both ends.
     M1To10Mb,
+    /// Above 10 MiB, up to and including 100 MiB.
+    M10To100Mb,
+    /// Above 100 MiB, up to and including 1 GiB.
+    M100To1Gb,
     /// Above 10 MiB (strict).
     Gt10Mb,
     /// Above 100 MiB (strict).
@@ -45,7 +53,10 @@ pub enum ColorRuleSize {
     Gt1Gb,
 }
 
-/// Recency band on the entry's last-write time.
+/// Recency band on the entry's last-write time: either a rolling window
+/// relative to "now", or a local-calendar preset that bounds against the local
+/// day/week/month/year (the same day-boundary math as the `dm:` search
+/// filters).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ColorRuleDate {
@@ -58,6 +69,16 @@ pub enum ColorRuleDate {
     Last30Days,
     /// Written within the last 90 days.
     Last90Days,
+    /// Written on the local calendar day of "now".
+    Today,
+    /// Written on the local calendar day before "now".
+    Yesterday,
+    /// Written in the current local week (from Monday).
+    ThisWeek,
+    /// Written in the current local month.
+    ThisMonth,
+    /// Written in the current local year.
+    ThisYear,
 }
 
 fn default_enabled() -> bool {
@@ -106,16 +127,22 @@ impl Default for ColorRule {
 }
 
 /// Tint for one entry: master switch off or no enabled matching rule is `None`.
-/// Rules are tried in list order; the first hit wins.
-pub fn resolve(rules: &[ColorRule], master_enabled: bool, entry: &Entry) -> Option<u32> {
+/// Rules are tried in list order; the first hit wins. `clock` supplies the
+/// local time and zone the calendar date presets bound against.
+pub fn resolve(
+    rules: &[ColorRule],
+    master_enabled: bool,
+    entry: &Entry,
+    clock: Clock,
+) -> Option<u32> {
     if !master_enabled {
         return None;
     }
-    resolve_at(rules, entry, SystemTime::now())
+    resolve_at(rules, entry, clock)
 }
 
-/// [`resolve`] with the clock supplied, so tests can fix "now".
-pub fn resolve_at(rules: &[ColorRule], entry: &Entry, now: SystemTime) -> Option<u32> {
+/// [`resolve`] with the clock supplied, so tests can fix "now" and the zone.
+pub fn resolve_at(rules: &[ColorRule], entry: &Entry, clock: Clock) -> Option<u32> {
     for rule in rules {
         if !rule.enabled {
             continue;
@@ -132,7 +159,7 @@ pub fn resolve_at(rules: &[ColorRule], entry: &Entry, now: SystemTime) -> Option
         if !size_matches(rule.size, entry.size) {
             continue;
         }
-        if !date_matches(rule.date, entry.modified, now) {
+        if !date_matches(rule.date, entry.modified, clock) {
             continue;
         }
         if !attrs_match(rule.attrs, entry.attributes) {
@@ -207,37 +234,90 @@ pub fn exts_match(list: &str, entry: &Entry) -> bool {
     })
 }
 
-/// Pulse's bands: `1-10mb` is inclusive at both ends, "greater than" is strict.
+/// Pulse's bands: `1-10mb` is inclusive at both ends, "greater than" is strict,
+/// and the mid ranges open at the low end so a boundary value sits in one band.
 pub fn size_matches(size: ColorRuleSize, bytes: u64) -> bool {
     match size {
         ColorRuleSize::Any => true,
         ColorRuleSize::Empty => bytes == 0,
         ColorRuleSize::Lt1Mb => bytes < MB,
         ColorRuleSize::M1To10Mb => (MB..=10 * MB).contains(&bytes),
+        ColorRuleSize::M10To100Mb => (10 * MB + 1..=100 * MB).contains(&bytes),
+        ColorRuleSize::M100To1Gb => (100 * MB + 1..=GB).contains(&bytes),
         ColorRuleSize::Gt10Mb => bytes > 10 * MB,
         ColorRuleSize::Gt100Mb => bytes > 100 * MB,
         ColorRuleSize::Gt1Gb => bytes > GB,
     }
 }
 
-/// The entry's last-write time within `N` days of `now`. An unknown time never
-/// matches; a time in the future does.
-pub fn date_matches(date: ColorRuleDate, modified: Option<SystemTime>, now: SystemTime) -> bool {
-    let days = match date {
+/// The entry's last-write time against the recency band. Rolling windows bound
+/// against "now"; calendar presets bound against the local day/week/month/year.
+/// An unknown time never matches a specific band; a time in the future does.
+pub fn date_matches(date: ColorRuleDate, modified: Option<SystemTime>, clock: Clock) -> bool {
+    match date {
         ColorRuleDate::Any => return true,
-        ColorRuleDate::Last7Days => 7,
-        ColorRuleDate::Last30Days => 30,
-        ColorRuleDate::Last90Days => 90,
+        ColorRuleDate::Last7Days => return rolling_modified(modified, clock, 7),
+        ColorRuleDate::Last30Days => return rolling_modified(modified, clock, 30),
+        ColorRuleDate::Last90Days => return rolling_modified(modified, clock, 90),
+        // The calendar presets fall through to the local-day math below.
+        _ => {}
+    }
+    let Some(secs) = modified_secs(modified) else {
+        return false;
     };
-    let when = match modified {
-        Some(when) => when,
-        None => return false,
+    let (lo, hi) = calendar_span(date, clock);
+    secs >= lo && secs < hi
+}
+
+/// The last-write time within a rolling window of `days` before "now". An
+/// unknown time, or a "now" so old the cutoff underflows, never matches.
+fn rolling_modified(modified: Option<SystemTime>, clock: Clock, days: i64) -> bool {
+    let Some(cutoff) = clock.now.checked_sub(days * DAY) else {
+        return false;
     };
-    let cutoff = match now.checked_sub(Duration::from_secs(days * 86_400)) {
-        Some(cutoff) => cutoff,
-        None => return false,
+    let Some(secs) = modified_secs(modified) else {
+        return false;
     };
-    when >= cutoff
+    secs >= cutoff
+}
+
+/// An [`Option<SystemTime>] as Unix seconds; `None` (or a pre-epoch time) stays
+/// `None`.
+fn modified_secs(modified: Option<SystemTime>) -> Option<i64> {
+    modified
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .and_then(|d| i64::try_from(d.as_secs()).ok())
+}
+
+/// The local `[start, end)` in Unix seconds for a calendar preset, mirroring the
+/// day math of the `dm:` search filters (same local midnight, week starts
+/// Monday).
+fn calendar_span(date: ColorRuleDate, clock: Clock) -> (i64, i64) {
+    let local_day = (clock.now + clock.utc_offset).div_euclid(DAY);
+    // Unix seconds at local midnight of a day.
+    let start = |day: i64| day * DAY - clock.utc_offset;
+    let (y, m, _) = civil_from_days(local_day);
+    match date {
+        ColorRuleDate::Today => (start(local_day), start(local_day + 1)),
+        ColorRuleDate::Yesterday => (start(local_day - 1), start(local_day)),
+        ColorRuleDate::ThisWeek => {
+            let monday = local_day - (local_day + 3).rem_euclid(7);
+            (start(monday), start(monday + 7))
+        }
+        ColorRuleDate::ThisMonth => {
+            let (ny, nm) = if m == 12 { (y + 1, 1) } else { (y, m + 1) };
+            (
+                start(days_from_civil(y, m, 1)),
+                start(days_from_civil(ny, nm, 1)),
+            )
+        }
+        ColorRuleDate::ThisYear => (
+            start(days_from_civil(y, 1, 1)),
+            start(days_from_civil(y + 1, 1, 1)),
+        ),
+        // The non-calendar variants never reach here (date_matches returns early).
+        _ => (i64::MIN, i64::MAX),
+    }
 }
 
 /// OR semantics: at least one of the mask's bits must be set; a zero mask is
@@ -250,7 +330,7 @@ pub fn attrs_match(mask: u32, attributes: u32) -> bool {
 mod tests {
     use super::*;
     use crate::entry::EntryKind;
-    use std::time::UNIX_EPOCH;
+    use std::time::Duration;
 
     fn file(name: &str, size: u64, attrs: u32) -> Entry {
         Entry::new(name, EntryKind::File, size, None, attrs)
@@ -333,6 +413,13 @@ mod tests {
         assert!(size_matches(ColorRuleSize::M1To10Mb, MB));
         assert!(size_matches(ColorRuleSize::M1To10Mb, 10 * MB));
         assert!(!size_matches(ColorRuleSize::M1To10Mb, 10 * MB + 1));
+        // The mid ranges open at the low end, so a boundary value sits in one band.
+        assert!(size_matches(ColorRuleSize::M10To100Mb, 10 * MB + 1));
+        assert!(size_matches(ColorRuleSize::M10To100Mb, 100 * MB));
+        assert!(!size_matches(ColorRuleSize::M10To100Mb, 10 * MB));
+        assert!(size_matches(ColorRuleSize::M100To1Gb, 100 * MB + 1));
+        assert!(size_matches(ColorRuleSize::M100To1Gb, GB));
+        assert!(!size_matches(ColorRuleSize::M100To1Gb, 100 * MB));
         assert!(!size_matches(ColorRuleSize::Gt10Mb, 10 * MB));
         assert!(size_matches(ColorRuleSize::Gt10Mb, 10 * MB + 1));
         assert!(size_matches(ColorRuleSize::Gt100Mb, 100 * MB + 1));
@@ -343,22 +430,120 @@ mod tests {
     }
 
     #[test]
-    fn date_bands_include_the_future_but_not_unknown() {
-        let now = UNIX_EPOCH + Duration::from_secs(1_000_000_000);
-        let days_ago = |d: i64| Some(now - Duration::from_secs(d * 86_400));
-        assert!(date_matches(ColorRuleDate::Last7Days, days_ago(3), now));
-        assert!(!date_matches(ColorRuleDate::Last7Days, days_ago(8), now));
-        assert!(date_matches(ColorRuleDate::Last7Days, days_ago(-2), now));
-        assert!(!date_matches(ColorRuleDate::Last7Days, None, now));
-        assert!(date_matches(ColorRuleDate::Any, None, now));
-        assert!(date_matches(ColorRuleDate::Last90Days, days_ago(89), now));
+    fn rolling_bands_include_the_future_but_not_unknown() {
+        let clock = Clock {
+            now: 1_000_000_000,
+            utc_offset: 0,
+        };
+        // Last-write time `d` days relative to "now" (negative `d` = the future).
+        let days_ago = |d: i64| {
+            let secs = 1_000_000_000 - d * DAY;
+            Some(SystemTime::UNIX_EPOCH + Duration::from_secs(secs as u64))
+        };
+        assert!(date_matches(ColorRuleDate::Last7Days, days_ago(3), clock));
+        assert!(!date_matches(ColorRuleDate::Last7Days, days_ago(8), clock));
+        assert!(date_matches(ColorRuleDate::Last7Days, days_ago(-2), clock));
+        assert!(!date_matches(ColorRuleDate::Last7Days, None, clock));
+        assert!(date_matches(ColorRuleDate::Any, None, clock));
+        assert!(date_matches(ColorRuleDate::Last90Days, days_ago(89), clock));
         // Exactly N days old still counts; a "now" so old the cutoff underflows does not.
-        assert!(date_matches(ColorRuleDate::Last7Days, days_ago(7), now));
+        assert!(date_matches(ColorRuleDate::Last7Days, days_ago(7), clock));
         assert!(!date_matches(
             ColorRuleDate::Last7Days,
-            Some(UNIX_EPOCH),
-            UNIX_EPOCH
+            Some(SystemTime::UNIX_EPOCH),
+            Clock {
+                now: i64::MIN,
+                utc_offset: 0
+            }
         ));
+    }
+
+    #[test]
+    fn calendar_presets_bound_to_the_local_day() {
+        // 2026-11-08 is a Sunday; same fixed clock as the `dm:` search tests.
+        const OFFSET: i64 = 8 * 3600;
+        // Unix seconds of local (y, m, d) at `h` o'clock.
+        let t = |y: i64, m: i64, d: i64, h: i64| days_from_civil(y, m, d) * DAY - OFFSET + h * 3600;
+        let clock = Clock {
+            now: t(2026, 11, 8, 20),
+            utc_offset: OFFSET,
+        };
+        let at = |y: i64, m: i64, d: i64, h: i64| {
+            Some(SystemTime::UNIX_EPOCH + Duration::from_secs(t(y, m, d, h) as u64))
+        };
+        assert!(date_matches(
+            ColorRuleDate::Today,
+            at(2026, 11, 8, 10),
+            clock
+        ));
+        assert!(!date_matches(
+            ColorRuleDate::Today,
+            at(2026, 11, 9, 0),
+            clock
+        ));
+        assert!(date_matches(
+            ColorRuleDate::Yesterday,
+            at(2026, 11, 7, 10),
+            clock
+        ));
+        assert!(!date_matches(
+            ColorRuleDate::Yesterday,
+            at(2026, 11, 8, 0),
+            clock
+        ));
+        // The week runs Monday 2026-11-02 .. Sunday 2026-11-08.
+        assert!(date_matches(
+            ColorRuleDate::ThisWeek,
+            at(2026, 11, 2, 0),
+            clock
+        ));
+        assert!(date_matches(
+            ColorRuleDate::ThisWeek,
+            at(2026, 11, 8, 23),
+            clock
+        ));
+        assert!(!date_matches(
+            ColorRuleDate::ThisWeek,
+            at(2026, 11, 1, 23),
+            clock
+        ));
+        assert!(!date_matches(
+            ColorRuleDate::ThisWeek,
+            at(2026, 11, 9, 0),
+            clock
+        ));
+        assert!(date_matches(
+            ColorRuleDate::ThisMonth,
+            at(2026, 11, 1, 0),
+            clock
+        ));
+        assert!(date_matches(
+            ColorRuleDate::ThisMonth,
+            at(2026, 11, 30, 23),
+            clock
+        ));
+        assert!(!date_matches(
+            ColorRuleDate::ThisMonth,
+            at(2026, 12, 1, 0),
+            clock
+        ));
+        assert!(date_matches(
+            ColorRuleDate::ThisYear,
+            at(2026, 1, 1, 0),
+            clock
+        ));
+        assert!(date_matches(
+            ColorRuleDate::ThisYear,
+            at(2026, 12, 31, 23),
+            clock
+        ));
+        assert!(!date_matches(
+            ColorRuleDate::ThisYear,
+            at(2027, 1, 1, 0),
+            clock
+        ));
+        // An unknown time never matches a calendar preset.
+        assert!(!date_matches(ColorRuleDate::Today, None, clock));
     }
 
     #[test]
@@ -396,28 +581,37 @@ mod tests {
         narrow.name = "report".into();
         narrow.color = 0x112233;
         assert_eq!(
-            resolve_at(&[wide.clone(), narrow.clone()], &f, UNIX_EPOCH),
+            resolve_at(&[wide.clone(), narrow.clone()], &f, Clock::default()),
             Some(0xaabbcc)
         );
-        assert_eq!(resolve_at(&[narrow, wide], &f, UNIX_EPOCH), Some(0x112233));
+        assert_eq!(
+            resolve_at(&[narrow, wide], &f, Clock::default()),
+            Some(0x112233)
+        );
     }
 
     #[test]
     fn master_switch_off_never_tints() {
         let r = rule();
-        assert_eq!(resolve(&[r], false, &file("a", 1, 0)), None);
+        assert_eq!(
+            resolve(&[r], false, &file("a", 1, 0), Clock::default()),
+            None
+        );
     }
 
     #[test]
     fn disabled_rules_are_skipped() {
         let mut r = rule();
         r.enabled = false;
-        assert_eq!(resolve(&[r], true, &file("a", 1, 0)), None);
+        assert_eq!(
+            resolve(&[r], true, &file("a", 1, 0), Clock::default()),
+            None
+        );
     }
 
     #[test]
     fn empty_rules_never_tint() {
-        assert_eq!(resolve(&[], true, &file("a", 1, 0)), None);
+        assert_eq!(resolve(&[], true, &file("a", 1, 0), Clock::default()), None);
     }
 
     #[test]
@@ -426,8 +620,11 @@ mod tests {
         let mut r = rule();
         r.attrs = 0x2;
         r.color = 0xff0000;
-        assert_eq!(resolve_at(&[r], &hidden, UNIX_EPOCH), Some(0xff0000));
-        assert_eq!(resolve_at(&[r], &file("b", 1, 0x1), UNIX_EPOCH), None);
+        assert_eq!(
+            resolve_at(&[r.clone()], &hidden, Clock::default()),
+            Some(0xff0000)
+        );
+        assert_eq!(resolve_at(&[r], &file("b", 1, 0x1), Clock::default()), None);
     }
 
     #[test]
@@ -446,5 +643,13 @@ mod tests {
         let u = serde_json::from_str::<ColorRule>(r#"{"scope":"both","bogus":1}"#).unwrap();
         assert_eq!(u, ColorRule::default());
         assert!(serde_json::from_str::<ColorRule>(r#"{"scope":"nope"}"#).is_err());
+        // New calendar/size variants serialize in snake_case and round-trip.
+        let mut s = ColorRule::default();
+        s.date = ColorRuleDate::ThisWeek;
+        s.size = ColorRuleSize::M10To100Mb;
+        let j = serde_json::to_string(&s).unwrap();
+        assert!(j.contains("\"date\":\"this_week\""));
+        assert!(j.contains("\"size\":\"m10_to_100mb\""));
+        assert_eq!(serde_json::from_str::<ColorRule>(&j).unwrap(), s);
     }
 }

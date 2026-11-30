@@ -3881,14 +3881,18 @@ fn color_rules_section(
                                 3 => arke_core::color_rule::ColorRuleSize::Gt10Mb,
                                 4 => arke_core::color_rule::ColorRuleSize::Gt100Mb,
                                 5 => arke_core::color_rule::ColorRuleSize::Gt1Gb,
+                                7 => arke_core::color_rule::ColorRuleSize::M10To100Mb,
+                                8 => arke_core::color_rule::ColorRuleSize::M100To1Gb,
                                 _ => arke_core::color_rule::ColorRuleSize::Any,
                             };
                         }
                         RuleField::Date => {
                             r.date = match v {
-                                1 => arke_core::color_rule::ColorRuleDate::Last7Days,
-                                2 => arke_core::color_rule::ColorRuleDate::Last30Days,
-                                3 => arke_core::color_rule::ColorRuleDate::Last90Days,
+                                1 => arke_core::color_rule::ColorRuleDate::Today,
+                                2 => arke_core::color_rule::ColorRuleDate::Yesterday,
+                                3 => arke_core::color_rule::ColorRuleDate::ThisWeek,
+                                4 => arke_core::color_rule::ColorRuleDate::ThisMonth,
+                                5 => arke_core::color_rule::ColorRuleDate::ThisYear,
                                 _ => arke_core::color_rule::ColorRuleDate::Any,
                             };
                         }
@@ -3908,13 +3912,19 @@ fn color_rules_section(
             arke_core::color_rule::ColorRuleSize::Gt10Mb => 3,
             arke_core::color_rule::ColorRuleSize::Gt100Mb => 4,
             arke_core::color_rule::ColorRuleSize::Gt1Gb => 5,
+            arke_core::color_rule::ColorRuleSize::M10To100Mb => 7,
+            arke_core::color_rule::ColorRuleSize::M100To1Gb => 8,
             arke_core::color_rule::ColorRuleSize::Any => 6,
         };
+        // Legacy rolling values (last 7/30/90 days) keep their stored band at match
+        // time but fall back to "any time" in the calendar-only dropdown.
         let date_value = match rule.date {
-            arke_core::color_rule::ColorRuleDate::Last7Days => 1,
-            arke_core::color_rule::ColorRuleDate::Last30Days => 2,
-            arke_core::color_rule::ColorRuleDate::Last90Days => 3,
-            arke_core::color_rule::ColorRuleDate::Any => 0,
+            arke_core::color_rule::ColorRuleDate::Today => 1,
+            arke_core::color_rule::ColorRuleDate::Yesterday => 2,
+            arke_core::color_rule::ColorRuleDate::ThisWeek => 3,
+            arke_core::color_rule::ColorRuleDate::ThisMonth => 4,
+            arke_core::color_rule::ColorRuleDate::ThisYear => 5,
+            _ => 0,
         };
         rows.push(card(
             Icon::Theme,
@@ -3952,20 +3962,24 @@ fn color_rules_section(
             (1, t!("settings.scope_folders")),
             (2, t!("settings.scope_both")),
         ];
-        let size_opts: [(usize, Cow<'static, str>); 7] = [
+        let size_opts: [(usize, Cow<'static, str>); 9] = [
             (6, t!("settings.size_any")),
             (0, t!("settings.size_empty")),
             (1, t!("settings.size_lt1mb")),
             (2, t!("settings.size_m1to10mb")),
+            (7, t!("settings.size_m10to100mb")),
+            (8, t!("settings.size_m100to1gb")),
+            (5, t!("settings.size_gt1gb")),
             (3, t!("settings.size_gt10mb")),
             (4, t!("settings.size_gt100mb")),
-            (5, t!("settings.size_gt1gb")),
         ];
-        let date_opts: [(usize, Cow<'static, str>); 4] = [
+        let date_opts: [(usize, Cow<'static, str>); 6] = [
             (0, t!("settings.date_any")),
-            (1, t!("settings.date_last7")),
-            (2, t!("settings.date_last30")),
-            (3, t!("settings.date_last90")),
+            (1, t!("settings.date_today")),
+            (2, t!("settings.date_yesterday")),
+            (3, t!("settings.date_thisweek")),
+            (4, t!("settings.date_thismonth")),
+            (5, t!("settings.date_thisyear")),
         ];
         rows.push(card(
             Icon::Dimensions,
