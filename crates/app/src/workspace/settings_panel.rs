@@ -145,20 +145,20 @@ pub(super) struct SettingsPage {
     /// The search box in the title bar and what it found (#400).
     search: search::Search,
     /// The color-rule editor: the rule its name/extension inputs show, and the
-    /// draft inputs themselves, committed on Enter or focus-out.
-    pub(super) rule_edit: RuleEdit,
+    /// draft inputs themselves, committed on Enter or Escape.
+    rule_edit: RuleEdit,
 }
 
 /// The color-rule editor's state: which rule the inputs show and the two draft
-/// inputs (name and extensions), which commit on Enter or focus-out like the
+/// inputs (name and extensions), which commit on Enter or Escape like the
 /// other setting inputs.
-pub(super) struct RuleEdit {
+struct RuleEdit {
     /// The rule the inputs show; `None` while there are no rules.
-    pub(super) target: std::cell::Cell<Option<usize>>,
-    pub(super) name: Entity<TextInput>,
-    pub(super) _name_sub: Subscription,
-    pub(super) exts: Entity<TextInput>,
-    pub(super) _exts_sub: Subscription,
+    target: std::cell::Cell<Option<usize>>,
+    name: Entity<TextInput>,
+    _name_sub: Subscription,
+    exts: Entity<TextInput>,
+    _exts_sub: Subscription,
 }
 
 /// The background image card's thumbnail.
@@ -334,9 +334,9 @@ const SHORTCUTS: usize = 6;
 pub(super) const ABOUT: usize = 7;
 
 /// As many color rules as the editor offers; the add button stays closed past this.
-pub(super) const MAX_COLOR_RULES: usize = 100;
+const MAX_COLOR_RULES: usize = 100;
 /// The rule tints, Pulse's palette: red, orange, yellow, green, blue, purple, gray.
-pub(super) const RULE_COLORS: [u32; 7] = [
+const RULE_COLORS: [u32; 7] = [
     0xef4444, 0xf59e0b, 0xeab308, 0x22c55e, 0x3b82f6, 0xa855f7, 0x94a3b8,
 ];
 /// The `FILE_ATTRIBUTE_*` bits the rule attribute switches toggle, like the engine's mask.
@@ -703,7 +703,7 @@ impl Workspace {
         self.commit_rule_text(input, event, RuleText::Exts, window, cx);
     }
 
-    /// Rule name/extensions: typing keeps the draft in the box; Enter or focus-out
+    /// Rule name/extensions: typing keeps the draft in the box; Enter or Escape
     /// commits it to the rule being edited.
     fn commit_rule_text(
         &mut self,
@@ -736,7 +736,7 @@ impl Workspace {
 
     /// Reload the rule's name/extensions into the inputs after the pick moved or the
     /// rule list changed; the pick is deliberate, so the boxes are overwritten.
-    pub(super) fn sync_rule_inputs(&mut self, cx: &mut Context<Self>) {
+    fn sync_rule_inputs(&mut self, cx: &mut Context<Self>) {
         let Some(page) = &self.pages.settings else {
             return;
         };
@@ -765,7 +765,7 @@ impl Workspace {
     }
 
     /// Add a rule (the palette cycles as new rules land) and show it in the editor.
-    pub(super) fn rule_add(&mut self, cx: &mut Context<Self>) {
+    fn rule_add(&mut self, cx: &mut Context<Self>) {
         let Some(page) = &mut self.pages.settings else {
             return;
         };
@@ -790,7 +790,7 @@ impl Workspace {
     }
 
     /// Remove the rule in the editor; the last one moves in.
-    pub(super) fn rule_remove(&mut self, cx: &mut Context<Self>) {
+    fn rule_remove(&mut self, cx: &mut Context<Self>) {
         let Some(page) = &self.pages.settings else {
             return;
         };
@@ -811,7 +811,7 @@ impl Workspace {
     }
 
     /// Move the rule in the editor up or down; the list order is the priority order.
-    pub(super) fn rule_move(&mut self, up: bool, cx: &mut Context<Self>) {
+    fn rule_move(&mut self, up: bool, cx: &mut Context<Self>) {
         let Some(page) = &self.pages.settings else {
             return;
         };
@@ -843,7 +843,7 @@ impl Workspace {
     }
 
     /// Paint the rule in the editor with one of the palette colors.
-    pub(super) fn rule_set_color(&mut self, color: u32, cx: &mut Context<Self>) {
+    fn rule_set_color(&mut self, color: u32, cx: &mut Context<Self>) {
         let Some(page) = &self.pages.settings else {
             return;
         };
@@ -3806,8 +3806,12 @@ fn accent_body(
 }
 
 /// The "Color rules" expander: the master switch, and the one-at-a-time rule
-/// editor. The name/extensions boxes keep drafts (Enter or focus-out commits);
+/// editor. The name/extensions boxes keep drafts (Enter or Escape commits);
 /// everything else applies at once, like the rest of the page.
+#[expect(
+    clippy::too_many_lines,
+    reason = "One card per rule field keeps the editor readable; splitting it loses the layout"
+)]
 fn color_rules_section(
     s: &Settings,
     page: &SettingsPage,

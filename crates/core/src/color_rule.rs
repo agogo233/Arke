@@ -184,7 +184,10 @@ pub fn exts_match(list: &str, entry: &Entry) -> bool {
     }
     list.split(';').any(|item| {
         let item = item.trim();
-        item.eq_ignore_ascii_case(ext) || item.trim_start_matches('.').eq_ignore_ascii_case(ext)
+        item.eq_ignore_ascii_case(ext)
+            || item
+                .strip_prefix('.')
+                .is_some_and(|it| it.eq_ignore_ascii_case(ext))
     })
 }
 
@@ -265,6 +268,13 @@ mod tests {
         assert!(wildcard_match("", ""));
         assert!(wildcard_match("*", ""));
         assert!(wildcard_match("x*", "x"));
+        // Gaps the backtracker must not bridge.
+        assert!(wildcard_match("*a*b", "ab"));
+        assert!(wildcard_match("*a*b", "aaab"));
+        assert!(!wildcard_match("*a*b", "b"));
+        assert!(!wildcard_match("a?b", "ab"));
+        assert!(!wildcard_match("*?", ""));
+        assert!(!wildcard_match("a*", ""));
     }
 
     #[test]
@@ -283,6 +293,18 @@ mod tests {
         assert!(!exts_match("gitignore", &file(".gitignore", 1, 0)));
         assert!(!exts_match("txt", &file("file.", 1, 0)));
         assert!(!exts_match("txt", &folder("docs")));
+    }
+
+    #[test]
+    fn exts_dot_variants_are_punchy() {
+        let f = file("a.jpg", 1, 0);
+        // A trailing dot is not the ".jpg" spelling, and a double leading dot
+        // still leaves one dot (Pulse strips exactly one).
+        assert!(!exts_match("jpg.", &f));
+        assert!(!exts_match("..jpg", &f));
+        // Extra separators and whitespace are harmless.
+        assert!(exts_match("jpg;;", &f));
+        assert!(exts_match(" jpg ", &f));
     }
 
     #[test]
@@ -313,6 +335,13 @@ mod tests {
         assert!(!date_matches(ColorRuleDate::Last7Days, None, now));
         assert!(date_matches(ColorRuleDate::Any, None, now));
         assert!(date_matches(ColorRuleDate::Last90Days, days_ago(89), now));
+        // Exactly N days old still counts; a "now" so old the cutoff underflows does not.
+        assert!(date_matches(ColorRuleDate::Last7Days, days_ago(7), now));
+        assert!(!date_matches(
+            ColorRuleDate::Last7Days,
+            Some(UNIX_EPOCH),
+            UNIX_EPOCH
+        ));
     }
 
     #[test]
@@ -335,6 +364,10 @@ mod tests {
         assert!(scope_allows(ColorRuleScope::Folders, &d));
         let link = Entry::new("lnk", EntryKind::Link { is_dir: true }, 0, None, 0);
         assert!(scope_allows(ColorRuleScope::Folders, &link));
+        // A link to a file is a file, not a folder.
+        let file_link = Entry::new("lnk", EntryKind::Link { is_dir: false }, 0, None, 0);
+        assert!(scope_allows(ColorRuleScope::Files, &file_link));
+        assert!(!scope_allows(ColorRuleScope::Folders, &file_link));
     }
 
     #[test]
@@ -371,6 +404,16 @@ mod tests {
     }
 
     #[test]
+    fn attrs_match_end_to_end() {
+        let hidden = file("a", 1, 0x2);
+        let mut r = rule();
+        r.attrs = 0x2;
+        r.color = 0xff0000;
+        assert_eq!(resolve_at(&[r], &hidden, UNIX_EPOCH), Some(0xff0000));
+        assert_eq!(resolve_at(&[r], &file("b", 1, 0x1), UNIX_EPOCH), None);
+    }
+
+    #[test]
     fn rule_json_round_trips_with_defaults() {
         let r = ColorRule::default();
         let json = serde_json::to_string(&r).unwrap();
@@ -382,5 +425,9 @@ mod tests {
         let d = serde_json::from_str::<ColorRule>("{}").unwrap();
         assert_eq!(d, ColorRule::default());
         assert!(d.enabled);
+        // Unknown fields are ignored, and a bad enum value is rejected.
+        let u = serde_json::from_str::<ColorRule>(r#"{"scope":"both","bogus":1}"#).unwrap();
+        assert_eq!(u, ColorRule::default());
+        assert!(serde_json::from_str::<ColorRule>(r#"{"scope":"nope"}"#).is_err());
     }
 }

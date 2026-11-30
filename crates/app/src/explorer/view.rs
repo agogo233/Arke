@@ -1855,7 +1855,7 @@ impl Explorer {
         // As in a folder's rows: no ring when the cursor is the only selected item.
         let is_cursor = cursor == Some(ix) && !(is_selected && self.search_selected_count() <= 1);
         self.row_shell(ix, is_selected, is_cursor, focused, cx)
-            .text_color(row_rule_tint(&settings.settings, entry).unwrap_or(theme::text()))
+            .text_color(row_rule_tint(&settings.settings, entry).unwrap_or_else(|| theme::text()))
             .a11y_item(ix, is_selected, cursor == Some(ix), || {
                 let modified = entry.modified.map(|t| shell.format_time(t));
                 let content = hit
