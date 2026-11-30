@@ -550,6 +550,11 @@ pub(crate) struct Settings {
     pub(crate) density: Density,
     /// Preview pane on the right.
     pub(crate) preview_pane: bool,
+    /// Row tints from color rules: the first enabled rule that matches an entry
+    /// wins (`arke_core::color_rule`); empty and off by default, like Pulse.
+    pub(crate) color_rules: Vec<arke_core::color_rule::ColorRule>,
+    /// Master switch for the color rules; off by default.
+    pub(crate) color_rules_enabled: bool,
     /// External preview program: Space hands the item to this command line instead of opening
     /// Arke's Quick Look (`external.rs`). Empty: off. Before 0.10 `space_quicklook` (see
     /// `legacy_tools::migrate`).
@@ -818,6 +823,8 @@ impl Default for Settings {
             last_tab: LastTabAction::default(),
             density: Density::default(),
             preview_pane: false,
+            color_rules: Vec::new(),
+            color_rules_enabled: false,
             external_preview: String::new(),
             global_search: false,
             search_network: Vec::new(),
