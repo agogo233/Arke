@@ -343,7 +343,9 @@ fn a_dragged_tile_leaves_a_gap_and_settles_into_it(cx: &mut TestAppContext) {
         "the order is kept"
     );
     // Held 6, 4 right of and below its center, the lifted copy's center was that much (lifted)
-    // up and left of the pointer: the tile glides in from there.
+    // up and left of the pointer: the tile glides in from there, from the next time it is drawn.
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
     let (dx, dy) = ws
         .update(cx, |ws, _| ws.tile_slide_from_for_test(&p("a")))
         .expect("it settles into its slot");
@@ -701,10 +703,12 @@ fn a_row_picked_up_under_tiles_scrolled_away_stays_put(cx: &mut TestAppContext) 
     cx.simulate_resize(gpui::size(px(1200.), px(360.)));
     refresh(cx);
     let grid = bounds(cx, "pin-tiles");
-    let over = bounds(cx, "sidebar-places-frame").center();
+    let places = bounds(cx, "sidebar-places-frame");
+    let over = places.center();
+    // The Favorites heading is above the tiles (#648): past it as well.
     cx.simulate_event(ScrollEvent {
         position: over,
-        delta: ScrollDelta::Pixels(point(px(0.), -(grid.size.height + px(12.)))),
+        delta: ScrollDelta::Pixels(point(px(0.), -(grid.bottom() - places.top() + px(12.)))),
         ..ScrollEvent::default()
     });
     cx.run_until_parked();

@@ -48,8 +48,9 @@ pub(crate) enum PinSlot {
 }
 
 /// A sidebar section. Favorites, This PC and Network collapse to their heading; Home (its row)
-/// never collapses, nor do the tabs. Home, Favorites and This PC can be hidden (#323); the tiles
-/// belong to Favorites.
+/// never collapses, nor do the tabs. Home, Favorites, the Shelf, This PC and Network can be hidden
+/// (#323); the tiles belong to Favorites. The Shelf hides but doesn't collapse here: its own row
+/// opens and closes its items.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum SidebarSection {
@@ -57,6 +58,8 @@ pub(crate) enum SidebarSection {
     Favorites,
     ThisPc,
     Network,
+    /// Added in 0.11; 0.10 skips the name (`known_sections`) and shows the Shelf.
+    Shelf,
 }
 
 /// Reads the collapsed sections, skipping names this version doesn't know (a section added later):
@@ -75,6 +78,30 @@ fn known_sections<'de, D: serde::Deserializer<'de>>(
         }
     }
     Ok(out)
+}
+
+/// Reads the material, falling back to the default for a name this version doesn't know: one
+/// unknown value must not fail the whole file, which would fall back to every default.
+fn known_material<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Material, D::Error> {
+    let raw = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(raw).unwrap_or_default())
+}
+
+/// 0.10 fails to parse a settings file whose `material` it doesn't know and then uses every
+/// default. So the file never holds `acrylic` there: it is written as `"material": "mica"` plus
+/// `"backdrop": "acrylic"`, which 0.10 ignores.
+const BACKDROP_KEY: &str = "backdrop";
+const BACKDROP_ACRYLIC: &str = "acrylic";
+
+/// Rewrites a serialized settings object so 0.10 can read it (see [`BACKDROP_KEY`]).
+fn downgrade_material(value: &mut serde_json::Value) {
+    let Some(object) = value.as_object_mut() else {
+        return;
+    };
+    if object.get("material").and_then(serde_json::Value::as_str) == Some("acrylic") {
+        object.insert("material".into(), "mica".into());
+        object.insert(BACKDROP_KEY.into(), BACKDROP_ACRYLIC.into());
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,13 +203,17 @@ impl From<Accent> for String {
 }
 
 /// Tint applied to the frame (sidebar, top bar). Stored as a string: `"none"` (neutral gray),
-/// `"accent"` (follow accent) or `"#rrggbb"`.
+/// `"accent"` (follow accent), `"paper"` (the file list's color, #576) or `"#rrggbb"`. A version
+/// that doesn't know a value reads it as `"none"`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "String", into = "String")]
 pub(crate) enum Tint {
     #[default]
     None,
     Accent,
+    /// The paper's color, as the file list: its white in the light theme, its dark in the dark
+    /// one (#576).
+    Paper,
     Color(u32),
 }
 
@@ -190,6 +221,7 @@ impl From<String> for Tint {
     fn from(text: String) -> Self {
         match text.trim().to_ascii_lowercase().as_str() {
             "accent" => Self::Accent,
+            "paper" => Self::Paper,
             other => Accent::parse_hex(other).map_or(Self::None, Self::Color),
         }
     }
@@ -200,6 +232,7 @@ impl From<Tint> for String {
         match tint {
             Tint::None => "none".into(),
             Tint::Accent => "accent".into(),
+            Tint::Paper => "paper".into(),
             Tint::Color(color) => Accent::hex(color).to_ascii_lowercase(),
         }
     }
@@ -214,13 +247,16 @@ pub(crate) enum DarkShade {
     Gray,
 }
 
-/// Window background material. Mica needs Windows 11; everything else is solid.
+/// Window background material. Mica, Mica Alt and Acrylic need Windows 11; everything else is
+/// solid.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Material {
     #[default]
     Mica,
     MicaAlt,
+    /// The desktop and the windows behind, blurred (`DWMSBT_TRANSIENTWINDOW`).
+    Acrylic,
     Solid,
 }
 
@@ -257,6 +293,17 @@ pub(crate) struct SessionTab {
     /// Home was shown over this tab's folder, so it comes back on Home (#98).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) home: bool,
+    /// Settings or the Recycle Bin was this tab's page, so the tab comes back as that page (#598).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) page: Option<SessionPage>,
+}
+
+/// A page other than Home that a saved tab was showing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SessionPage {
+    Settings,
+    Recycle,
 }
 
 const fn half() -> f32 {
@@ -399,6 +446,7 @@ pub(crate) struct ColumnWidths {
     pub(crate) extension: Option<u16>,
     pub(crate) attributes: Option<u16>,
     pub(crate) link_target: Option<u16>,
+    pub(crate) location: Option<u16>,
 }
 
 impl ColumnWidths {
@@ -413,6 +461,7 @@ impl ColumnWidths {
             Col::Extension => self.extension,
             Col::Attributes => self.attributes,
             Col::LinkTarget => self.link_target,
+            Col::Location => self.location,
         }
     }
 
@@ -427,6 +476,7 @@ impl ColumnWidths {
             Col::Extension => &mut self.extension,
             Col::Attributes => &mut self.attributes,
             Col::LinkTarget => &mut self.link_target,
+            Col::Location => &mut self.location,
         };
         *slot = width;
     }
@@ -559,6 +609,8 @@ pub(crate) struct Settings {
     /// Arke's Quick Look (`external.rs`). Empty: off. Before 0.10 `space_quicklook` (see
     /// `legacy_tools::migrate`).
     pub(crate) external_preview: String,
+    /// Where the search box searches when Ctrl+F opens it (#513).
+    pub(crate) search_default: crate::explorer::scope::Scope,
     /// Ctrl+T searches the whole PC. Needs an index, off by default.
     pub(crate) global_search: bool,
     /// Global search skips build and package cache folders (`node_modules`, Rust `target`, ...).
@@ -610,6 +662,8 @@ pub(crate) struct Settings {
     pub(crate) hidden_sections: Vec<SidebarSection>,
     pub(crate) accent: Accent,
     pub(crate) tint: Tint,
+    /// Stored as `mica` plus `backdrop: "acrylic"` for Acrylic, see [`downgrade_material`].
+    #[serde(deserialize_with = "known_material")]
     pub(crate) material: Material,
     /// UI font name; empty means default.
     pub(crate) font: String,
@@ -695,6 +749,9 @@ pub(crate) struct Settings {
     pub(crate) point_to_select: bool,
     /// Selection checkboxes to the left of items.
     pub(crate) show_checkboxes: bool,
+    /// The item count and the selection's summary in a thin status row under the list (#528).
+    /// On by default; files from before it load with it on.
+    pub(crate) status_chip: bool,
     /// Group rows in details view by the sort column.
     pub(crate) group_rows: bool,
     /// Details view: folders get an expand arrow and list their contents indented below them.
@@ -778,6 +835,10 @@ pub(crate) struct Settings {
     /// (`platform/src/windows/redirection_guard.rs`). Cleared by a start without it. Per machine:
     /// not exported.
     pub(crate) redirection_guard_by_policy: bool,
+    /// The AppUserModelID Arke last gave the user's pinned shortcuts to it (#589,
+    /// `platform/src/windows/app_id.rs`); done again only for another ID. Per machine: not
+    /// exported.
+    pub(crate) taskbar_pins_id: Option<String>,
     /// What's new (`whats_new.rs`): open it after an update, and the version it last saw (`None`
     /// before Arke 0.4 recorded it).
     pub(crate) whats_new_auto: bool,
@@ -826,6 +887,7 @@ impl Default for Settings {
             color_rules: Vec::new(),
             color_rules_enabled: false,
             external_preview: String::new(),
+            search_default: crate::explorer::scope::Scope::default(),
             global_search: false,
             search_network: Vec::new(),
             search_network_auto: true,
@@ -917,10 +979,12 @@ impl Default for Settings {
             update_dismissed: None,
             update_route: String::new(),
             redirection_guard_by_policy: false,
+            taskbar_pins_id: None,
             whats_new_auto: true,
             whats_new_seen: None,
             open_with_extra: Vec::new(),
             show_checkboxes: false,
+            status_chip: true,
             group_rows: false,
             details_tree: false,
             autostart: false,
@@ -1447,6 +1511,7 @@ fn parse_settings(bytes: &[u8], path: &Path) -> Option<Settings> {
             settings.migrate_single_window(bytes);
             settings.migrate_this_pc_collapsed(bytes);
             settings.migrate_pin_owners(bytes);
+            settings.migrate_backdrop(bytes);
             // The TeraCopy and QuickLook switches of 0.9, which ran only on Windows.
             #[cfg(windows)]
             crate::legacy_tools::migrate(&mut settings, bytes);
@@ -1467,7 +1532,9 @@ fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let json = serde_json::to_vec_pretty(settings).map_err(std::io::Error::other)?;
+    let mut value = serde_json::to_value(settings).map_err(std::io::Error::other)?;
+    downgrade_material(&mut value);
+    let json = serde_json::to_vec_pretty(&value).map_err(std::io::Error::other)?;
     let tmp = path.with_extension("json.tmp");
     arke_core::fs::replace_file(path, &tmp, json)
 }
@@ -1506,6 +1573,17 @@ impl Settings {
     /// Before 0.8 only This PC could collapse (`this_pc_collapsed`): a file that has only the old
     /// switch keeps This PC collapsed. Read here like [`Self::migrate_single_window`]; the key is
     /// dropped on the next save.
+    /// `backdrop: "acrylic"` wins over `material` (written as `mica` for 0.10's sake).
+    fn migrate_backdrop(&mut self, bytes: &[u8]) {
+        let Ok(serde_json::Value::Object(map)) = serde_json::from_slice::<serde_json::Value>(bytes)
+        else {
+            return;
+        };
+        if map.get(BACKDROP_KEY).and_then(serde_json::Value::as_str) == Some(BACKDROP_ACRYLIC) {
+            self.material = Material::Acrylic;
+        }
+    }
+
     fn migrate_this_pc_collapsed(&mut self, bytes: &[u8]) {
         const OLD: &str = "this_pc_collapsed";
         if !bytes.windows(OLD.len()).any(|w| w == OLD.as_bytes()) {
@@ -1594,6 +1672,7 @@ impl Settings {
             if !tabs.iter().any(|t| t.panes == tab.panes) {
                 tabs.push(SessionTab {
                     home: false,
+                    page: None,
                     ..tab.clone()
                 });
             }
@@ -1683,6 +1762,7 @@ impl Settings {
         out.window = None;
         out.recent.clear();
         out.redirection_guard_by_policy = false;
+        out.taskbar_pins_id = None;
         out
     }
 
@@ -1693,6 +1773,7 @@ impl Settings {
         from.window = self.window;
         from.recent.clone_from(&self.recent);
         from.redirection_guard_by_policy = self.redirection_guard_by_policy;
+        from.taskbar_pins_id.clone_from(&self.taskbar_pins_id);
         from
     }
 }
@@ -1703,6 +1784,7 @@ pub(crate) fn export_json(settings: &Settings) -> Result<Vec<u8>, BackupError> {
     if let Some(object) = value.as_object_mut() {
         object.insert(EXPORT_MARK.into(), serde_json::Value::from(1));
     }
+    downgrade_material(&mut value);
     serde_json::to_vec_pretty(&value).map_err(BackupError::Serialize)
 }
 
@@ -1804,6 +1886,22 @@ mod tests {
         assert!(old.shortcuts.is_empty() && old.recent_commands.is_empty());
     }
 
+    /// #604: a command cleared in Settings is stored as an empty list of keys and stays cleared
+    /// after a save.
+    #[test]
+    fn a_cleared_shortcut_is_stored_as_an_empty_list() {
+        let mut s = Settings::default();
+        crate::commands::clear(&mut s.shortcuts, "refresh");
+        assert_eq!(s.shortcuts.get("refresh"), Some(&Vec::new()));
+        let bytes = serde_json::to_vec(&s).unwrap();
+        let back = parse_settings(&bytes, Path::new("settings.json")).unwrap();
+        assert_eq!(back.shortcuts, s.shortcuts);
+        let refresh = crate::commands::find("refresh").unwrap();
+        assert!(crate::commands::keys_of(refresh, &back.shortcuts).is_empty());
+        crate::commands::clear(&mut s.shortcuts, "no_such_command");
+        assert_eq!(s.shortcuts.len(), 1);
+    }
+
     /// #278: pinned commands learned to have no source of their own before 0.8.0-rc.2 (a file
     /// without `menu_pin_seen`) are learned again; once it is written by this version, they keep it.
     #[test]
@@ -1857,6 +1955,7 @@ mod tests {
             pinned: false,
             synced: false,
             home: false,
+            page: None,
         };
         let window = |path: &str| SessionWindow {
             session: Session {
@@ -1955,6 +2054,11 @@ mod tests {
             json.contains(r#""hidden_sections":["home","this_pc","network"]"#),
             "{json}"
         );
+        // The Shelf (0.11) is kept; the name 0.10 doesn't know is skipped without losing the rest.
+        let shelf = read(br#"{"hidden_sections": ["shelf", "someday"]}"#);
+        assert_eq!(shelf.hidden_sections, vec![SidebarSection::Shelf]);
+        let json = serde_json::to_string(&shelf).unwrap();
+        assert!(json.contains(r#""hidden_sections":["shelf"]"#), "{json}");
 
         let mut s = Settings::default();
         s.set_hidden(SidebarSection::Favorites, true);
@@ -2054,6 +2158,7 @@ mod tests {
             pinned: false,
             synced: false,
             home: false,
+            page: None,
         });
         mine.session_windows.push(SessionWindow {
             session: mine.session.clone(),
@@ -2230,6 +2335,74 @@ mod tests {
         assert_eq!(full.pinned, [p(FAVORITES_MAX - 1), p(50)]);
     }
 
+    /// Acrylic saves so 0.10 still reads the file: `material` keeps a value 0.10 knows and the
+    /// backdrop goes in a field 0.10 ignores.
+    #[test]
+    fn acrylic_saves_so_0_10_can_read_the_file() {
+        // 0.10's enum: three variants, same rename rule. It must read what 0.11 saved.
+        #[derive(Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum Material010 {
+            Mica,
+            MicaAlt,
+            Solid,
+        }
+        #[derive(Deserialize)]
+        struct Look010 {
+            material: Material010,
+        }
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let path = tmp_dir.path().join("settings.json");
+        let acrylic = Settings {
+            material: Material::Acrylic,
+            ..Settings::default()
+        };
+        save(&path, &acrylic).unwrap();
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(json["material"], "mica");
+        assert_eq!(json["backdrop"], "acrylic");
+        assert_eq!(load(&path).unwrap().material, Material::Acrylic);
+        for material in [
+            Material::Mica,
+            Material::MicaAlt,
+            Material::Acrylic,
+            Material::Solid,
+        ] {
+            let saved = Settings {
+                material,
+                ..Settings::default()
+            };
+            save(&path, &saved).unwrap();
+            let bytes = std::fs::read(&path).unwrap();
+            let old: Look010 = serde_json::from_slice(&bytes).unwrap();
+            let read_as_expected = match material {
+                Material::Mica | Material::Acrylic => matches!(old.material, Material010::Mica),
+                Material::MicaAlt => matches!(old.material, Material010::MicaAlt),
+                Material::Solid => matches!(old.material, Material010::Solid),
+            };
+            assert!(read_as_expected, "0.10 reads {material:?}");
+            let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(
+                json.get("backdrop").is_some(),
+                material == Material::Acrylic,
+                "backdrop only for Acrylic"
+            );
+            assert_eq!(load(&path).unwrap().material, material);
+        }
+        // A pre-release that wrote `acrylic` into `material`, and a name nobody knows.
+        std::fs::write(&path, br#"{"material":"acrylic"}"#).unwrap();
+        assert_eq!(load(&path).unwrap().material, Material::Acrylic);
+        std::fs::write(&path, br#"{"material":"glass","tint":"accent"}"#).unwrap();
+        let odd = load(&path).unwrap();
+        assert_eq!(
+            (odd.material, odd.tint),
+            (Material::default(), Tint::Accent)
+        );
+        std::fs::write(&path, br#"{"material":"solid","backdrop":"vibrant"}"#).unwrap();
+        assert_eq!(load(&path).unwrap().material, Material::Solid);
+    }
+
     #[test]
     fn round_trips_and_tolerates_missing_fields() {
         let tmp_dir = tempfile::tempdir().unwrap();
@@ -2302,8 +2475,12 @@ mod tests {
             (look.tint, look.material),
             (Tint::Accent, Material::MicaAlt)
         );
+        // Acrylic is stored where 0.10 can read it: `mica` plus a `backdrop`.
         std::fs::write(&path, br##"{"tint":"#102030"}"##).unwrap();
         assert_eq!(load(&path).unwrap().tint, Tint::Color(0x10_2030));
+        // The file list's color for the frame (#576) is read back as it was chosen.
+        std::fs::write(&path, br#"{"tint":"paper"}"#).unwrap();
+        assert_eq!(load(&path).unwrap().tint, Tint::Paper);
         assert_eq!(Accent::parse_hex("#0af"), Some(0x00aaff));
         assert_eq!(Accent::parse_hex("0078d4"), Some(0x0078d4));
         assert_eq!(Accent::parse_hex("#0078d"), None);
@@ -2325,6 +2502,21 @@ mod tests {
         assert_eq!(back.insecure_http, s.insecure_http);
         s.set_insecure_http("http://u@nas", false);
         assert_eq!(s.insecure_http, ["http://u@other"]);
+    }
+
+    /// #528: the status chip is on by default, also in a settings file from before it, and
+    /// turned off it stays off.
+    #[test]
+    fn the_status_chip_is_on_unless_turned_off() {
+        assert!(Settings::default().status_chip);
+        let old: Settings = serde_json::from_str(r#"{"show_checkboxes": true}"#).unwrap();
+        assert!(old.status_chip && old.show_checkboxes);
+        let off = Settings {
+            status_chip: false,
+            ..Settings::default()
+        };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&off).unwrap()).unwrap();
+        assert!(!back.status_chip);
     }
 
     #[test]

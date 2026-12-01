@@ -3,10 +3,12 @@
 //! Tree children are listed on a background thread (`Fs::read_dir`); the UI thread only renders results.
 //! The tree under This PC follows the active pane's folder (#241): the folders down to it expand
 //! by themselves and close again once it moves elsewhere.
-//! Favorites, This PC, Network and Tabs each collapse to their heading (remembered); Home and its
-//! tiles don't. Home, Favorites and This PC can be hidden from their heading's menu (Home's from
-//! its row's) and shown again from the menu of the sidebar's empty space (#323). The tiles belong
-//! to Favorites: hiding Home leaves them, hiding Favorites takes them too (#463). Tiles drag like
+//! Favorites, This PC, Network and Tabs each collapse to their heading (remembered); Home doesn't.
+//! Home, Favorites, the Shelf, This PC and Network can be hidden from their heading's menu (Home's
+//! and the Shelf's from their rows') and
+//! shown again from the menu of the sidebar's empty space (#323). The tiles belong to Favorites,
+//! under its heading (#648): hiding Home leaves them, hiding or collapsing Favorites takes them
+//! too (#463). Tiles drag like
 //! app icons on a phone (`workspace/tabdrag.rs`). A favorite (tile or list entry) dragged out of
 //! the sidebar and let go there leaves the favorites, like an app dragged off the macOS Dock, with
 //! Undo on a toast.
@@ -50,8 +52,6 @@ fn tree_indent() -> gpui::Pixels {
 fn usage_bar_h() -> gpui::Pixels {
     crate::theme::scaled_px(3.)
 }
-/// Used share above which the usage bar turns red.
-const USAGE_DANGER: f32 = 0.9;
 
 /// Free space shown on a drive row: the text on the right and the used share for the bar.
 struct DriveSpace {
@@ -442,6 +442,15 @@ pub(super) const TILE_LIFT: f32 = 1.1;
 /// A favorite tile's height: the large ones (three a row) are taller.
 pub(super) fn tile_height(large: bool) -> Pixels {
     theme::scaled_px(if large { 56. } else { 48. })
+}
+
+/// A favorite tile's icon size: the large ones have the larger icon.
+fn tile_icon_size(large: bool) -> Pixels {
+    if large {
+        theme::s_20()
+    } else {
+        theme::scaled_px(18.)
+    }
 }
 
 /// How a dragged tile looks in its slot, for its copy under the pointer.
@@ -1051,6 +1060,18 @@ pub(super) fn scrolling(
     scroll: &ScrollHandle,
     frame: Div,
 ) -> Div {
+    scrolling_over(None, list, items, scroll, frame)
+}
+
+/// [`scrolling`], with `under` drawn before the list, under its rows (the highlight travelling
+/// to the current row, [`crate::motion::Glide::layer`]).
+fn scrolling_over(
+    under: Option<AnyElement>,
+    list: Stateful<Div>,
+    items: Vec<AnyElement>,
+    scroll: &ScrollHandle,
+    frame: Div,
+) -> Div {
     // Row positions are laid out unscrolled (from the last frame); the bottom edge in those terms
     // follows the current scroll.
     let edge = scroll.bounds().bottom() - scroll.offset().y;
@@ -1071,7 +1092,7 @@ pub(super) fn scrolling(
             None => item,
         }
     });
-    frame.flex().flex_col().child(
+    frame.flex().flex_col().children(under).child(
         list.flex_initial()
             .min_h_0()
             .overflow_y_scroll()
@@ -1136,6 +1157,8 @@ fn section_id(section: SidebarSection) -> (&'static str, SharedString) {
         SidebarSection::Favorites => ("pin-list-label", t!("sidebar.favorites")),
         SidebarSection::ThisPc => ("this-pc-header", t!("sidebar.this_pc")),
         SidebarSection::Network => ("network-header", t!("sidebar.network")),
+        // The Shelf's row, not a heading; the name is what the menu of the empty space lists.
+        SidebarSection::Shelf => ("shelf-row", t!("shelf.title")),
     };
     (id, title.into_owned().into())
 }
@@ -1148,14 +1171,16 @@ const fn section_icon(section: SidebarSection) -> Icon {
         SidebarSection::Favorites => Icon::Pin,
         SidebarSection::ThisPc => Icon::Drive,
         SidebarSection::Network => Icon::Globe,
+        SidebarSection::Shelf => Icon::Shelf,
     }
 }
 
 /// The sections that can be hidden (#323, #387), in the order the menu of the sidebar's empty
 /// space lists them.
-const HIDEABLE: [SidebarSection; 4] = [
+const HIDEABLE: [SidebarSection; 5] = [
     SidebarSection::Home,
     SidebarSection::Favorites,
+    SidebarSection::Shelf,
     SidebarSection::ThisPc,
     SidebarSection::Network,
 ];
@@ -1340,6 +1365,7 @@ impl FileDropTarget for gpui::Stateful<gpui::Div> {
         let external = Rc::clone(&dest);
         let check = Rc::clone(&dest);
         let hovered = Rc::clone(&dest);
+        let hovered_external = Rc::clone(&dest);
         // Hovering this folder during a drag opens it in the current tab after a countdown (see `spring.rs`).
         let spring_key = format!("side:{}", dest.display());
         let spring_bar = crate::spring::bar(&spring_key, cx);
@@ -1366,6 +1392,11 @@ impl FileDropTarget for gpui::Stateful<gpui::Div> {
                     window,
                     cx,
                 );
+            })
+            .on_drag_move(move |e: &gpui::DragMoveEvent<ExternalPaths>, window, cx| {
+                if !pindrop::inserting(window, cx) {
+                    crate::explorer::report_external_target(&hovered_external, e, window, cx);
+                }
             })
             .drag_over::<DraggedFiles>(|s, _, window, cx| {
                 if pindrop::inserting(window, cx) {
@@ -1578,6 +1609,37 @@ impl Workspace {
         }
     }
 
+    /// The custom icons of the favorite folders that have one (#274), drawn `size` wide: asked of
+    /// the media cache each frame the tiles draw (so it keeps them), and `None` for the rest,
+    /// which keep their own icon. Only on local disks, where the list asks for folder icons too.
+    fn favorite_icons(
+        &self,
+        favorites: &[(PathBuf, String, Icon)],
+        size: Pixels,
+        cx: &mut Context<Self>,
+    ) -> Vec<Option<Arc<gpui::RenderImage>>> {
+        let view = self.active_view().clone();
+        let media = view.read(cx).media.clone();
+        let px = view.read(cx).icon_px_for(size);
+        let keys: Vec<Option<crate::media::MediaKey>> = media.update(cx, |m, _| {
+            favorites
+                .iter()
+                .map(|(path, ..)| {
+                    // Drive roots have no desktop.ini of their own to show.
+                    (path.parent().is_some() && m.media_allowed(path))
+                        .then(|| crate::media::MediaKey::favorite_icon(path.clone(), px))
+                })
+                .collect()
+        });
+        let workspace = cx.entity_id();
+        let wanted: Vec<crate::media::MediaKey> = keys.iter().flatten().cloned().collect();
+        media.update(cx, |m, cx| m.want(workspace, wanted, cx));
+        let store = media.read(cx);
+        keys.iter()
+            .map(|key| key.as_ref().and_then(|key| store.get(key)))
+            .collect()
+    }
+
     /// Favorite tiles: the user's list, or six common folders by default.
     pub(super) fn favorites(&self, cx: &mut Context<Self>) -> Vec<(PathBuf, String, Icon)> {
         // The places borrowed, not copied: the sidebar asks for these on every frame.
@@ -1588,44 +1650,70 @@ impl Workspace {
         )
     }
 
-    /// Pins section: draggable tiles, the "Favorites" header, and the list below: favorites whose
-    /// name doesn't fit on a tile (#174), then the pinned folders.
+    /// Pins section: the "Favorites" heading, then what it owns (#648): the draggable tiles, and
+    /// the list below them: favorites whose name doesn't fit on a tile (#174), then the pinned
+    /// folders.
     #[expect(
         clippy::too_many_lines,
-        reason = "the tiles, the heading and the list, each with its drops, read top to bottom"
+        reason = "the heading, the tiles and the list, each with its drops, read top to bottom"
     )]
     fn render_pins(&self, current: Option<&Path>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let settings = &SettingsStore::global(cx).read(cx).settings;
         let pinned = settings.pinned.clone();
         let recycle_pinned = settings.recycle_pinned;
+        let home_hidden = settings.is_hidden(SidebarSection::Home);
+        let shelf_hidden = settings.is_hidden(SidebarSection::Shelf);
+        // Collapsed, Favorites keeps only its heading: the tiles go with the list (#648).
         let collapsed = settings.is_collapsed(SidebarSection::Favorites);
         // Hidden (#323, #463): Favorites takes its tiles and its list (with the Recycle Bin) with
-        // it; hiding Home only removes the Home row. The Shelf stays.
+        // it; hiding Home only removes the Home row. The Shelf has its own switch.
         let list_hidden = settings.is_hidden(SidebarSection::Favorites);
         let favorites = if list_hidden {
             Vec::new()
         } else {
             self.favorites(cx)
         };
+        // A tile being dragged: the list shows it can go down there (a block under the tiles,
+        // the heading shown for it even with nothing listed). Over the list it becomes a row, its
+        // gap drawn like the block. A list entry dragged up onto the tiles shows nothing here:
+        // the list only closes its gap.
+        let tile_dragged = !list_hidden
+            && self.tab_drag.pin_dragging
+            && cx.has_active_drag()
+            && self.tab_drag.is_tile_now()
+            && self.tab_drag.started_on_tile();
+        // Nothing to head (no tile, no row, nothing dragged to the list): no heading, and no
+        // placeholder text. "Add to favorites" makes it appear.
+        let heading = !list_hidden
+            && (!favorites.is_empty() || !pinned.is_empty() || recycle_pinned || tile_dragged);
+        // Collapsed to its heading: the tiles, the list and the Shelf under it are not drawn.
+        let folded = heading && collapsed;
         // The current folder is a favorite on show: its own row or tile is the selected one (#424).
-        let at_favorite = current.is_some_and(|here| {
-            (!list_hidden && favorites.iter().any(|(p, ..)| p.as_path() == here))
-                || (!list_hidden && !collapsed && pinned.iter().any(|p| p.as_path() == here))
-        });
+        let at_favorite = !list_hidden
+            && !folded
+            && current.is_some_and(|here| {
+                favorites.iter().any(|(p, ..)| p.as_path() == here)
+                    || pinned.iter().any(|p| p.as_path() == here)
+            });
         self.sidebar_ui.fav_here.set(at_favorite);
         // Slots count every favorite, tiles or rows: drops and the saved order use them.
         let tile_count = favorites.len();
         let layout = self.tile_layout(tile_count);
         let mut tiles: Vec<AnyElement> = Vec::new();
-        for (ix, (path, label, icon)) in favorites.into_iter().enumerate() {
-            let here = current == Some(path.as_path());
-            let tile = self.render_tile(ix, &path, label, icon, here, layout, cx);
-            let cell = tiles.len();
-            tiles.push(self.tile_drag_shell(ix, cell, &path, tile, cx));
+        // Folded away, the tiles aren't drawn, nor their custom icons asked for.
+        if !folded {
+            let custom = self.favorite_icons(&favorites, tile_icon_size(layout.large()), cx);
+            for (ix, ((path, label, icon), custom)) in favorites.into_iter().zip(custom).enumerate()
+            {
+                let here = current == Some(path.as_path());
+                let tile = self.render_tile(ix, &path, label, (icon, custom), here, layout, cx);
+                let cell = tiles.len();
+                tiles.push(self.tile_drag_shell(ix, cell, &path, tile, cx));
+            }
         }
         let mut pinned_rows = Vec::new();
         let mut pinned_keys: Vec<PlaceRow> = Vec::new();
-        let listed: &[PathBuf] = if list_hidden { &[] } else { &pinned };
+        let listed: &[PathBuf] = if list_hidden || folded { &[] } else { &pinned };
         // Named and drawn as on a tile: a drive is "Local Disk (C:)" with its icon, not "C:\"
         // with a folder's (#371). Named first, with the places and the names borrowed rather than
         // copied on every frame: drawing the rows needs `cx` to itself.
@@ -1668,27 +1756,10 @@ impl Workspace {
             pinned_keys
                 .extend((0..pinned_rows.len() - row_at).map(|n| PlaceRow::Pinned(path.clone(), n)));
         }
-        // A tile being dragged: the list shows it can go down there (a block under the heading,
-        // the heading shown for it even with nothing listed). Over the list it becomes a row, its
-        // gap drawn like the block. A list entry dragged up onto the tiles shows nothing here:
-        // the list only closes its gap.
-        let tile_dragged = !list_hidden
-            && self.tab_drag.pin_dragging
-            && cx.has_active_drag()
-            && self.tab_drag.is_tile_now()
-            && self.tab_drag.started_on_tile();
-        let wants_list_drop = tile_dragged;
         let mut out = Vec::new();
-        if list_hidden {
-            // No grid to keep still or snap to; drawn again, it starts afresh.
-            self.sidebar_ui.tile_rows.set(0);
-            self.sidebar_ui.grid_height.set(None);
-        } else {
-            out.push(self.render_tile_grid(tiles, tile_count, layout, cx));
-        }
         // The Recycle Bin is pinned by default and always sits last; it cannot be dragged. A
         // favorite or folder dragged over it goes in last in the list, just above it.
-        if recycle_pinned && !list_hidden {
+        if recycle_pinned && !list_hidden && !folded {
             let end = pinned.len();
             let marked = self.pin_target.slot() == Some(PinSlot::List(end))
                 && self.pin_target.mark().is_none();
@@ -1726,11 +1797,10 @@ impl Workspace {
             );
             pinned_keys.push(PlaceRow::Recycle);
         }
-        // No pins, no section. "Pin to sidebar" makes it appear; no placeholder text.
-        let heading = !pinned_rows.is_empty() || wants_list_drop;
         if heading {
-            // Under the tiles (with Favorites hidden there is no heading; with no tiles, nothing is above it): a rule sets it apart.
-            if !out.is_empty() {
+            // Under the Home row a rule sets Favorites apart from it, as above the other sections;
+            // with Home hidden nothing is above the heading, so no rule.
+            if !home_hidden {
                 out.push(section_rule(section_id(SidebarSection::Favorites).0));
             }
             out.push(
@@ -1763,16 +1833,29 @@ impl Workspace {
                     .into_any_element(),
             );
         }
-        // Collapsed to its heading: the list goes, the Shelf under it too (the tiles stay, they
-        // belong to Home). The block stays, under the heading.
-        if heading && collapsed {
+        // Collapsed to its heading: the tiles, the list and the Shelf under it go. The block
+        // stays, under the heading, for a tile taken before it folded.
+        if folded {
+            // No grid to keep still or snap to; drawn again, it starts afresh.
+            self.sidebar_ui.tile_rows.set(0);
+            self.sidebar_ui.grid_height.set(None);
             if tile_dragged {
                 out.push(Self::list_drop_block(cx));
             }
             return out;
         }
+        // What the heading owns from here on: expanded, it drops in under it.
         let start = out.len();
-        let flip = &self.tab_drag.rows;
+        if list_hidden {
+            // No grid to keep still or snap to; drawn again, it starts afresh.
+            self.sidebar_ui.tile_rows.set(0);
+            self.sidebar_ui.grid_height.set(None);
+        } else {
+            // Set before drawing the grid, which keeps the rows under it still by its index.
+            self.sidebar_ui.tiles_item.set(start);
+            out.push(self.render_tile_grid(tiles, tile_count, layout, cx));
+        }
+        let rows = &self.tab_drag.rows;
         // Where a tile dropped into the list lands (first of the pinned folders), so the block
         // turns into its gap in place when it gets there.
         if tile_dragged {
@@ -1787,7 +1870,7 @@ impl Workspace {
                 .zip(pinned_keys)
                 .enumerate()
                 .map(|(ix, (row, key))| {
-                    flip.row(
+                    rows.item(
                         key,
                         div()
                             .id(("pinned", ix))
@@ -1798,18 +1881,21 @@ impl Workspace {
                     )
                 }),
         );
-        out.extend(
-            self.render_shelf(cx)
-                .into_iter()
-                .enumerate()
-                .map(|(ix, row)| flip.row(PlaceRow::Shelf(ix), row)),
-        );
+        // Hidden (#323), the Shelf row and its items aren't built; what it holds stays.
+        if !shelf_hidden {
+            out.extend(
+                self.render_shelf(cx)
+                    .into_iter()
+                    .enumerate()
+                    .map(|(ix, row)| rows.item(PlaceRow::Shelf(ix), row)),
+            );
+        }
         self.drop_in(SidebarSection::Favorites, &mut out, start);
         out
     }
 
-    /// The favorite tiles' grid, Home's. A folder or tab over it washes it over, and an "Add to
-    /// favorites" slot follows the last tile (`workspace/pindrop.rs`).
+    /// The favorite tiles' grid, under the Favorites heading. A folder or tab over it washes it
+    /// over, and an "Add to favorites" slot follows the last tile (`workspace/pindrop.rs`).
     fn render_tile_grid(
         &self,
         tiles: Vec<AnyElement>,
@@ -1894,7 +1980,7 @@ impl Workspace {
         // Laid out unscrolled: the top of the view in those terms follows the scroll.
         let view_top = scroll.bounds().top() - scroll.offset().y;
         if scroll
-            .bounds_for_item(0)
+            .bounds_for_item(self.sidebar_ui.tiles_item.get())
             .is_none_or(|grid| grid.bottom() > view_top + px(0.5))
         {
             return;
@@ -2015,7 +2101,8 @@ impl Workspace {
                     SidebarAction::EjectDrive(place.clone()),
                 ));
             }
-            if drive {
+            // A disc can't be formatted or cleaned up here: File Explorer doesn't offer either.
+            if drive && !view.services.shell.is_optical(path) {
                 if !is_system_drive(path) {
                     items.push(row(
                         t!("menu.format_drive"),
@@ -2185,7 +2272,8 @@ impl Workspace {
         if already {
             return;
         }
-        self.tab_drag.rows.moved();
+        self.tab_drag.tiles.moving();
+        self.tab_drag.rows.moving();
         self.move_pin(&path, PinSlot::List(at), cx);
         self.tab_drag.mark_moved();
         self.tab_drag.set_tile(None);
@@ -2278,8 +2366,9 @@ impl Workspace {
         let Some(origin) = self.tab_drag.origin.take() else {
             return;
         };
-        // The rows slide back with it.
-        self.tab_drag.rows.moved();
+        // The tiles and rows slide back with it.
+        self.tab_drag.tiles.moving();
+        self.tab_drag.rows.moving();
         SettingsStore::global(cx).update(cx, |s, cx| {
             s.update(
                 |st| {
@@ -2438,9 +2527,10 @@ impl Workspace {
             return;
         }
         let scroll = &self.sidebar_ui.places_scroll;
-        // The tiles are the first item; rows are laid out unscrolled, as in `scrolling`.
+        // The tiles' item (under the Favorites heading); rows are laid out unscrolled, as in
+        // `scrolling`.
         let (Some(tiles), Some(here)) = (
-            scroll.bounds_for_item(0),
+            scroll.bounds_for_item(self.sidebar_ui.tiles_item.get()),
             self.sidebar_ui
                 .here_row
                 .get()
@@ -2491,7 +2581,10 @@ impl Workspace {
         // changes: the places take their height and the tabs follow right under them.
         let horizontal = Self::horizontal_tabs(cx);
         // The favorites, their list and the Shelf.
-        self.tab_drag.rows.frame();
+        self.tab_drag.tiles.frame(self.tab_drag.pin_dragging);
+        self.tab_drag.rows.frame(self.tab_drag.pin_dragging);
+        // The current folder's highlight travels to its row (or tile) when it changes (#605).
+        self.sidebar_ui.places_glide.target(current.as_ref());
         let mut items = self.render_pins(current.as_deref(), cx);
         let pins_end = items.len();
         // After the favorites are drawn: whether the current folder is one of them is known.
@@ -2532,7 +2625,7 @@ impl Workspace {
                 after
                     .into_iter()
                     .enumerate()
-                    .map(|(ix, row)| self.tab_drag.rows.row(PlaceRow::After(ix), row)),
+                    .map(|(ix, row)| self.tab_drag.rows.item(PlaceRow::After(ix), row)),
             );
         }
         // The tiles and rows went under the Home row: a shadow there says so.
@@ -2545,7 +2638,12 @@ impl Workspace {
         // The line between the places and the tabs dragged (now, or before): the places take
         // at most that height, as far as the tabs' three rows leave room.
         let split = (!horizontal).then(|| self.places_split(cx)).flatten();
-        let places_area = scrolling(
+        let places_area = scrolling_over(
+            Some(
+                self.sidebar_ui
+                    .places_glide
+                    .layer(self.sidebar_ui.places_scroll.clone()),
+            ),
             places,
             items,
             &self.sidebar_ui.places_scroll,
@@ -2649,13 +2747,20 @@ impl Workspace {
             });
         let sidebar = sidebar.child(header);
         let sidebar = {
+            let active = self.tabs.get(self.active).map(|t| t.id);
+            self.sidebar_ui.tabs_glide.target(active.as_ref());
             let tabs: Vec<AnyElement> = (0..self.tabs.len())
                 .map(|ix| self.render_tab(ix, cx))
                 .collect();
             let tab_count = tabs.len();
             self.reveal_active_tab();
             sidebar.child(
-                scrolling(
+                scrolling_over(
+                    Some(
+                        self.sidebar_ui
+                            .tabs_glide
+                            .layer(self.sidebar_ui.tabs_scroll.clone()),
+                    ),
                     div()
                         .id("tab-list")
                         .a11y(gpui::Role::TabList, self.tabs_label(cx))
@@ -2804,12 +2909,19 @@ impl Workspace {
     pub(super) fn drop_tab_at_end(
         &mut self,
         dragged: &DraggedTab,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         // The tab may already have moved during the drag; use its current index.
         let from = self.tab_drag.tab.take().unwrap_or(dragged.ix);
         let last = self.tabs.len().saturating_sub(1);
+        // The tabs after it slide over, and it glides from under the pointer to the end.
+        self.tab_drag.tabs.moving();
+        if let Some(tab) = self.tabs.get(from) {
+            self.tab_drag
+                .tabs
+                .settle(tab.id, window.mouse_position(), 1.);
+        }
         self.move_tab(from, last, cx);
     }
 
@@ -2955,12 +3067,29 @@ impl Workspace {
         ix: usize,
         path: &Path,
         label: String,
-        icon: Icon,
+        (icon, custom): (Icon, Option<Arc<gpui::RenderImage>>),
         here: bool,
         layout: TileLayout,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let large = layout.large();
+        // The folder's own icon from its desktop.ini (#274) in its own colors, else the place's.
+        let glyph = match custom {
+            Some(image) => gpui::img(image)
+                .size(tile_icon_size(large))
+                .flex_none()
+                .object_fit(gpui::ObjectFit::Contain)
+                .into_any_element(),
+            None => crate::assets::tinted(
+                icon,
+                tile_icon_size(large),
+                if here {
+                    theme::signal()
+                } else {
+                    theme::text_muted()
+                },
+            ),
+        };
         let open = path.to_path_buf();
         let tab_path = path.to_path_buf();
         let menu_path = path.to_path_buf();
@@ -3009,22 +3138,19 @@ impl Workspace {
             .cursor_pointer()
             .text_size(theme::fs_12())
             .when(here, |d| {
-                d.relative().child(here_layer()).text_color(theme::text())
+                // Drawn by the tile once its highlight has travelled here (#605).
+                let glide = &self.sidebar_ui.places_glide;
+                d.relative()
+                    .when(!glide.moving(), |d| d.child(here_layer()))
+                    .child(glide.mark(here_look()))
+                    .text_color(theme::text())
             })
             // No background by default (six gray tiles look heavy), only on hover. The current location gets the paper surface.
             .when(!here, |d| {
                 d.text_color(theme::text_muted())
                     .hover(|s| s.bg(theme::wash_strong()).text_color(theme::text()))
             })
-            .child(crate::assets::tinted(
-                icon,
-                if large { theme::s_20() } else { crate::theme::scaled_px(18.) },
-                if here {
-                    theme::signal()
-                } else {
-                    theme::text_muted()
-                },
-            ))
+            .child(glyph)
             .child(name)
             .with_file_drop(Rc::from(path), cx)
             // Drag to reorder (live, see `tile_drag_shell`) or onto the list below.
@@ -3054,8 +3180,8 @@ impl Workspace {
             }))
             .on_mouse_down(
                 MouseButton::Middle,
-                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                    this.open_in_background(tab_path.clone(), window, cx);
+                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                    this.open_middle_clicked(tab_path.clone(), e.modifiers, window, cx);
                 }),
             )
             .on_mouse_down(
@@ -3215,8 +3341,13 @@ impl Workspace {
                 .pr(theme::s_8())
                 .rounded(theme::r_8())
                 .cursor_pointer()
-                // Current location: neutral wash.
-                .when(here, |d| d.bg(theme::selection()))
+                // Current location: neutral wash, drawn by the row once its highlight has
+                // travelled here (#605).
+                .when(here, |d| {
+                    let glide = &self.sidebar_ui.places_glide;
+                    d.when(!glide.moving(), |d| d.bg(theme::selection()))
+                        .child(glide.mark(row_look()))
+                })
                 .when(!here, |d| d.hover(|s| s.bg(theme::wash())))
                 .child(Self::tree_chevron(
                     Rc::clone(&shared),
@@ -3250,8 +3381,8 @@ impl Workspace {
                 }))
                 .on_mouse_down(
                     MouseButton::Middle,
-                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                        this.open_in_background(tab_path.to_path_buf(), window, cx);
+                    cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                        this.open_middle_clicked(tab_path.to_path_buf(), e.modifiers, window, cx);
                     }),
                 )
                 .on_mouse_down(
@@ -4063,7 +4194,7 @@ impl Workspace {
                 });
             }
             SidebarAction::OpenInNewTab(path) => {
-                let at = self.active + 1;
+                let at = self.tabs.len();
                 self.open_folder_tab(path, at, true, window, cx);
             }
             SidebarAction::TogglePin(path) => {
@@ -4828,7 +4959,13 @@ impl Workspace {
             // Slides from the old position after a reorder (the offset is relative).
             .relative()
             // The active tab shares the paper surface with the list.
-            .when(active, |d| d.child(here_layer()).text_color(theme::text()))
+            .when(active, |d| {
+                // Drawn by the tab once its highlight has travelled here (#605).
+                let glide = &self.sidebar_ui.tabs_glide;
+                d.when(!glide.moving(), |d| d.child(here_layer()))
+                    .child(glide.mark(here_look()))
+                    .text_color(theme::text())
+            })
             // Asked for again in the background (middle click): fades out from the accent color.
             .when_some(self.tab_flash(ix), |d, serial| {
                 d.child(
@@ -4852,11 +4989,7 @@ impl Workspace {
             .when_some(self.tab_drop_folder(ix, cx), |d, dest| {
                 self.with_tab_file_drop(ix, dest, d)
             })
-            // Position was already updated during the drag.
-            .on_drop(cx.listener(move |this, _: &DraggedTab, _, cx| {
-                this.tab_drag.tab = None;
-                cx.notify();
-            }))
+            // A tab let go over the tabs: its slot takes it (`Self::tab_drag_shell`).
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.activate(ix, window, cx);
             }))
@@ -4887,21 +5020,22 @@ impl Workspace {
         let row = row
             .a11y(gpui::Role::Tab, drag_title.clone())
             .aria_selected(active)
-            // The sidebar's tab titles are only the folder's name: the full path is on hover.
-            .when_some(
-                (!horizontal)
-                    .then(|| Self::tip_of(tab, &pages, cx))
-                    .flatten(),
-                |d, tip| d.aria_description(tip.clone()).tooltip(tooltip_text(tip)),
-            );
+            // A tab's title is only the folder's name (cut off in a narrow tab): the full path is
+            // on hover, in the sidebar and on the strip alike.
+            .when_some(Self::tip_of(tab, &pages, cx), |d, tip| {
+                d.aria_description(tip.clone()).tooltip(tooltip_text(tip))
+            });
         let row = row.on_drag(
             DraggedTab {
                 ix,
                 title: drag_title,
             },
-            move |dragged, _, _, cx| {
+            move |dragged, grab, _, cx| {
                 let _ = workspace.update(cx, |ws, cx| {
                     ws.tab_drag.tab = Some(dragged.ix);
+                    if let Some(tab) = ws.tabs.get(dragged.ix) {
+                        ws.tab_drag.tabs.lift(tab.id, grab);
+                    }
                     cx.notify();
                 });
                 cx.new(|_| dragged.clone())
@@ -5159,6 +5293,11 @@ impl Workspace {
         TILE_LIFT
     }
 
+    /// Where the active tab's highlight is travelling from, while it travels (#605).
+    pub(crate) fn tab_glide_for_test(&self) -> Option<Bounds<Pixels>> {
+        self.sidebar_ui.tabs_glide.moving_from()
+    }
+
     /// Scrolls the sidebar's places `y` down from the top.
     pub(crate) fn scroll_places_for_test(&mut self, y: Pixels, cx: &mut Context<Self>) {
         self.sidebar_ui
@@ -5220,18 +5359,15 @@ fn tree_label(label: String, space: Option<DriveSpace>) -> impl IntoElement {
                         .h_full()
                         .w(relative(space.used))
                         .rounded(theme::R_FULL)
-                        .bg(if space.used > USAGE_DANGER {
-                            theme::danger()
-                        } else {
-                            theme::text_subtle()
-                        }),
+                        .bg(theme::usage_fill(space.used)),
                 ),
         )
 }
 
-/// Highlight for the current location (favorite tile, tab): a paper surface. Background and border
-/// are drawn on this layer, text above it. It moves at once when the tab or folder changes, like a
-/// selection (no fade: a tab or folder switch never waits on an animation).
+/// Highlight for the current location (favorite tile, tab): a paper surface (the selection's
+/// wash when the frame is the paper already, #576). Background and border are drawn on this
+/// layer, text above it. The tab or folder changes at once; the highlight travels to it
+/// (`motion::Glide`, see [`here_look`]) and this layer is drawn once it is there.
 fn here_layer() -> AnyElement {
     div()
         .absolute()
@@ -5239,12 +5375,30 @@ fn here_layer() -> AnyElement {
         .left_0()
         .size_full()
         .rounded(theme::r_8())
-        .bg(theme::paper())
+        .bg(theme::here_fill())
         // The outline goes inside: a shadow outside is cut off where a tile or a row touches the
         // edge of the scrolling sidebar (#220).
         .border_1()
         .border_color(theme::line())
         .into_any_element()
+}
+
+/// How [`here_layer`] looks, for its highlight travelling between tiles and tabs.
+fn here_look() -> crate::motion::Look {
+    crate::motion::Look {
+        fill: theme::here_fill(),
+        line: Some(theme::line()),
+        radius: theme::r_8(),
+    }
+}
+
+/// How the current folder's row looks in the tree: the neutral selection.
+fn row_look() -> crate::motion::Look {
+    crate::motion::Look {
+        fill: theme::selection(),
+        line: None,
+        radius: theme::r_8(),
+    }
 }
 
 /// Whether `path` is on the drive whose root is `drive` (letters in any case).

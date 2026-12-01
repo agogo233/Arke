@@ -134,7 +134,8 @@ macro_rules! scaled {
     };
 }
 
-// Keyboard shortcut badges only (`Ctrl T`, `Esc`); everything else reads at 12 px or more.
+// Tiny marks beside other text only (a menu button's access key, counts and sort numbers);
+// everything else reads at 12 px or more, key labels too (`controls::keycap`).
 scaled!(fs_11, 11.);
 // Secondary text: dates, types, sizes, captions, hints.
 scaled!(fs_12, 12.);
@@ -592,6 +593,10 @@ static IS_DARK: AtomicBool = AtomicBool::new(false);
 /// The dark theme uses the gray shade ([`GRAY`]) instead of the near-black one ([`DARK`]).
 static DARK_GRAY: AtomicBool = AtomicBool::new(false);
 static MICA: AtomicBool = AtomicBool::new(false);
+/// The backdrop is Acrylic rather than Mica (only counts while [`MICA`] is on).
+static ACRYLIC: AtomicBool = AtomicBool::new(false);
+/// The frame (sidebar, top bar) takes the paper's color, as the file list (#576).
+static FRAME_PAPER: AtomicBool = AtomicBool::new(false);
 /// Bumped on every mode or accent change. Each window remembers the version it drew and repaints fully on mismatch.
 static LOOK: AtomicU32 = AtomicU32::new(0);
 
@@ -793,7 +798,8 @@ pub fn mica_available() -> bool {
 }
 
 /// Mica window background (Windows 11): the frame becomes translucent and shows the material.
-/// Off when the user picks Solid; cannot turn on where unavailable.
+/// Off when the user picks Solid; cannot turn on where unavailable. Mica Alt and Acrylic count as
+/// Mica here: the same surfaces show them.
 pub fn set_mica(on: bool) {
     let on = on && mica_available();
     if MICA.swap(on, Ordering::Relaxed) != on {
@@ -801,9 +807,37 @@ pub fn set_mica(on: bool) {
     }
 }
 
-/// Whether the Mica background is on.
+/// Whether a translucent background (Mica, Mica Alt or Acrylic) is on.
 pub fn mica() -> bool {
     MICA.load(Ordering::Relaxed)
+}
+
+/// The material behind the translucent surfaces is Acrylic, which shows the windows behind and
+/// not only the wallpaper, so those surfaces get a heavier layer ([`ACRYLIC_COVER`]).
+pub fn set_acrylic(on: bool) {
+    if ACRYLIC.swap(on, Ordering::Relaxed) != on {
+        LOOK.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Whether the translucent background is Acrylic.
+pub fn acrylic() -> bool {
+    mica() && ACRYLIC.load(Ordering::Relaxed)
+}
+
+/// How much of what Mica's layers leave showing Acrylic's layers cover too. Acrylic is lighter
+/// and busier than Mica (other windows' text and edges show through, blurred), so the frame and
+/// the paper need more of their own color for text to stay legible over it.
+const ACRYLIC_COVER: f32 = 0.5;
+
+/// The opacity of a layer over Acrylic, for one whose opacity over Mica is `mica`.
+const fn acrylic_alpha(mica: f32) -> f32 {
+    mica + (1. - mica) * ACRYLIC_COVER
+}
+
+/// The opacity of a translucent layer over the current material, given its opacity over Mica.
+fn over_material(mica: f32) -> f32 {
+    if acrylic() { acrylic_alpha(mica) } else { mica }
 }
 
 // --- Background tint ---
@@ -824,6 +858,13 @@ const TINT_CHROMA: f32 = 0.035;
 const PAPER_TINT_CHROMA: f32 = 0.016;
 /// Base color of the translucent paper under Mica in the light theme (dark: [`DarkShade`]).
 const MICA_PAPER_LIGHT: u32 = 0x00ff_ffff;
+/// Opacity of the paper over Mica: light, dark.
+const PAPER_OVER_MICA: [f32; 2] = [0.7, 0.45];
+/// Opacity of the frame over Mica in the light theme (dark: [`DarkShade`]).
+const FRAME_OVER_MICA_LIGHT: f32 = 0.35;
+/// Opacity of a tinted frame over Mica, in either theme: lighter, the material washes out the
+/// color.
+const TINTED_FRAME_OVER_MICA: f32 = 0.78;
 
 /// Tints the frame with the hue of `color` (`None` is neutral gray). Returns whether it changed.
 pub fn set_tint(color: Option<u32>) -> bool {
@@ -908,7 +949,11 @@ pub fn mode_preview(dark: bool, gray: bool) -> ModePreview {
     let stored = |value: u32| (value != NO_ACCENT).then(|| hex(value));
     let tinted = |value: u32| stored(value).filter(|_| in_use);
     ModePreview {
-        frame: tinted(TINT[slot].load(Ordering::Relaxed)).unwrap_or(palette.ground),
+        frame: if frame_is_paper() {
+            palette.surface
+        } else {
+            tinted(TINT[slot].load(Ordering::Relaxed)).unwrap_or(palette.ground)
+        },
         paper: tinted(PAPER_TINT[slot].load(Ordering::Relaxed)).unwrap_or(palette.surface),
         ink: alpha(palette.ink, palette.a_muted),
         ink_faint: alpha(palette.ink, palette.a_disabled),
@@ -932,6 +977,23 @@ fn tint_like(color: Rgba, base: Rgba, max_chroma: f32) -> Rgba {
 fn paper_tint(which: usize) -> Option<Rgba> {
     let value = PAPER_TINT[which + usize::from(is_dark())].load(Ordering::Relaxed);
     (value != NO_ACCENT).then(|| hex(value))
+}
+
+/// Draws the frame (sidebar, top bar) in the paper's color, like the file list: its white in
+/// the light theme, its dark in the dark one, instead of a frame of its own (#576). Under a
+/// translucent material it is the paper's layer, so the material shows through as much as it
+/// does under the list. Returns whether it changed.
+pub fn set_frame_paper(on: bool) -> bool {
+    let changed = FRAME_PAPER.swap(on, Ordering::Relaxed) != on;
+    if changed {
+        LOOK.fetch_add(1, Ordering::Relaxed);
+    }
+    changed
+}
+
+/// Whether the frame is drawn in the paper's color ([`set_frame_paper`]).
+pub fn frame_is_paper() -> bool {
+    FRAME_PAPER.load(Ordering::Relaxed)
 }
 
 /// Window ground, tinted when a background tint is set.
@@ -1019,6 +1081,9 @@ fn mix(base: Rgba, other: Rgba, t: f32) -> Rgba {
 /// Frame the sidebar and top bar are drawn on. Nearly transparent under Mica, with a slight scrim
 /// so text stays readable on bright wallpapers.
 pub fn frame() -> Rgba {
+    if frame_is_paper() {
+        return paper();
+    }
     let base = mix(ground(), signal(), p().frame_tint);
     if !mica() {
         return base;
@@ -1026,20 +1091,34 @@ pub fn frame() -> Rgba {
     // Use a heavier layer when tinted, otherwise the material washes out the color.
     alpha(
         base,
-        if tinted() {
-            0.78
+        over_material(if tinted() {
+            TINTED_FRAME_OVER_MICA
         } else if is_dark() {
             dark_shade().frame_over_mica
         } else {
-            0.35
-        },
+            FRAME_OVER_MICA_LIGHT
+        }),
     )
 }
 
 /// The frame's color without Mica's transparency, for what is drawn over the content (the
 /// collapsed sidebar opened on hover), which must hide what is under it.
 pub fn frame_solid() -> Rgba {
+    if frame_is_paper() {
+        return surface();
+    }
     mix(ground(), signal(), p().frame_tint)
+}
+
+/// The highlight of the current place in the sidebar (a favorite tile, the active tab): the
+/// paper, as if the list showed through, or the neutral selection when the frame is the paper
+/// already and the paper wouldn't show on it.
+pub fn here_fill() -> Rgba {
+    if frame_is_paper() {
+        selection()
+    } else {
+        paper()
+    }
 }
 
 /// Paper (list, preview): a translucent layer over the material under Mica (like WinUI's Layer), solid surface otherwise.
@@ -1054,7 +1133,7 @@ pub fn paper() -> Rgba {
             MICA_PAPER_LIGHT
         })
     });
-    alpha(base, if is_dark() { 0.45 } else { 0.7 })
+    alpha(base, over_material(PAPER_OVER_MICA[usize::from(is_dark())]))
 }
 
 /// Selected items in navigation-style lists (sidebar, recycle bin rows, settings pages): a
@@ -1127,6 +1206,53 @@ pub fn scrim_strong() -> Rgba {
 pub fn stage() -> Rgba {
     p().ground
 }
+/// Quick Look's video player (#37) sits on the picture in either theme, like a native player:
+/// black around the picture, and light controls over a dark scrim.
+const VIDEO_BLACK: Rgba = Rgba {
+    r: 0.,
+    g: 0.,
+    b: 0.,
+    a: 1.,
+};
+const VIDEO_WHITE: Rgba = Rgba {
+    r: 1.,
+    g: 1.,
+    b: 1.,
+    a: 1.,
+};
+/// The video stage: black, as players letterbox.
+pub fn video_stage() -> Rgba {
+    VIDEO_BLACK
+}
+/// The bottom of the scrim behind the video's controls (it fades up to [`video_scrim_clear`]).
+pub fn video_scrim() -> Rgba {
+    alpha(VIDEO_BLACK, 0.6)
+}
+/// The top of the scrim: clear, in the scrim's color.
+pub fn video_scrim_clear() -> Rgba {
+    alpha(VIDEO_BLACK, 0.)
+}
+/// The video controls' icons and text.
+pub fn video_ink() -> Rgba {
+    alpha(VIDEO_WHITE, 0.95)
+}
+/// The video controls' quieter text (the length).
+pub fn video_ink_muted() -> Rgba {
+    alpha(VIDEO_WHITE, 0.7)
+}
+/// The seek and volume tracks.
+pub fn video_track() -> Rgba {
+    alpha(VIDEO_WHITE, 0.3)
+}
+/// A video control under the pointer.
+pub fn video_wash() -> Rgba {
+    alpha(VIDEO_WHITE, 0.16)
+}
+/// The time label over the seek bar.
+pub fn video_tip() -> Rgba {
+    alpha(VIDEO_BLACK, 0.8)
+}
+
 /// Transparent, in the ink's color (so fades between it and the ink stay that color).
 pub fn clear() -> Rgba {
     alpha(p().ink, 0.)
@@ -1218,6 +1344,16 @@ pub fn on_signal() -> Rgba {
 /// Only for destructive actions and errors, always paired with an icon.
 pub fn danger() -> Rgba {
     p().danger
+}
+/// Above this fraction used, a drive's usage bar turns to the danger color.
+pub const USAGE_DANGER: f32 = 0.9;
+/// The fill of a drive's usage bar (the sidebar's and Home's): gray, red when nearly full.
+pub fn usage_fill(used: f32) -> Rgba {
+    if used > USAGE_DANGER {
+        danger()
+    } else {
+        text_subtle()
+    }
 }
 /// Error InfoBar fill; text on it stays `text()` (>= 10:1), only the icon uses `danger()`.
 pub fn danger_surface() -> Rgba {
@@ -1796,6 +1932,53 @@ mod tests {
         }
     }
 
+    /// Acrylic's frame and paper are heavier than Mica's, and muted text on them keeps 4.5:1
+    /// over a busy backdrop: mid gray, what light and dark windows behind average to once
+    /// blurred, before the system's own tint (which only helps).
+    #[test]
+    fn acrylic_layers_keep_text_legible() {
+        let backdrop = hex(0x0080_8080);
+        let [paper_light, paper_dark] = PAPER_OVER_MICA;
+        let themes = [
+            (
+                &LIGHT,
+                FRAME_OVER_MICA_LIGHT,
+                hex(MICA_PAPER_LIGHT),
+                paper_light,
+            ),
+            (
+                &DARK,
+                BLACK_SHADE.frame_over_mica,
+                hex(BLACK_SHADE.mica_paper),
+                paper_dark,
+            ),
+            (
+                &GRAY,
+                GRAY_SHADE.frame_over_mica,
+                hex(GRAY_SHADE.mica_paper),
+                paper_dark,
+            ),
+        ];
+        for (palette, frame_over, paper, paper_over) in themes {
+            let layers = [
+                ("frame", palette.ground, frame_over),
+                ("tinted frame", palette.ground, TINTED_FRAME_OVER_MICA),
+                ("paper", paper, paper_over),
+            ];
+            for (name, base, over) in layers {
+                let heavier = acrylic_alpha(over);
+                assert!(heavier > over && heavier < 1., "{name}: {heavier}");
+                let under = mix(backdrop, base, heavier);
+                let muted = contrast(alpha(palette.ink, palette.a_muted), under);
+                assert!(
+                    muted >= 4.5,
+                    "{name} over Acrylic, ink {:06x}: {muted:.2}",
+                    pack(palette.ink)
+                );
+            }
+        }
+    }
+
     /// The UI font sets only the family; fallbacks are left to DirectWrite.
     #[test]
     fn ui_font_sets_the_family_only() {
@@ -1949,5 +2132,14 @@ mod tests {
         // oklch(0.628 0.2577 29.23) is pure sRGB red.
         let red = oklch(0.627_955, 0.257_683, 29.233_885);
         assert!((red.r - 1.).abs() < 0.01 && red.g < 0.01 && red.b < 0.01);
+    }
+
+    /// A drive's usage bar is gray, and turns red only above 90% (the sidebar and Home share it).
+    #[test]
+    fn usage_bar_is_gray_until_nearly_full() {
+        assert_eq!(pack(usage_fill(0.)), pack(text_subtle()));
+        assert_eq!(pack(usage_fill(USAGE_DANGER)), pack(text_subtle()));
+        assert_eq!(pack(usage_fill(0.95)), pack(danger()));
+        assert_ne!(pack(usage_fill(0.5)), pack(signal()));
     }
 }
