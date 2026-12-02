@@ -2168,10 +2168,8 @@ fn button(
     label: impl std::fmt::Display,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let label = SharedString::from(label.to_string());
-    crate::controls::text_button(id, label.clone(), crate::controls::Button::standard())
-        .debug_selector(move || id.to_owned())
-        .a11y_row_button(label)
+    crate::components::Button::new(id, label.to_string())
+        .in_row()
         .on_click(on_click)
         .into_any_element()
 }
@@ -2183,17 +2181,11 @@ fn action(
     label: impl std::fmt::Display,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let label = SharedString::from(label.to_string());
-    crate::controls::button(
-        id,
-        Some(icon),
-        Some(label.clone()),
-        crate::controls::Button::standard(),
-    )
-    .debug_selector(move || id.to_owned())
-    .a11y_row_button(label)
-    .on_click(on_click)
-    .into_any_element()
+    crate::components::Button::new(id, label.to_string())
+        .icon(icon)
+        .in_row()
+        .on_click(on_click)
+        .into_any_element()
 }
 
 /// A link-like click target (accent text).
@@ -2235,13 +2227,15 @@ fn check_box(state: Tri) -> gpui::Div {
             Tri::On => Some(
                 svg()
                     .path(Icon::Check.path())
-                    .size(px(12.))
+                    .size(theme::icon_sm())
                     .text_color(theme::on_signal())
                     .into_any_element(),
             ),
+            // The bar follows the box's size, as in `arke_ui::components::Checkbox`; its 2 px
+            // thickness is a hairline.
             Tri::Mixed => Some(
                 div()
-                    .w(px(8.))
+                    .w(theme::scaled_px(8.))
                     .h(px(2.))
                     .rounded(px(1.))
                     .bg(theme::on_signal())
@@ -2845,7 +2839,7 @@ impl Properties {
                     .text_size(theme::fs_12())
                     .child(
                         div()
-                            .size(px(8.))
+                            .size(theme::scaled_px(8.))
                             .flex_none()
                             .rounded(theme::R_FULL)
                             .bg(category_color(*category)),
@@ -2889,7 +2883,7 @@ impl Properties {
                             .child(
                                 svg()
                                     .path(Icon::Folder.path())
-                                    .size(px(14.))
+                                    .size(theme::icon())
                                     .flex_none()
                                     .text_color(theme::text_muted()),
                             )

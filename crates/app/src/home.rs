@@ -1343,7 +1343,7 @@ impl HomePage {
                         .absolute()
                         .inset_0()
                         .rounded(theme::r_8())
-                        .shadow(crate::keynav::ring()),
+                        .shadow(crate::theme::focus_ring()),
                 )
             })
     }

@@ -208,7 +208,8 @@ impl Render for ArchivePasswordDialog {
                         button(
                             "archive-password-cancel",
                             t!("confirm.cancel").into_owned(),
-                            crate::controls::Button::standard(),
+                            crate::components::ButtonVariant::Standard,
+                            true,
                         )
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.cancel(cx))),
                     )
@@ -216,7 +217,8 @@ impl Render for ArchivePasswordDialog {
                         button(
                             "archive-password-ok",
                             t!("archive_password.ok").into_owned(),
-                            crate::controls::Button::primary(),
+                            crate::components::ButtonVariant::Primary,
+                            true,
                         )
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.submit(cx))),
                     ),

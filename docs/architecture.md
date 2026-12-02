@@ -61,14 +61,22 @@ Use these instead of writing another copy:
 ## Components
 
 `arke_ui::components` holds the controls every page draws the same way: `Button` (outlined,
-accent, subtle, danger; row and dialog sizes), `IconButton`, `Toggle` (a toolbar button that stays
-pressed), `Switch`, `Checkbox`, `Card` (a settings or Properties card), `MenuRow` and
-`DialogButtons`. Each is a GPUI `RenderOnce` built from explicit inputs (its text, icon, state and
+accent, quiet, subtle, danger; row and dialog sizes), `IconButton` (20, 24, 26 and 32 px),
+`Toggle` (a toolbar button that stays pressed), `Switch`, `Checkbox`, `Card` (a settings or
+Properties card), `MenuRow`, `DialogButtons`, `Segmented` (a segmented control's track, with
+`segment` for each choice) and `Keycap`, plus the frames text boxes sit in (`field_frame`,
+`search_frame`). Each is a GPUI `RenderOnce` built from explicit inputs (its text, icon, state and
 handlers): it reads no app state or settings, takes its sizes and colors from the theme, and
 reports its role, name and state to screen readers. New UI uses them instead of writing a local
 copy; when a control needs a look none of them has, add it as a variant there. `into_div()` hands
 back the drawn `div` for what only the app adds (a tooltip below a toolbar button, the toolbar's
 keys).
+
+Their states come from the theme's state tokens, never from opacity: under Mica and Acrylic a
+faded control lets the desktop show through. A filled control takes `accent_hover` and
+`accent_pressed` (or the danger color's) and turns `fill_disabled` with `text_on_disabled` when
+it can't be used; the others take `wash` under the pointer and `wash_strong` while pressed, and
+`text_disabled` when they can't be used. A control with the keyboard focus shows `focus_ring`.
 
 ## Rendering
 

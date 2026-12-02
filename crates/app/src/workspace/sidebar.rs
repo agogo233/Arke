@@ -464,7 +464,7 @@ struct TileLook {
 
 /// A pinned folder being dragged, from the tiles or the list.
 #[derive(Clone)]
-pub(super) struct DraggedPin {
+pub(crate) struct DraggedPin {
     pub(super) path: PathBuf,
     label: SharedString,
     icon: Icon,
@@ -1072,16 +1072,24 @@ fn scrolling_over(
     scroll: &ScrollHandle,
     frame: Div,
 ) -> Div {
-    // Row positions are laid out unscrolled (from the last frame); the bottom edge in those terms
-    // follows the current scroll.
+    // Row positions are laid out unscrolled (from the last frame); the edges in those terms follow
+    // the current scroll. A row cut off at either edge fades by how much of it is hidden, so the
+    // top reads like the bottom instead of a hard cut.
+    let top = scroll.bounds().top() - scroll.offset().y;
     let edge = scroll.bounds().bottom() - scroll.offset().y;
     let items = items.into_iter().enumerate().map(|(ix, item)| {
-        match scroll
-            .bounds_for_item(ix)
-            .filter(|b| b.top() < edge && b.bottom() > edge + px(0.5))
-        {
-            Some(row) => {
-                let hidden = ((row.bottom() - edge) / row.size.height).clamp(0., 1.);
+        let cut = scroll.bounds_for_item(ix).and_then(|b| {
+            if b.top() < edge && b.bottom() > edge + px(0.5) {
+                Some((b.bottom() - edge) / b.size.height)
+            } else if b.bottom() > top && b.top() < top - px(0.5) {
+                Some((top - b.top()) / b.size.height)
+            } else {
+                None
+            }
+        });
+        match cut {
+            Some(hidden) => {
+                let hidden = hidden.clamp(0., 1.);
                 div()
                     .flex()
                     .flex_col()
@@ -1419,7 +1427,7 @@ impl FileDropTarget for gpui::Stateful<gpui::Div> {
                 }),
             )
             .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
-                if !this.drop_external_to_pin(paths, Some(external.to_path_buf()), window, cx) {
+                if !this.drop_external_to_pin(paths, true, window, cx) {
                     let target = this.active_view().clone();
                     drop_external_into(paths, external.to_path_buf(), &target, window, cx);
                 }
@@ -2189,8 +2197,10 @@ impl Workspace {
 
     /// While a favorite is dragged: watches the pointer anywhere in the window. Outside the
     /// sidebar (`bounds`, this element's) the dragged copy shows it would be removed, and letting
-    /// go there removes it. Nothing else takes a dragged favorite, so that is all a drop outside
-    /// does.
+    /// go there removes it, unless it is over a folder that takes dropped files (a row or tile of
+    /// the list, a folder in the column view, a crumb of the path bar). Removing it there would
+    /// look like the drop went wrong (#16), so it goes back where it was instead. Nothing takes a
+    /// dragged favorite, so that is all a drop outside does.
     fn pin_out_watch(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.tab_drag.pin_dragging || !cx.has_active_drag() {
             return None;
@@ -2213,10 +2223,17 @@ impl Workspace {
                         }
                         let area = layout.borrow().area();
                         let out = pin_removed(sidebar, area, e.position, window.viewport_size());
-                        let _ = mover.update(cx, |ws, cx| {
-                            if ws.tab_drag.set_pin_out(out) {
-                                cx.notify();
-                            }
+                        // The folders under the pointer report themselves during this same move,
+                        // after this listener: once it has been handled, it is known whether one
+                        // is there.
+                        let (mover, at) = (mover.clone(), e.position);
+                        cx.defer(move |cx| {
+                            let out = out && crate::explorer::drop_target_at(at, cx).is_none();
+                            let _ = mover.update(cx, |ws, cx| {
+                                if ws.tab_drag.set_pin_out(out) {
+                                    cx.notify();
+                                }
+                            });
                         });
                     });
                     window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
@@ -2230,6 +2247,8 @@ impl Workspace {
                                 e.position,
                                 window.viewport_size(),
                             )
+                            // Over a folder (as the last move found): the favorite stays.
+                            || crate::explorer::drop_target_at(e.position, cx).is_some()
                         {
                             return;
                         }
@@ -2348,8 +2367,8 @@ impl Workspace {
         self.remove_favorite(&path, cx);
     }
 
-    /// The drag ended where nothing took it (This PC, the tabs): the favorite goes back where it
-    /// was when the drag started.
+    /// The drag ended where nothing took it (This PC, the tabs, a folder outside the sidebar): the
+    /// favorite goes back where it was when the drag started.
     fn end_pin_drag_nowhere(&mut self, cx: &mut Context<Self>) {
         if !self.tab_drag.pin_dragging {
             return;

@@ -631,13 +631,16 @@ pub(super) fn dialog_button(
     primary: bool,
     danger: bool,
 ) -> gpui::Stateful<gpui::Div> {
-    use crate::controls::Button;
-    let look = if primary {
-        Button::primary().danger(danger)
-    } else {
-        Button::standard()
+    use crate::components::{Button, ButtonSize, ButtonVariant};
+    let variant = match (primary, danger) {
+        (true, true) => ButtonVariant::Danger,
+        (true, false) => ButtonVariant::Primary,
+        (false, _) => ButtonVariant::Standard,
     };
-    crate::controls::text_button(id, label.clone(), look.regular()).a11y_button(label)
+    Button::new(id, label)
+        .variant(variant)
+        .size(ButtonSize::Regular)
+        .into_div()
 }
 
 /// Whether a rename changes the extension (folders and case-only changes don't count).

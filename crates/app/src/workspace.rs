@@ -63,7 +63,7 @@ pub(crate) mod whats_new_page;
 use settings_panel::CloseSettings;
 pub(crate) use settings_panel::{OpenSettings, flyout_switch};
 pub(crate) use sidebar::{
-    leave_drive_everywhere, reload_places_everywhere, reload_remote_everywhere,
+    DraggedPin, leave_drive_everywhere, reload_places_everywhere, reload_remote_everywhere,
 };
 pub(crate) use tabmove::MovedTab;
 

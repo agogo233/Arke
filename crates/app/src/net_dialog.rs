@@ -638,13 +638,13 @@ pub(crate) fn label(text: impl Into<SharedString>) -> impl IntoElement {
 
 /// Input frame (accent border when focused).
 pub(crate) fn field(input: &Entity<TextInput>, window: &Window, cx: &App) -> gpui::Div {
-    crate::controls::field(input, window, cx)
+    crate::components::field(input, window, cx)
 }
 
 /// A field the form ignores (the Server field holds a whole URL): the value that applies, dimmed,
 /// in the place of the input, whose own text stays for when the URL goes.
 fn locked_field(id: &'static str, text: &str) -> gpui::Div {
-    crate::controls::field_frame(false)
+    crate::components::field_frame(false)
         .overflow_hidden()
         .text_color(theme::text_disabled())
         .debug_selector(move || id.into())
@@ -661,14 +661,19 @@ fn labeled(text: impl Into<SharedString>, input: gpui::Div) -> gpui::Div {
         .child(input)
 }
 
-/// A dialog button (`look` is made [`crate::controls::Button::regular`] here).
+/// A dialog button, at the dialog size. One that isn't `enabled` is gray with no hover; a click
+/// handler added to it still runs, so the caller checks for itself.
 pub(crate) fn button(
     id: &'static str,
     text: impl Into<SharedString>,
-    look: crate::controls::Button,
+    variant: crate::components::ButtonVariant,
+    enabled: bool,
 ) -> gpui::Stateful<gpui::Div> {
-    let text = text.into();
-    crate::controls::text_button(id, text.clone(), look.regular()).a11y_button(text)
+    crate::components::Button::new(id, text)
+        .variant(variant)
+        .size(crate::components::ButtonSize::Regular)
+        .disabled(!enabled)
+        .into_div()
 }
 
 /// One choice in a row of chips (drive letters, protocol, sign-in method).
@@ -1088,7 +1093,8 @@ impl Render for NetDialog {
                         button(
                             "net-cancel",
                             t!("confirm.cancel").into_owned(),
-                            crate::controls::Button::standard(),
+                            crate::components::ButtonVariant::Standard,
+                            true,
                         )
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.cancel(cx))),
                     )
@@ -1100,10 +1106,13 @@ impl Render for NetDialog {
                             } else {
                                 ok
                             },
+                            if ok_danger {
+                                crate::components::ButtonVariant::Danger
+                            } else {
+                                crate::components::ButtonVariant::Primary
+                            },
                             // While connecting it can't be pressed again (`submit` waits).
-                            crate::controls::Button::primary()
-                                .danger(ok_danger)
-                                .enabled(!self.busy),
+                            !self.busy,
                         )
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.submit(cx))),
                     ),

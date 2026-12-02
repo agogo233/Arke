@@ -456,7 +456,7 @@ fn the_active_pane_has_a_thin_outline_not_a_tint(cx: &mut TestAppContext) {
 fn the_path_bar_is_a_field_in_each_pane(cx: &mut TestAppContext) {
     let (ws, left, cx) = open_deep(cx, 1600.);
     let right = split(&ws, &left, cx);
-    let resting = crate::controls::search_field(false, false);
+    let resting = crate::components::search_field(false, false);
     assert!(resting.0.a > 0., "the resting field has a fill");
     let field = |cx: &mut VisualTestContext, view: &Entity<Explorer>| {
         view.update(cx, |v, _| {
@@ -484,7 +484,7 @@ fn the_path_bar_is_a_field_in_each_pane(cx: &mut TestAppContext) {
     let (editing_bar, editing_field) = field(cx, &right);
     assert_eq!(
         editing_field,
-        crate::controls::search_field(true, false),
+        crate::components::search_field(true, false),
         "editing: the search box's focused look"
     );
     assert_ne!(editing_field, resting, "editing reads apart from rest");

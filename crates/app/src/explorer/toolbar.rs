@@ -152,7 +152,7 @@ fn stop(el: Stateful<Div>, id: &'static str, press: Press) -> Stateful<Div> {
         el
     };
     if ring {
-        el.shadow(crate::keynav::ring())
+        el.shadow(crate::theme::focus_ring())
     } else {
         el
     }

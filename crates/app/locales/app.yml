@@ -1173,13 +1173,13 @@ settings.find_setting:
   pt-BR: Localizar uma configuração
   ja: 設定の検索
 settings.menu:
-  en: Settings…
-  zh-TW: 設定…
-  zh-CN: 设置…
-  de: Einstellungen…
-  es: Configuración…
-  pt-BR: Configurações…
-  ja: 設定…
+  en: Settings
+  zh-TW: 設定
+  zh-CN: 设置
+  de: Einstellungen
+  es: Configuración
+  pt-BR: Configurações
+  ja: 設定
 settings.appearance:
   en: Appearance
   zh-TW: 外觀
@@ -7986,6 +7986,14 @@ dnd.keys:
   es: Ctrl copiar · Mayús mover · Alt elegir
   pt-BR: Ctrl copiar · Shift mover · Alt escolher
   ja: Ctrl でコピー · Shift で移動 · Alt で選択
+dnd.keys_delete:
+  en: "Shift delete permanently · Alt choose"
+  zh-TW: "Shift 永久刪除 · Alt 選擇"
+  zh-CN: "Shift 永久删除 · Alt 选择"
+  de: Umschalt endgültig löschen · Alt wählen
+  es: Mayús eliminar permanentemente · Alt elegir
+  pt-BR: Shift excluir permanentemente · Alt escolher
+  ja: Shift で完全に削除 · Alt で選択
 dnd.will_ask:
   en: "Release to choose an action"
   zh-TW: "放開後選擇要做什麼"
@@ -8306,13 +8314,13 @@ sidebar.map_drive:
   pt-BR: Mapear unidade de rede…
   ja: ネットワーク ドライブの割り当て…
 sidebar.disconnect_drive:
-  en: Disconnect network drive…
-  zh-TW: "中斷網路磁碟機連線…"
-  zh-CN: 断开网络驱动器…
-  de: Netzlaufwerk trennen…
-  es: Desconectar unidad de red…
-  pt-BR: Desconectar unidade de rede…
-  ja: ネットワーク ドライブの切断…
+  en: Disconnect network drive
+  zh-TW: "中斷網路磁碟機連線"
+  zh-CN: 断开网络驱动器
+  de: Netzlaufwerk trennen
+  es: Desconectar unidad de red
+  pt-BR: Desconectar unidade de rede
+  ja: ネットワーク ドライブの切断
 sidebar.require_secure:
   en: "Require a secure connection"
   zh-TW: "改回只用加密連線"
@@ -8961,6 +8969,14 @@ workspaces.delete:
   es: Eliminar
   pt-BR: Excluir
   ja: 削除
+workspaces.deleted:
+  en: Deleted workspace “%{name}”
+  zh-TW: 已刪除工作區「%{name}」
+  zh-CN: 已删除工作区“%{name}”
+  de: Arbeitsbereich „%{name}“ gelöscht
+  es: Espacio de trabajo “%{name}” eliminado
+  pt-BR: Espaço de trabalho “%{name}” excluído
+  ja: "ワークスペース「%{name}」を削除しました"
 workspaces.name_empty:
   en: Type a name
   zh-TW: 請輸入名稱

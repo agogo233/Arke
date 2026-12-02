@@ -19,9 +19,7 @@ use gpui::{
 use rust_i18n::t;
 
 use super::Workspace;
-use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
-use crate::keynav::KeyStop as _;
 use crate::settings::{BackupError, Settings, SettingsStore};
 use crate::shell::{KnownFolder, PlaceKind};
 use crate::text_input::{InputEvent, TextInput};
@@ -266,7 +264,9 @@ pub(super) fn backup_body(
     window: &Window,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
-    let field = crate::controls::field(input, window, cx).flex_1().min_w_0();
+    let field = crate::components::field(input, window, cx)
+        .flex_1()
+        .min_w_0();
     div()
         .flex()
         .flex_col()
@@ -347,15 +347,13 @@ fn button(
     primary: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    use crate::controls::Button;
-    let label = SharedString::from(label.into_owned());
-    let look = if primary {
-        Button::primary()
-    } else {
-        Button::standard()
-    };
-    crate::controls::text_button(id, label.clone(), look)
-        .a11y_lazy(gpui::Role::Button, || label.to_string())
+    use crate::components::{Button, ButtonVariant};
+    Button::new(id, label)
+        .variant(if primary {
+            ButtonVariant::Primary
+        } else {
+            ButtonVariant::Standard
+        })
         .key_stop()
         .on_click(on_click)
         .into_any_element()

@@ -472,11 +472,59 @@ fn the_tabs_show_the_workspace_name(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(shown(cx).as_deref(), Some("Office"), "opened");
     cx.update(|_, cx| {
-        WorkspaceStore::global(cx).update(cx, |s, cx| s.update(|w| w.remove("office"), cx));
+        WorkspaceStore::global(cx).update(cx, |s, cx| s.update(|w| w.take("office"), cx));
     });
     cx.run_until_parked();
     assert_eq!(shown(cx), None, "deleted");
     assert!(cx.debug_bounds("tabs-workspace").is_none());
+}
+
+/// Deleting a saved workspace in the panel can be undone: the panel closes, so the toast that
+/// says so is in reach, and its Undo puts the workspace back in its place.
+#[gpui::test]
+fn a_deleted_workspace_comes_back_with_undo(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_many(r"C:\w", 1);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\w");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "load", loaded(r"C:\w"));
+    let panel = |cx: &mut VisualTestContext| ws.update(cx, |ws, _| ws.workspaces_panel_for_test());
+    for name in ["One", "Two", "Three"] {
+        cx.dispatch_action(OpenWorkspaces);
+        cx.run_until_parked();
+        let open = panel(cx).expect("panel open");
+        open.update(cx, |panel, cx| panel.type_name_for_test(name, cx));
+        cx.run_until_parked();
+    }
+    let names = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            WorkspaceStore::global(cx)
+                .read(cx)
+                .workspaces()
+                .list()
+                .iter()
+                .map(|w| w.name.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(names(cx), ["One", "Two", "Three"]);
+
+    cx.dispatch_action(OpenWorkspaces);
+    cx.run_until_parked();
+    assert!(panel(cx).is_some());
+    ws.update(cx, |ws, cx| ws.delete_saved_workspace_for_test("two", cx));
+    cx.run_until_parked();
+    assert_eq!(names(cx), ["One", "Three"]);
+    assert!(panel(cx).is_none(), "the panel closes");
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let undo = cx
+        .debug_bounds("toast-notice-action-0")
+        .expect("the toast offers Undo")
+        .center();
+    cx.simulate_click(undo, gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(names(cx), ["One", "Two", "Three"], "back in its place");
 }
 
 /// The workspace name comes back with the last session (#269): only on the tabs that came from

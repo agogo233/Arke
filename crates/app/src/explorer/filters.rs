@@ -533,12 +533,17 @@ impl Explorer {
             .unwrap_or_else(|| any_label(facet).into_owned());
         let remove = value.as_ref().map(|v| {
             let label = t!("filter.remove_named", name = format!("{name}: {v}")).into_owned();
-            crate::controls::x_button(match facet {
-                Facet::Type => "filter-type-clear",
-                Facet::Size => "filter-size-clear",
-                Facet::Date | Facet::Content => "filter-date-clear",
-            })
-            .a11y_button(label)
+            crate::components::IconButton::new(
+                match facet {
+                    Facet::Type => "filter-type-clear",
+                    Facet::Size => "filter-size-clear",
+                    Facet::Date | Facet::Content => "filter-date-clear",
+                },
+                Icon::Close,
+                label,
+            )
+            .size(crate::components::IconButtonSize::Small)
+            .into_div()
             .tooltip(crate::workspace::tooltip(t!("filter.remove")))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();

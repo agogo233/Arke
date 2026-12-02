@@ -51,16 +51,14 @@ fn danger_button(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> gpui::AnyElement {
     let label = SharedString::from(label.into_owned());
-    crate::controls::text_button(
-        id,
-        label.clone(),
-        crate::controls::Button::standard().danger(true),
-    )
-    .debug_selector(move || id.to_owned())
-    .a11y_button(label)
-    .key_stop()
-    .on_click(on_click)
-    .into_any_element()
+    crate::components::Button::new(id, label.clone())
+        .variant(crate::components::ButtonVariant::DangerOutline)
+        .into_div()
+        .debug_selector(move || id.to_owned())
+        .a11y_button(label)
+        .key_stop()
+        .on_click(on_click)
+        .into_any_element()
 }
 
 /// Settings > About row.
@@ -83,14 +81,16 @@ fn dialog_button(
     label: Cow<'static, str>,
     primary: bool,
 ) -> gpui::Stateful<gpui::Div> {
-    use crate::controls::Button;
+    use crate::components::{Button, ButtonSize, ButtonVariant};
     let label = SharedString::from(label.into_owned());
-    let look = if primary {
-        Button::primary().danger(true)
-    } else {
-        Button::standard()
-    };
-    crate::controls::text_button(id, label.clone(), look.regular())
+    Button::new(id, label.clone())
+        .variant(if primary {
+            ButtonVariant::Danger
+        } else {
+            ButtonVariant::Standard
+        })
+        .size(ButtonSize::Regular)
+        .into_div()
         .debug_selector(move || id.to_owned())
         .a11y_button(label)
         .key_stop()

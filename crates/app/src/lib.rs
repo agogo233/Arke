@@ -47,7 +47,8 @@ mod plural;
 
 // The design system and widgets live in arke-ui; they keep their paths here (`crate::theme`).
 use arke_ui::{
-    a11y, controls, keynav, motion, popup, reorder, scrollbar, slider, splitter, text_input, theme,
+    a11y, components, keynav, motion, popup, reorder, scrollbar, slider, splitter, text_input,
+    theme,
 };
 
 mod api;

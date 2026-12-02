@@ -698,7 +698,8 @@ impl Explorer {
         current: Choice,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        crate::controls::segmented_track()
+        crate::components::Segmented::new()
+            .into_div()
             .flex_none()
             .items_center()
             .children(Choice::ALL.into_iter().enumerate().map(|(k, choice)| {
@@ -718,7 +719,7 @@ impl Explorer {
                     .text_size(theme::fs_12())
                     .whitespace_nowrap()
                     .when(active || enabled, |d| {
-                        crate::controls::segment(d, active, theme::text_subtle())
+                        crate::components::segment(d, active, theme::text_subtle())
                     })
                     .when(!active && enabled, |d| {
                         d.cursor_pointer().on_click(cx.listener(

@@ -533,14 +533,15 @@ fn button(
     label: std::borrow::Cow<'static, str>,
     look: Look,
 ) -> gpui::Stateful<gpui::Div> {
-    use crate::controls::Button;
+    use crate::components::{Button, ButtonVariant};
     let label = SharedString::from(label.into_owned());
-    let look = match look {
-        Look::Primary => Button::primary(),
-        Look::Outline => Button::standard(),
-        Look::Quiet => Button::quiet(),
-    };
-    crate::controls::text_button(id, label.clone(), look)
+    Button::new(id, label.clone())
+        .variant(match look {
+            Look::Primary => ButtonVariant::Primary,
+            Look::Outline => ButtonVariant::Standard,
+            Look::Quiet => ButtonVariant::Quiet,
+        })
+        .into_div()
         .debug_selector(move || id.to_owned())
         .a11y_button(label)
         .key_stop()

@@ -15,7 +15,6 @@ use gpui::{
 use rust_i18n::t;
 
 use super::Workspace;
-use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::menu_order::{self, Slot};
 use crate::reorder::Reorder;
@@ -450,25 +449,20 @@ fn pref_row(ix: usize, pref: &'static MenuPref, s: &Settings) -> AnyElement {
 
 /// "Reset": every entry on again, in the built-in order; shown only when something changed.
 fn reset_button() -> AnyElement {
-    crate::controls::text_button(
-        "menu-pref-reset",
-        t!("menupref.reset").into_owned(),
-        crate::controls::Button::standard(),
-    )
-    .debug_selector(|| "menu-pref-reset".to_owned())
-    .a11y_button(t!("menupref.reset"))
-    .on_click(|_, _, cx| {
-        crate::settings::SettingsStore::global(cx).update(cx, |store, cx| {
-            store.update(
-                |s| {
-                    s.menu_hidden.clear();
-                    s.menu_order.clear();
-                },
-                cx,
-            );
-        });
-    })
-    .into_any_element()
+    crate::components::Button::new("menu-pref-reset", t!("menupref.reset").into_owned())
+        .into_div()
+        .on_click(|_, _, cx| {
+            crate::settings::SettingsStore::global(cx).update(cx, |store, cx| {
+                store.update(
+                    |s| {
+                        s.menu_hidden.clear();
+                        s.menu_order.clear();
+                    },
+                    cx,
+                );
+            });
+        })
+        .into_any_element()
 }
 
 /// Context menu section: description, the entries on the left, preview on the right.
@@ -560,11 +554,11 @@ fn pinned_card(s: &Settings) -> AnyElement {
         .enumerate()
         .map(|(ix, key)| {
             let remove = key.clone();
-            let button = crate::controls::text_button(
+            let button = crate::components::Button::new(
                 ("menu-pinned-remove", ix),
                 t!("openwith.remove").into_owned(),
-                crate::controls::Button::standard(),
             )
+            .into_div()
             .on_click(move |_: &ClickEvent, _, cx: &mut App| {
                 let remove = remove.clone();
                 SettingsStore::global(cx).update(cx, |store, cx| {
@@ -620,25 +614,23 @@ fn open_with_card(
     let mut rows: Vec<AnyElement> = Vec::new();
     for (ix, exe) in s.open_with_extra.iter().enumerate().take(EXTRA_IDS.len()) {
         let remove = exe.clone();
-        let button = crate::controls::text_button(
-            EXTRA_IDS[ix],
-            t!("openwith.remove").into_owned(),
-            crate::controls::Button::standard(),
-        )
-        .on_click(move |_: &ClickEvent, _, cx: &mut App| {
-            let remove = remove.clone();
-            SettingsStore::global(cx).update(cx, |store, cx| {
-                store.update(|st| st.open_with_extra.retain(|p| *p != remove), cx);
-            });
-        })
-        .into_any_element();
+        let button =
+            crate::components::Button::new(EXTRA_IDS[ix], t!("openwith.remove").into_owned())
+                .into_div()
+                .on_click(move |_: &ClickEvent, _, cx: &mut App| {
+                    let remove = remove.clone();
+                    SettingsStore::global(cx).update(cx, |store, cx| {
+                        store.update(|st| st.open_with_extra.retain(|p| *p != remove), cx);
+                    });
+                })
+                .into_any_element();
         rows.push(app_row(
             crate::explorer::app_name(exe),
             Some(exe.display().to_string()),
             button,
         ));
     }
-    let field = crate::controls::field(input, window, cx)
+    let field = crate::components::field(input, window, cx)
         .mt(theme::s_4())
         .into_any_element();
     // Last row: paste a path, or browse for the program. The + and the button line up with the

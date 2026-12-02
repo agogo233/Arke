@@ -18,7 +18,7 @@ default-members = ["crates/app", "crates/indexd"]
 exclude = ["third_party"]
 
 [workspace.package]
-version = "0.10.3"
+version = "0.11.0"
 edition = "2024"
 rust-version = "1.100"
 license = "AGPL-3.0-only"
@@ -184,9 +184,22 @@ inefficient_to_string = "warn"
 
 # ─── Profiles
 [profile.dev]
+# File and line numbers are enough for panics and the log's backtraces; full debug info made
+# arke.pdb over 500 MB and most of the link time. For a debugger: cargo build --profile dbg.
+debug = "line-tables-only"
+
 # Optimize dependencies in dev builds; unoptimized GPUI rendering is misleadingly slow
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
+
+# Dev with full debug info, for a debugger ("debug" is a reserved profile name).
+[profile.dbg]
+inherits = "dev"
+debug = "full"
+
+[profile.dbg.package."*"]
+debug = "full"
 
 [profile.release]
 # No panic = "abort": a panic on a worker thread should fail that job, not the whole app
@@ -194,6 +207,14 @@ lto = "fat"
 codegen-units = 1
 opt-level = 3
 strip = "debuginfo"
+
+# For trying a build on a device (`cargo xtask build ... --fast`, ARM64 especially): fat LTO with
+# one codegen unit is the slowest combination to build. Not for releases, size budgets or
+# performance numbers, which stay on `release`.
+[profile.release-fast]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
 
 # GPUI and its Windows renderer with Arke's changes on top (third_party/README.md lists them).
 # Re-apply when gpui-pre is upgraded.

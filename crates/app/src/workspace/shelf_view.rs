@@ -425,15 +425,20 @@ impl Workspace {
                     ),
             )
             .child(
-                crate::controls::x_button(("shelf-remove", ix))
-                    .a11y_button(t!("shelf.remove"))
-                    .invisible()
-                    .group_hover(group, gpui::Styled::visible)
-                    .tooltip(tooltip_text(t!("shelf.remove").into_owned()))
-                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                        cx.stop_propagation();
-                        ShelfStore::global(cx).update(cx, |s, cx| s.remove(&remove, cx));
-                    })),
+                crate::components::IconButton::new(
+                    ("shelf-remove", ix),
+                    Icon::Close,
+                    t!("shelf.remove"),
+                )
+                .size(crate::components::IconButtonSize::Small)
+                .into_div()
+                .invisible()
+                .group_hover(group, gpui::Styled::visible)
+                .tooltip(tooltip_text(t!("shelf.remove").into_owned()))
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    ShelfStore::global(cx).update(cx, |s, cx| s.remove(&remove, cx));
+                })),
             )
             .tooltip(tooltip_text(tip))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -463,29 +468,27 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// "Copy here", "Move here" and "Clear" under the items: small ghost buttons with icons in
-    /// one group, their icons lined up with the items' icons above, Clear quieter and a little
-    /// apart.
+    /// "Copy here", "Move here" and "Clear" under the items: small subtle buttons with icons in
+    /// one group, their icons lined up with the items' icons above, Clear (just its ×) quieter and
+    /// a little apart.
     fn shelf_actions(&self, held: &crate::shelf::Shelf, cx: &mut Context<Self>) -> AnyElement {
-        use crate::controls::{Ghost, ghost_button, ghost_pad};
+        use crate::components::{Button, ButtonVariant, IconButton, IconButtonSize};
         let target = self.shelf_destination(cx);
         let can = target.is_some() && !held.present().is_empty();
         let here = target.as_deref().map(file_name);
-        let button =
-            |id: &'static str, icon: Icon, label: String, tip: Option<String>, look: Ghost| {
-                let enabled = look != Ghost::Disabled;
-                ghost_button(id, Some(icon), Some(label.clone().into()), look)
-                    .debug_selector(move || id.to_owned())
-                    .a11y_button(label)
-                    .a11y_disabled(!enabled)
-                    .when_some(tip, |d, tip| d.tooltip(tooltip_text(tip)))
-            };
+        let button = |id: &'static str, icon: Icon, label: String, tip: Option<String>| {
+            Button::new(id, label)
+                .icon(icon)
+                .variant(ButtonVariant::Subtle)
+                .disabled(!can)
+                .into_div()
+                .when_some(tip, |d, tip| d.tooltip(tooltip_text(tip)))
+        };
         let to_here = |is_move: bool| match &here {
             Some(name) if is_move => t!("shelf.move_to", name = name).into_owned(),
             Some(name) => t!("shelf.copy_to", name = name).into_owned(),
             None => t!("shelf.no_folder").into_owned(),
         };
-        let look = if can { Ghost::Normal } else { Ghost::Disabled };
         div()
             .flex()
             .flex_none()
@@ -493,7 +496,7 @@ impl Workspace {
             .items_center()
             .gap(theme::s_2())
             // The buttons' icons start where the items' icons do.
-            .pl(item_indent() - ghost_pad())
+            .pl(item_indent() - Button::subtle_padding())
             .pb(theme::s_4())
             .child(
                 button(
@@ -501,7 +504,6 @@ impl Workspace {
                     Icon::Copy,
                     t!("shelf.copy_here").into_owned(),
                     Some(to_here(false)),
-                    look,
                 )
                 .when(can, |d| {
                     d.on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
@@ -519,7 +521,6 @@ impl Workspace {
                     Icon::Cut,
                     t!("shelf.move_here").into_owned(),
                     Some(to_here(true)),
-                    look,
                 )
                 .when(can, |d| {
                     d.on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
@@ -534,9 +535,10 @@ impl Workspace {
             .child(
                 // Just its icon, so the three fit one row of the sidebar; the label is the
                 // tooltip and what screen readers say.
-                ghost_button("shelf-clear", Some(Icon::Close), None, Ghost::Quiet)
-                    .debug_selector(|| "shelf-clear".to_owned())
-                    .a11y_button(t!("shelf.clear_short").into_owned())
+                IconButton::new("shelf-clear", Icon::Close, t!("shelf.clear_short").into_owned())
+                    .size(IconButtonSize::Small)
+                    .icon_color(theme::text_subtle())
+                    .into_div()
                     .tooltip(tooltip_text(t!("shelf.clear_short").into_owned()))
                 // Set a little apart from the two that act on the folder.
                 .ml(theme::s_8())

@@ -1618,17 +1618,16 @@ fn command(
     enabled: bool,
     danger: bool,
 ) -> gpui::Stateful<gpui::Div> {
-    let label = SharedString::from(label.to_string());
-    crate::controls::button(
-        id,
-        Some(icon),
-        Some(label.clone()),
-        crate::controls::Button::quiet()
-            .danger(danger)
-            .enabled(enabled),
-    )
-    .a11y_lazy(gpui::Role::Button, || label.to_string())
-    .a11y_disabled(!enabled)
+    use crate::components::{Button, ButtonVariant};
+    Button::new(id, label.to_string())
+        .icon(icon)
+        .variant(if danger {
+            ButtonVariant::QuietDanger
+        } else {
+            ButtonVariant::Quiet
+        })
+        .disabled(!enabled)
+        .into_div()
 }
 
 fn menu_row(
@@ -1673,13 +1672,16 @@ fn dialog_button(
     primary: bool,
     danger: bool,
 ) -> gpui::Stateful<gpui::Div> {
-    use crate::controls::Button;
-    let look = if primary {
-        Button::primary().danger(danger)
-    } else {
-        Button::standard()
+    use crate::components::{Button, ButtonSize, ButtonVariant};
+    let variant = match (primary, danger) {
+        (true, true) => ButtonVariant::Danger,
+        (true, false) => ButtonVariant::Primary,
+        (false, _) => ButtonVariant::Standard,
     };
-    crate::controls::text_button(id, label.clone(), look.regular()).a11y_button(label)
+    Button::new(id, label)
+        .variant(variant)
+        .size(ButtonSize::Regular)
+        .into_div()
 }
 
 #[cfg(test)]

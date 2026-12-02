@@ -21,7 +21,6 @@
 pub mod a11y;
 pub mod assets;
 pub mod components;
-pub mod controls;
 pub mod keynav;
 pub mod motion;
 pub mod popup;

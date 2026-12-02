@@ -152,7 +152,8 @@ fn button(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> gpui::Stateful<gpui::Div> {
     let label = label.into();
-    crate::controls::text_button(id, label.clone(), crate::controls::Button::standard())
+    crate::components::Button::new(id, label.clone())
+        .into_div()
         .debug_selector(move || selector)
         .a11y_button(label)
         .key_stop()
@@ -182,7 +183,7 @@ pub(super) fn section(
             .collect()
     };
 
-    let field = crate::controls::field(&page.search, window, cx)
+    let field = crate::components::field(&page.search, window, cx)
         .flex_1()
         .min_w_0();
     let reset_all = (!overrides.is_empty()).then(|| {
@@ -330,7 +331,7 @@ fn command_row(
             } else {
                 d.children(
                     keys.iter()
-                        .map(|k| crate::controls::keycap(commands::display(k))),
+                        .map(|k| crate::components::Keycap::new(commands::display(k))),
                 )
             }
         })

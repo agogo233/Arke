@@ -3457,7 +3457,7 @@ impl Explorer {
                 .flex_none()
                 .items_center()
                 .gap(theme::s_4())
-                .children(keys.iter().copied().map(crate::controls::keycap))
+                .children(keys.iter().copied().map(crate::components::Keycap::new))
                 .child(div().ml(theme::s_2()).child(label))
         };
         let up = -std::f32::consts::FRAC_PI_2;
@@ -3654,19 +3654,15 @@ fn quiet_button(
     tip: impl std::fmt::Display,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
-    use crate::a11y::A11yExt as _;
     use crate::workspace::TooltipBelowExt as _;
     let tip = SharedString::from(tip.to_string());
-    crate::controls::button(
-        id,
-        Some(icon),
-        None,
-        crate::controls::Button::quiet().enabled(enabled),
-    )
-    .a11y_button(tip.clone())
-    .a11y_disabled(!enabled)
-    .when(enabled, |d| d.on_click(on_click))
-    .tooltip_below(tip)
+    crate::components::IconButton::new(id, icon, tip.clone())
+        .size(crate::components::IconButtonSize::Medium)
+        .quiet()
+        .disabled(!enabled)
+        .into_div()
+        .when(enabled, |d| d.on_click(on_click))
+        .tooltip_below(tip)
 }
 
 /// What sits behind Quick Look's content: the darker stage for images, PDFs and pages to read (so
@@ -3735,17 +3731,16 @@ fn open_button(
     primary: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
-    use crate::controls::Button;
-    let label = SharedString::from(t!("menu.open").into_owned());
-    let look = if primary {
-        Button::primary().regular()
+    use crate::components::{Button, ButtonSize, ButtonVariant};
+    let button = Button::new(id, t!("menu.open").into_owned());
+    let button = if primary {
+        button
+            .variant(ButtonVariant::Primary)
+            .size(ButtonSize::Regular)
     } else {
-        Button::standard()
+        button
     };
-    crate::controls::text_button(id, label.clone(), look)
-        .debug_selector(move || id.to_owned())
-        .a11y_button(label)
-        .on_click(on_click)
+    button.into_div().on_click(on_click)
 }
 
 /// Quick Look's empty states: the kind icon large, a title, an optional detail line, and an Open

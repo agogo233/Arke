@@ -445,7 +445,7 @@ pub(super) fn search_box(
 ) -> AnyElement {
     let focused = search.input.focus_handle(cx).is_focused(window);
     let typed = !search.input.read(cx).text().is_empty();
-    crate::controls::search_frame(focused, typed)
+    crate::components::search_frame(focused, typed)
         .debug_selector(|| "settings-search".to_owned())
         .flex_shrink(1.)
         .w(theme::scaled_px(320.))
@@ -474,19 +474,23 @@ pub(super) fn search_box(
 
 /// The × in the box: empties it, the cursor stays in it.
 fn clear_button(cx: &mut Context<Workspace>) -> impl IntoElement {
-    crate::controls::x_button("settings-search-clear")
-        .debug_selector(|| "settings-search-clear".to_owned())
-        .a11y_button(t!("a11y.clear_filter"))
-        .on_click(cx.listener(|this, _, window, cx| {
-            let Some(page) = &mut this.pages.settings else {
-                return;
-            };
-            let input = page.search.input.clone();
-            page.search.cursor = 0;
-            input.update(cx, |i, cx| i.set_text("", cx));
-            window.focus(&input.focus_handle(cx), cx);
-            cx.notify();
-        }))
+    crate::components::IconButton::new(
+        "settings-search-clear",
+        Icon::Close,
+        t!("a11y.clear_filter"),
+    )
+    .size(crate::components::IconButtonSize::Small)
+    .into_div()
+    .on_click(cx.listener(|this, _, window, cx| {
+        let Some(page) = &mut this.pages.settings else {
+            return;
+        };
+        let input = page.search.input.clone();
+        page.search.cursor = 0;
+        input.update(cx, |i, cx| i.set_text("", cx));
+        window.focus(&input.focus_handle(cx), cx);
+        cx.notify();
+    }))
 }
 
 impl Workspace {

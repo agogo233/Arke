@@ -47,12 +47,12 @@ actions!(explorer, [PathUp, PathDown, PathAccept, PathClose]);
 fn path_blank_min() -> gpui::Pixels {
     crate::theme::scaled_px(40.)
 }
-/// The path bar's fill and line (#646): the search box's (`controls::search_field`), so both
+/// The path bar's fill and line (#646): the search box's (`components::search_field`), so both
 /// read as the same kind of field. At rest the light wash with a clear line, set apart from the
 /// buttons around it; while `editing`, the surface inside the accent's line, as the search box
 /// being typed in.
 fn path_field(editing: bool) -> (gpui::Rgba, gpui::Rgba) {
-    crate::controls::search_field(editing, false)
+    crate::components::search_field(editing, false)
 }
 /// How much more readily the levels above the current folder shrink than the current folder
 /// itself, once collapsing levels into "…" isn't enough (a single very long name).
@@ -1666,6 +1666,14 @@ fn crumb_piece(
                         cx,
                     );
                 }
+            }
+        })
+        // A favorite dragged out of the sidebar and let go on a folder stays a favorite (#16):
+        // the folder reports itself so the sidebar can tell.
+        .on_drag_move({
+            let dest = target.clone();
+            move |e: &gpui::DragMoveEvent<crate::workspace::DraggedPin>, _, cx| {
+                super::report_drop_target(&dest, e, cx);
             }
         })
         .on_drop({

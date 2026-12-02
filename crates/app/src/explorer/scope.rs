@@ -831,12 +831,13 @@ impl Explorer {
                     .child(t!("search.index_enable_tip").to_string()),
             )
             .child(
-                crate::controls::text_button(
+                crate::components::Button::new(
                     "scope-enable-index",
                     t!("scope.enable").into_owned(),
-                    crate::controls::Button::primary().regular(),
                 )
-                .a11y_button(t!("scope.enable"))
+                .variant(crate::components::ButtonVariant::Primary)
+                .size(crate::components::ButtonSize::Regular)
+                .into_div()
                 .mt(theme::s_8())
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     GlobalSearch::enable(cx);
@@ -881,17 +882,14 @@ impl Explorer {
         for (target, id, label) in targets {
             let target = *target;
             row = row.child(
-                crate::controls::button(
-                    *id,
-                    Some(target.icon()),
-                    Some(label.to_string().into()),
-                    crate::controls::Button::standard().regular(),
-                )
-                .a11y_lazy(gpui::Role::Button, || label.to_string())
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    this.set_scope(target, cx);
-                    this.keep_filter_focus(window, cx);
-                })),
+                crate::components::Button::new(*id, label.to_string())
+                    .icon(target.icon())
+                    .size(crate::components::ButtonSize::Regular)
+                    .into_div()
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.set_scope(target, cx);
+                        this.keep_filter_focus(window, cx);
+                    })),
             );
         }
         Some(row.into_any_element())
@@ -1063,9 +1061,9 @@ impl Explorer {
             .cursor_pointer()
             .text_size(theme::fs_12())
             .whitespace_nowrap()
-            // The shared segmented control: a rounded raised segment inset in the track.
-            .map(|d| crate::controls::segment(d, on, theme::text_muted()))
-            .when(on, |d| d.font_weight(theme::FW_STRONG))
+            // The shared segmented control: a rounded raised segment inset in the track, in the
+            // regular weight as every segmented control's chosen segment.
+            .map(|d| crate::components::segment(d, on, theme::text_muted()))
             .child(
                 svg()
                     .path(scope.icon().path())
@@ -1170,7 +1168,8 @@ impl Explorer {
                     .gap(theme::s_8())
                     .child(panel_heading(t!("scope.section"), None))
                     .child(
-                        crate::controls::segmented_track()
+                        crate::components::Segmented::new()
+                            .into_div()
                             .id("scope-group")
                             .a11y(gpui::Role::RadioGroup, t!("scope.section"))
                             .children(segments),

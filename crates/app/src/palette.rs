@@ -373,7 +373,7 @@ impl LocationPalette {
                 .flex()
                 .items_center()
                 .gap(theme::s_6())
-                .child(crate::controls::keycap(key))
+                .child(crate::components::Keycap::new(key))
                 .child(text)
         };
         div()

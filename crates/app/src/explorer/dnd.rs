@@ -42,7 +42,7 @@ mod hold;
 use crate::media::MediaKey;
 use crate::shell::{DragImage, DragImageRequest};
 use crate::theme::{self, UiFont as _};
-pub(crate) use hold::{hold_temp_drop, new_drop_folder};
+pub(crate) use hold::{hold_temp_drop, in_temp_folder, new_drop_folder};
 
 /// Longest edge when decoding the drag image ourselves.
 const DRAG_THUMBNAIL: u32 = 96;
@@ -416,13 +416,8 @@ impl DragPreview {
     /// Over no folder (or the source folder) it shows a dimmed hint. Updates with target and
     /// modifiers.
     fn action_line(&self, window: &Window, cx: &App) -> gpui::Div {
-        let dest = cx
-            .try_global::<DropHover>()
-            .filter(|h| {
-                let at = window.mouse_position();
-                (h.at.x - at.x).abs() < gpui::px(2.) && (h.at.y - at.y).abs() < gpui::px(2.)
-            })
-            .and_then(|h| h.dest.as_ref().map(|(p, _)| p.clone()))
+        let dest = drop_target_at(window.mouse_position(), cx)
+            .map(Path::to_path_buf)
             .filter(|d| useful_drop(&self.paths, d));
         let modifiers = window.modifiers();
         // Over the sidebar's favorites or pinned list, where folders are added rather than dropped
@@ -504,6 +499,14 @@ pub(crate) fn clear_drop_hover(cx: &mut App) {
     if cx.has_global::<DropHover>() {
         cx.remove_global::<DropHover>();
     }
+}
+
+/// The folder that the drop targets at `at` last reported (within a pixel or two): where a drop
+/// there goes. `None` over no such target, or once the pointer has moved on.
+pub(crate) fn drop_target_at(at: gpui::Point<gpui::Pixels>, cx: &App) -> Option<&Path> {
+    cx.try_global::<DropHover>()
+        .filter(|h| (h.at.x - at.x).abs() < gpui::px(2.) && (h.at.y - at.y).abs() < gpui::px(2.))
+        .and_then(|h| h.dest.as_ref().map(|(p, _)| p.as_path()))
 }
 
 /// Tests: a drop target is still named for the card.

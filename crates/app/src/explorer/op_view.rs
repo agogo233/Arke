@@ -665,7 +665,7 @@ fn title_line(ix: usize, title: TitleParts) -> impl IntoElement {
         }))
 }
 
-/// A quiet text button (Cancel, Undo, Pause queue): a ghost button, the same in the header and
+/// A quiet text button (Cancel, Undo, Pause queue): a subtle button, the same in the header and
 /// the rows. Greyed out and inert unless `enabled`.
 fn text_button(
     id: impl Into<gpui::ElementId>,
@@ -673,13 +673,11 @@ fn text_button(
     enabled: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> gpui::Stateful<gpui::Div> {
-    use crate::controls::{Ghost, ghost_button};
-    let look = if enabled {
-        Ghost::Normal
-    } else {
-        Ghost::Disabled
-    };
-    ghost_button(id, None, Some(label.into()), look).when(enabled, |d| d.on_click(on_click))
+    crate::components::Button::new(id, label)
+        .variant(crate::components::ButtonVariant::Subtle)
+        .disabled(!enabled)
+        .into_div()
+        .when(enabled, |d| d.on_click(on_click))
 }
 
 /// "Clear finished": removes the finished jobs from the list.

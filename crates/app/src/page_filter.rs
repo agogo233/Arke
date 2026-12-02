@@ -21,7 +21,6 @@ use gpui::{
 };
 use rust_i18n::t;
 
-use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::explorer::scope::Scope;
 use crate::text_input::{InputEvent, TextInput};
@@ -224,17 +223,21 @@ impl SearchBox {
 
     /// The × in the box: empties it, and the keyboard goes back to the list.
     fn clear_button(cx: &mut Context<Self>) -> AnyElement {
-        crate::controls::x_button("page-search-clear")
-            .debug_selector(|| "page-search-clear".to_owned())
-            .a11y_button(t!("a11y.clear_filter"))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                this.clear(cx);
-                cx.emit(SearchBoxEvent::ToList {
-                    select_first: false,
-                });
-            }))
-            .into_any_element()
+        crate::components::IconButton::new(
+            "page-search-clear",
+            Icon::Close,
+            t!("a11y.clear_filter"),
+        )
+        .size(crate::components::IconButtonSize::Small)
+        .into_div()
+        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            this.clear(cx);
+            cx.emit(SearchBoxEvent::ToList {
+                select_first: false,
+            });
+        }))
+        .into_any_element()
     }
 }
 
@@ -265,7 +268,7 @@ impl Render for SearchBox {
             .as_ref()
             .filter(|_| elsewhere || (focused && text))
             .map(Self::scope_chip);
-        crate::controls::search_frame(focused, text)
+        crate::components::search_frame(focused, text)
             .id("page-search")
             .debug_selector(|| "page-search".to_owned())
             .key_context(CONTEXT)

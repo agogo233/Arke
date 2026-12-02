@@ -252,7 +252,7 @@ fn route_row(
     (input, focused): (&gpui::Entity<crate::text_input::TextInput>, bool),
 ) -> AnyElement {
     // Grows with the row, so the placeholder shows whole; never narrower than an address.
-    let field = crate::controls::field_frame(focused)
+    let field = crate::components::field_frame(focused)
         .w_full()
         .child(input.clone());
     let (desc, color) = match crate::update_route::Route::parse(text) {
@@ -454,14 +454,15 @@ pub(super) fn button(
     primary: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    use crate::controls::Button;
+    use crate::components::{Button, ButtonVariant};
     let label = SharedString::from(label.into_owned());
-    let look = if primary {
-        Button::primary()
-    } else {
-        Button::standard()
-    };
-    crate::controls::text_button(id, label.clone(), look)
+    Button::new(id, label.clone())
+        .variant(if primary {
+            ButtonVariant::Primary
+        } else {
+            ButtonVariant::Standard
+        })
+        .into_div()
         .debug_selector(move || id.to_owned())
         .a11y_lazy(gpui::Role::Button, || label.to_string())
         .key_stop()
@@ -600,14 +601,14 @@ pub(super) fn update_notice(cx: &mut Context<Workspace>) -> Option<AnyElement> {
 fn notice_card(version: &str, body: String, actions: Vec<AnyElement>) -> AnyElement {
     let title = t!("update.available", version = version).into_owned();
     let dismiss = version.to_string();
-    let close = crate::controls::button(
+    let close = crate::components::IconButton::new(
         "update-notice-close",
-        Some(Icon::Close),
-        None,
-        crate::controls::Button::quiet(),
+        Icon::Close,
+        t!("palette.hint_close"),
     )
-    .debug_selector(|| "update-notice-close".to_owned())
-    .a11y(gpui::Role::Button, t!("palette.hint_close"))
+    .size(crate::components::IconButtonSize::Medium)
+    .quiet()
+    .into_div()
     .on_click(move |_, _, cx| {
         let version = dismiss.clone();
         crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {

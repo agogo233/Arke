@@ -822,11 +822,18 @@ pub(super) fn accept_drops<E: InteractiveElement + IntoElement>(
     target: Entity<Explorer>,
 ) -> E {
     let (check, hovered, external) = (dest.clone(), dest.clone(), dest.clone());
-    let hovered_external = dest.clone();
+    let (hovered_external, pin_over) = (dest.clone(), dest.clone());
     d.can_drop(move |value, _, cx| accepts_drop(value, &check, cx))
         .when(highlight, |d| {
             d.drag_over::<DraggedFiles>(|s, _, _, _| s.bg(theme::signal_wash()))
                 .drag_over::<ExternalPaths>(|s, _, _, _| s.bg(theme::signal_wash()))
+                // A favorite dragged out of the sidebar and let go on a folder stays a favorite
+                // (#16): the folder reports itself so the sidebar can tell.
+                .on_drag_move(
+                    move |e: &gpui::DragMoveEvent<crate::workspace::DraggedPin>, _, cx| {
+                        report_drop_target(&pin_over, e, cx);
+                    },
+                )
         })
         .on_drag_move(move |e: &gpui::DragMoveEvent<DraggedFiles>, _, cx| {
             report_drop_target(&hovered, e, cx);
