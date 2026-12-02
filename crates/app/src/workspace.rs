@@ -136,6 +136,7 @@ fn pane_min() -> gpui::Pixels {
 }
 
 pub(crate) fn bind_keys(cx: &mut App) {
+    crate::components::dialog::bind_keys(cx);
     settings_panel::bind_keys(cx);
     #[cfg(windows)]
     uninstall_page::bind_keys(cx);
@@ -3728,12 +3729,7 @@ pub(crate) fn tooltips_hidden(window: &Window) -> bool {
     MENU_OPEN.with_borrow(|set| set.contains(&id))
 }
 
-/// Space between a control and a tooltip placed below it.
-fn tooltip_gap() -> gpui::Pixels {
-    theme::s_8()
-}
-
-/// Text tooltip that sits [`tooltip_gap()`] below its control instead of at the mouse, so it never
+/// Text tooltip that sits [`theme::tooltip_gap`] below its control instead of at the mouse, so it never
 /// covers the neighbouring buttons in a toolbar. `pad` is the empty space above the card, from
 /// where gpui puts tooltips (just below the mouse) down to the control's bottom edge plus the gap.
 pub(crate) struct TooltipBelow {
@@ -3777,9 +3773,9 @@ pub(crate) trait TooltipBelowExt:
         .tooltip(move |window, cx| {
             // gpui places the tooltip 1 px below the mouse.
             let top = window.mouse_position().y + px(1.);
-            let pad = anchor
-                .get()
-                .map_or(px(0.), |b| (b.bottom() + tooltip_gap() - top).max(px(0.)));
+            let pad = anchor.get().map_or(px(0.), |b| {
+                (b.bottom() + theme::tooltip_gap() - top).max(px(0.))
+            });
             let text = text.clone();
             cx.new(|_| TooltipBelow { text, pad }).into()
         })
@@ -3801,14 +3797,10 @@ impl Render for Tooltip {
         // gpui puts a tooltip 1 px below the mouse, where the pointer's own arrow covers its
         // corner (#246). Like File Explorer's, it goes below the pointer instead.
         div().when(!tooltips_hidden(window), |d| {
-            d.pt(POINTER_CLEARANCE).child(tooltip_card(&self.0))
+            d.pt(theme::POINTER_CLEARANCE).child(tooltip_card(&self.0))
         })
     }
 }
-
-/// How far below the mouse a tooltip starts: the height of the standard arrow pointer, which
-/// Arke's interface scale doesn't change.
-const POINTER_CLEARANCE: gpui::Pixels = px(20.);
 
 /// The tooltip bubble itself. It fades in where it is, as quickly as a context menu (it only
 /// shows after the pointer rested, so nothing waits on it).

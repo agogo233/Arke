@@ -1063,7 +1063,7 @@ fn player_button(
         .rounded(theme::r_8())
         .cursor_pointer()
         .hover(|s| s.bg(theme::video_wash()))
-        .tooltip(crate::explorer::tooltip(tip))
+        .tooltip(crate::workspace::tooltip(tip))
         .on_click(move |e, window, cx| {
             on_click(e, window, cx);
             cx.stop_propagation();

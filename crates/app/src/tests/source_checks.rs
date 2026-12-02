@@ -267,6 +267,235 @@ fn code_stays_in_its_layer() {
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
 }
 
+/// The controls that stay local ("file function"), each with why it isn't a component.
+const STAYS_LOCAL: &[&str] = &[
+    // The list's check boxes show only on hover or while something is checked, inside the
+    // row's own hit area (the row takes the click); Checkbox draws a box that is always there.
+    "explorer/checks.rs item_checkbox",
+    "explorer/checks.rs header_checkbox",
+    // Groups of components laid out for one bar (the context bar's chip and toggles, the
+    // folder's and the selection's buttons): the controls inside are Button, Toggle and
+    // IconButton.
+    "explorer/compare.rs render_compare_chip",
+    "explorer/compare.rs render_dual_toggles",
+    "explorer/view.rs render_folder_buttons",
+    "explorer/view.rs add_selection_buttons",
+    // Shorthands for `view::ghost_button_inked`, which draws an IconButton.
+    "explorer/view.rs ghost_button",
+    "explorer/view.rs ghost_button_turned",
+    "explorer/view.rs ghost_button_signal",
+    // The context menu's rows carry access-key underlines, a pin that shows on hover, and
+    // submenus that open after a pause; MenuRow is the same look without them.
+    "explorer/menu.rs pin_button",
+    "explorer/menu.rs render_menu_row",
+    // The top bar's operations button: a progress ring while something runs, a check when
+    // it is done, a dot when something finished out of sight.
+    "explorer/op_view.rs button",
+    // Shorthands for `op_view::text_button`, which draws a subtle Button.
+    "explorer/op_view.rs failures_toggle",
+    "explorer/op_view.rs clear_button",
+    "explorer/op_view.rs cancel_button",
+    "explorer/op_view.rs retry_button",
+    "explorer/op_view.rs elevate_button",
+    "explorer/op_view.rs undo_button",
+    "explorer/op_view.rs redo_button",
+    "explorer/op_view.rs pause_button",
+    // Names the › for screen readers and hands it to `chevron`, which draws an IconButton.
+    "explorer/path_bar.rs chevron_button",
+    // A slide of a presentation, not a control.
+    "explorer/preview/office.rs slide_card",
+    "explorer/preview/office.rs slide_card_at",
+    // The video player's controls are drawn on the video, in its own colors (the video
+    // tokens), whatever the theme.
+    "explorer/preview/video.rs player_button",
+    // Quick Look's zoom readouts are pills floating over the preview (R_FULL, overlay),
+    // a number that resets the zoom when clicked.
+    "explorer/preview.rs doc_zoom_chip",
+    "explorer/preview.rs zoom_chip",
+    // The search box's scope: a part of the text box, not a button beside it.
+    "explorer/scope.rs render_scope_chip",
+    "page_filter.rs scope_chip",
+    // A list of failures in a toast, not a card component.
+    "explorer/view.rs failure_list_card",
+    // The other pane's button carries that pane's accent edge (signal_line and signal_wash)
+    // to say which pane it acts on.
+    "explorer/view.rs peer_button",
+    // The window's buttons: the system takes their clicks (for maximize's snap layouts),
+    // and maximized they reach the screen's edge and corner (`caption.rs`).
+    "explorer/view.rs caption_buttons",
+    // Home's cards are tiles you open, drag and reorder: their own surface and sizes.
+    "home.rs card_label",
+    "home.rs card_actions",
+    "home.rs quick_card",
+    "home.rs place_card",
+    // Radio choices in a row, the chosen one filled with the accent (drive letters,
+    // protocol): no component has that look.
+    "net_dialog.rs chip",
+    // Properties' cards report their height for the window's two-column layout, and their
+    // rows are aligned label and value columns.
+    "properties.rs card",
+    "properties.rs general_card",
+    "properties.rs time_card",
+    "properties.rs security_card",
+    "properties.rs space_card",
+    "properties.rs space_card_counting",
+    // Navigation rows at the sidebar's foot (Home, Settings): a sidebar row's look, with the
+    // current place's selection.
+    "workspace/home_page.rs render_home_button",
+    "workspace/settings_panel.rs render_settings_button",
+    // The collapsed sidebar's rail: square buttons the rail's width, named on hover.
+    "workspace/rail.rs rail_button",
+    "workspace/rail.rs sidebar_toggle",
+    // Settings sections and rows built from the components (Card, Switch, Button and the
+    // dropdown); `card` and `wrapping_card` are a settings row, not the Card component.
+    "workspace/report_page.rs report_card",
+    "workspace/settings_panel.rs single_click_card",
+    "workspace/settings_panel.rs tabs_card",
+    "workspace/settings_panel.rs preview_card",
+    "workspace/settings_panel.rs card",
+    "workspace/settings_panel.rs wrapping_card",
+    "workspace/settings_panel.rs font_card",
+    "workspace/settings_panel.rs folder_views_card",
+    "workspace/settings_panel.rs search_history_card",
+    "workspace/update_page.rs update_card",
+    // Columns as toggled chips filled with the accent: no component has that look.
+    "workspace/settings_panel.rs column_toggles",
+    // Shorthands for `switch_with`, which draws the Switch component.
+    "workspace/settings_panel.rs switch",
+    "workspace/settings_panel.rs flyout_switch",
+    // The dragged tab beside the pointer: a drag preview, not a control.
+    "workspace/tabghost.rs ghost_chip",
+    // As tall as the tab strip and narrower than any IconButton (24 by 32).
+    "workspace/tabstrip.rs strip_scroll_button",
+    // The first-run card in the window's corner, and its keys.
+    "workspace/welcome.rs welcome_card",
+    "workspace/welcome.rs card_keys",
+];
+/// What drawing through a component looks like in a function's body.
+const COMPONENTS: &[&str] = &[
+    "components::",
+    "Button::new",
+    "IconButton::new",
+    "Toggle::new",
+    "Switch::",
+    "Checkbox::new",
+    "Card::new",
+    "MenuRow::new",
+    "Keycap::new",
+    "Segmented::new",
+    "segment(",
+    "Link::new",
+    "Dropdown::new",
+    "DropdownOption::new",
+    "Dialog::new",
+];
+/// The words of a control's name.
+const WORDS: &[&str] = &[
+    "button",
+    "btn",
+    "toggle",
+    "switch",
+    "checkbox",
+    "card",
+    "chip",
+    "menu_row",
+    "dialog_button",
+    "keycap",
+    "segment",
+];
+/// What a function that draws returns.
+const ELEMENTS: &[&str] = &["Div", "AnyElement", "IntoElement", "Stateful", "Svg"];
+
+/// Controls come from `arke_ui::components` (`docs/design.md`): a function in the app named like
+/// a control (`...button`, `...toggle`, `...switch`, `...checkbox`, `...card`, `...chip`,
+/// `...menu_row`, `...dialog_button`, `...keycap`, `...segment`) that returns an element draws
+/// one of the components, or is listed in `STAYS_LOCAL` with the reason it stays local. A new
+/// local copy of a control fails here; so does a listed one that is gone (take it off the list).
+/// Test code (`tests.rs`, `tests/`, a trailing `mod tests`) is exempt.
+#[test]
+fn controls_come_from_the_components() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut problems = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for (name, path) in rust_sources(&dir) {
+        if name == "tests.rs" || name.starts_with("tests/") {
+            continue;
+        }
+        let source = std::fs::read_to_string(&path).unwrap();
+        let lines: Vec<&str> = source.lines().collect();
+        for (no, line) in lines.iter().enumerate() {
+            let code = line.trim_start();
+            if code.starts_with("#[cfg(")
+                && code.contains("test")
+                && lines
+                    .get(no + 1)
+                    .is_some_and(|l| l.trim_start().starts_with("mod "))
+            {
+                break;
+            }
+            let Some(function) = control_fn_name(code, WORDS) else {
+                continue;
+            };
+            // The signature runs to the line that opens the body.
+            let opens = (no..lines.len())
+                .find(|&i| lines[i].trim_end().ends_with('{') || lines[i].trim_end().ends_with(';'))
+                .unwrap_or(no);
+            let signature = lines[no..=opens].join(" ");
+            let returns = signature.split_once("->").map_or("", |(_, r)| r);
+            if !ELEMENTS.iter().any(|e| returns.contains(e)) {
+                continue;
+            }
+            let entry = format!("{name} {function}");
+            if STAYS_LOCAL.contains(&entry.as_str()) {
+                seen.insert(entry);
+                continue;
+            }
+            // The body ends at the closing brace at the function's indentation.
+            let indent = line.len() - code.len();
+            let closes = (opens + 1..lines.len())
+                .find(|&i| {
+                    lines[i].trim() == "}" && lines[i].len() - lines[i].trim_start().len() == indent
+                })
+                .unwrap_or(lines.len());
+            let body = lines[opens + 1..closes].join("\n");
+            if !COMPONENTS.iter().any(|c| body.contains(c)) {
+                problems.push(format!(
+                    "app/{name}:{} {function}: draw it with arke_ui::components, or list it in \
+                     STAYS_LOCAL with the reason it stays local",
+                    no + 1
+                ));
+            }
+        }
+    }
+    for entry in STAYS_LOCAL {
+        if !seen.contains(*entry) {
+            problems.push(format!(
+                "{entry}: listed as staying local, but there is no such control: take it off the \
+                 list"
+            ));
+        }
+    }
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+/// The name of the function `code` (a line, indentation removed) declares, when it is named like
+/// a control: one of `words` in it.
+fn control_fn_name<'a>(code: &'a str, words: &[&str]) -> Option<&'a str> {
+    if code.starts_with("//") {
+        return None;
+    }
+    let at = code.find("fn ")?;
+    // `fn` as a word: at the start, or after `pub(crate) `, `const ` and the like.
+    if at > 0 && !code[..at].ends_with(' ') {
+        return None;
+    }
+    let rest = &code[at + 3..];
+    let end = rest.find(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'))?;
+    let name = &rest[..end];
+    let declares = rest[end..].starts_with(['(', '<']);
+    (declares && words.iter().any(|w| name.contains(w))).then_some(name)
+}
+
 /// Arke's code isn't written for one third party: no source, tests included, names a particular
 /// sync client or office suite, let alone checks for one by name (a sync provider's name, a
 /// ProgID). What a fix does for one program it does for every program that behaves the same way

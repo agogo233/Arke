@@ -181,7 +181,7 @@ fn rail_button(
         .when(selected, |d| d.bg(theme::selection()))
         .when(!selected, |d| d.hover(|s| s.bg(theme::wash())))
         .child(icon)
-        .tooltip(super::sidebar::tooltip_text(label.to_owned()))
+        .tooltip(crate::workspace::tooltip(label.to_owned()))
 }
 
 fn icon(icon: Icon, selected: bool) -> AnyElement {
@@ -749,7 +749,7 @@ impl Workspace {
                             theme::text_disabled()
                         }),
                 )
-                .tooltip(super::sidebar::tooltip_text(label))
+                .tooltip(crate::workspace::tooltip(label))
         };
         let view = self.active_view().clone();
         let forward_view = view.clone();

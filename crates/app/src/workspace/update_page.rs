@@ -278,7 +278,7 @@ fn route_row(
                 .flex()
                 .flex_col()
                 .gap(theme::s_2())
-                .child(div().text_size(theme::fs_13()).child(t!("update.route")))
+                .child(div().text_size(theme::fs_14()).child(t!("update.route")))
                 .child(
                     div()
                         .text_size(theme::fs_12())
@@ -402,7 +402,7 @@ fn row(
                 .flex()
                 .flex_col()
                 .gap(theme::s_2())
-                .child(div().text_size(theme::fs_13()).child(title.into_owned()))
+                .child(div().text_size(theme::fs_14()).child(title.into_owned()))
                 .children(desc.map(|d| {
                     div()
                         .text_size(theme::fs_12())

@@ -17,7 +17,7 @@ use gpui::{
 use rust_i18n::t;
 
 use super::Workspace;
-use super::sidebar::{SidebarAction, section_menu, tooltip_text};
+use super::sidebar::{SidebarAction, section_menu};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::explorer::{DragPreview, DraggedFiles, ShelfDrag, kind_icon};
@@ -163,7 +163,7 @@ impl Workspace {
             Some(serial) => glyph
                 .with_animation(
                     ("shelf-chev", serial),
-                    crate::motion::enter(),
+                    crate::motion::fast(),
                     move |s, t| s.with_transformation(turn(t)),
                 )
                 .into_any_element(),
@@ -222,7 +222,7 @@ impl Workspace {
             })
             // Explains itself until it's in use.
             .when(held.is_empty(), |d| {
-                d.tooltip(tooltip_text(t!("shelf.tip").into_owned()))
+                d.tooltip(crate::workspace::tooltip(t!("shelf.tip").into_owned()))
             })
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_shelf(cx)))
             .on_mouse_down(
@@ -434,13 +434,13 @@ impl Workspace {
                 .into_div()
                 .invisible()
                 .group_hover(group, gpui::Styled::visible)
-                .tooltip(tooltip_text(t!("shelf.remove").into_owned()))
+                .tooltip(crate::workspace::tooltip(t!("shelf.remove").into_owned()))
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     ShelfStore::global(cx).update(cx, |s, cx| s.remove(&remove, cx));
                 })),
             )
-            .tooltip(tooltip_text(tip))
+            .tooltip(crate::workspace::tooltip(tip))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.reveal_from_shelf(reveal.clone(), window, cx);
             }))
@@ -482,7 +482,7 @@ impl Workspace {
                 .variant(ButtonVariant::Subtle)
                 .disabled(!can)
                 .into_div()
-                .when_some(tip, |d, tip| d.tooltip(tooltip_text(tip)))
+                .when_some(tip, |d, tip| d.tooltip(crate::workspace::tooltip(tip)))
         };
         let to_here = |is_move: bool| match &here {
             Some(name) if is_move => t!("shelf.move_to", name = name).into_owned(),
@@ -539,7 +539,7 @@ impl Workspace {
                     .size(IconButtonSize::Small)
                     .icon_color(theme::text_subtle())
                     .into_div()
-                    .tooltip(tooltip_text(t!("shelf.clear_short").into_owned()))
+                    .tooltip(crate::workspace::tooltip(t!("shelf.clear_short").into_owned()))
                 // Set a little apart from the two that act on the folder.
                 .ml(theme::s_8())
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {

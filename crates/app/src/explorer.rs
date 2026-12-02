@@ -109,9 +109,7 @@ pub(crate) use ops::{
 };
 #[cfg(test)]
 pub(crate) use ops::{changes_share_list, typing_problem};
-pub(crate) use view::{
-    caption_buttons, error_toast, ghost_button, ghost_button_signal, kind_icon, tooltip,
-};
+pub(crate) use view::{caption_buttons, error_toast, ghost_button, ghost_button_signal, kind_icon};
 #[cfg(test)]
 pub(crate) use view::{date_cell, location_box};
 
@@ -189,6 +187,8 @@ actions!(
 );
 
 pub(crate) fn bind_keys(cx: &mut App) {
+    // The confirmation and conflict dialogs' Tab and Enter (the window binds them too).
+    crate::components::dialog::bind_keys(cx);
     path_bar::bind_keys(cx);
     crate::properties::bind_keys(cx);
     let list = Some("FileList");

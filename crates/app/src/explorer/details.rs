@@ -104,10 +104,9 @@ impl Render for HeaderGhost {
             .px(theme::s_8())
             .py(theme::s_4())
             .rounded(theme::r_8())
+            // A drag preview: the overlay, lifted, no border.
             .bg(theme::overlay())
             .shadow(theme::elev_float())
-            .border_1()
-            .border_color(theme::line())
             .text_size(theme::fs_12())
             .text_color(theme::text())
             .child(self.0.clone())

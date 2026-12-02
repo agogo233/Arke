@@ -254,9 +254,8 @@ impl Render for MenuRowPreview {
             .items_center()
             .gap(theme::s_16())
             .rounded(theme::r_8())
-            .bg(theme::frame_solid())
-            .border_1()
-            .border_color(theme::line())
+            // A drag preview: the overlay, lifted, no border.
+            .bg(theme::overlay())
             .shadow(theme::elev_float())
             .ui_font()
             .text_size(theme::fs_14())

@@ -34,7 +34,7 @@ use crate::settings::{
     NewTabAction, Settings, SettingsStore, SortBy, StartLocation, TabLayout, ThemeMode, Tint,
 };
 use crate::text_input::{InputEvent, TextInput};
-use crate::theme::{self, UiFont as _};
+use crate::theme;
 
 mod search;
 
@@ -142,6 +142,10 @@ pub(super) struct SettingsPage {
     /// "Remove Arke from this PC" confirmation, when open.
     #[cfg(windows)]
     pub(super) uninstall: Option<super::uninstall_page::UninstallAsk>,
+    /// The confirmation, cancelled and fading out.
+    #[cfg(windows)]
+    pub(super) uninstall_closing:
+        Option<crate::motion::Leaving<super::uninstall_page::UninstallAsk>>,
     /// The search box in the title bar and what it found (#400).
     search: search::Search,
     /// The color-rule editor: the rule its name/extension inputs show, and the
@@ -249,12 +253,6 @@ const ANIM_SLIDE: f32 = crate::motion::NUDGE;
 
 fn anim() -> Animation {
     crate::motion::enter()
-}
-
-thread_local! {
-    /// The switch that was just clicked (and its serial). Only it animates; the rest draw in place.
-    static LAST_TOGGLE: std::cell::Cell<Option<(&'static str, usize)>> =
-        const { std::cell::Cell::new(None) };
 }
 
 /// Below this window width the category list shows icons only.
@@ -383,7 +381,7 @@ impl Workspace {
         reason = "the page's whole state is made here, field by field"
     )]
     pub(super) fn show_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        LAST_TOGGLE.set(None);
+        crate::components::Switch::settle();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let owner = self.owner_here(true, cx);
@@ -540,6 +538,8 @@ impl Workspace {
             slider_drag: std::rc::Rc::default(),
             #[cfg(windows)]
             uninstall: None,
+            #[cfg(windows)]
+            uninstall_closing: None,
             search,
         });
         self.sync_backdrop_thumb(cx);
@@ -1244,7 +1244,7 @@ impl Workspace {
         if to != page.category {
             page.category = to;
             page.dropdown = None;
-            LAST_TOGGLE.set(None);
+            crate::components::Switch::settle();
             page.scroll.set_offset(point(px(0.), px(0.)));
             cx.notify();
         }
@@ -1453,7 +1453,7 @@ impl Workspace {
                                     if page.category != ix {
                                         page.category = ix;
                                         page.dropdown = None;
-                                        LAST_TOGGLE.set(None);
+                                        crate::components::Switch::settle();
                                         // Start at the top when switching category.
                                         page.scroll.set_offset(point(px(0.), px(0.)));
                                     }
@@ -1472,8 +1472,7 @@ impl Workspace {
                     .a11y(gpui::Role::Heading, title.clone())
                     .aria_level(1)
                     .pb(theme::s_4())
-                    .text_size(theme::fs_24())
-                    .font_weight(theme::FW_STRONG)
+                    .map(theme::type_page_title)
                     .child(title)
                     .into_any_element(),
                 div()
@@ -2588,35 +2587,18 @@ fn about_legal() -> AnyElement {
         .text_size(theme::fs_12())
         .text_color(theme::text_muted())
         .child(t!("settings.about_legal").into_owned())
-        .child(about_link(
-            "about-source",
-            t!("settings.source_code"),
-            |cx| super::update_page::open_url(crate::build_info::SOURCE_URL, cx),
-        ))
-        .child(about_link(
-            "about-licenses",
-            t!("settings.licenses"),
-            |_| open_licenses(),
-        ))
-        .into_any_element()
-}
-
-fn about_link(
-    id: &'static str,
-    label: Cow<'static, str>,
-    on_click: impl Fn(&mut App) + 'static,
-) -> AnyElement {
-    let name = label.to_string();
-    div()
-        .id(id)
-        .debug_selector(move || id.to_owned())
-        .a11y(gpui::Role::Link, name)
-        .key_stop()
-        .cursor_pointer()
-        .text_color(theme::signal())
-        .hover(Styled::underline)
-        .child(label.into_owned())
-        .on_click(move |_, _, cx| on_click(cx))
+        .child(
+            crate::components::Link::new("about-source", t!("settings.source_code").into_owned())
+                .key_stop()
+                .on_click(|_, _, cx| {
+                    super::update_page::open_url(crate::build_info::SOURCE_URL, cx);
+                }),
+        )
+        .child(
+            crate::components::Link::new("about-licenses", t!("settings.licenses").into_owned())
+                .key_stop()
+                .on_click(|_, _, _| open_licenses()),
+        )
         .into_any_element()
 }
 
@@ -3052,13 +3034,8 @@ pub(super) fn choice_with<T: Copy + PartialEq + 'static>(
                 if mods.modified() {
                     return;
                 }
-                let last = appliers.len().saturating_sub(1);
-                let to = match key {
-                    "up" => at.saturating_sub(1),
-                    "down" => (at + 1).min(last),
-                    "home" => 0,
-                    "end" => last,
-                    _ => return,
+                let Some(to) = crate::components::dropdown::step(at, appliers.len(), key) else {
+                    return;
                 };
                 cx.stop_propagation();
                 if to != at
@@ -3097,6 +3074,7 @@ pub(super) fn choice_with<T: Copy + PartialEq + 'static>(
     if !open {
         return div().child(button).into_any_element();
     }
+    let count = options.len();
     let rows: std::rc::Rc<Vec<(T, SharedString)>> = std::rc::Rc::new(
         options
             .iter()
@@ -3111,51 +3089,31 @@ pub(super) fn choice_with<T: Copy + PartialEq + 'static>(
             let font = fonts.as_ref().and_then(|font| font(ix));
             let workspace = workspace.clone();
             let pick = pick.clone();
-            div()
-                .id((id, ix))
-                .debug_selector(move || format!("{id}-{ix}"))
-                .a11y(gpui::Role::ListBoxOption, label.clone())
-                .aria_selected(on)
-                .aria_position_in_set(ix)
-                // Keep row height fixed when the list scrolls.
-                .flex_none()
-                .h(theme::h_ctl())
-                .pl(theme::s_8())
-                .pr(theme::s_16())
-                .flex()
-                .items_center()
-                .gap(theme::s_8())
-                .rounded(theme::r_4())
-                .cursor_pointer()
-                .hover(|s| s.bg(theme::wash()))
-                // Keyboard cursor.
-                .when(cursor == Some(ix), |d| d.bg(theme::wash_strong()))
-                .when(on, |d| d.font_weight(theme::FW_STRONG))
-                .child(
-                    svg()
-                        .path(Icon::Check.path())
-                        .flex_none()
-                        .size(theme::icon())
-                        .text_color(if on { theme::signal() } else { theme::clear() }),
-                )
-                .child(match font {
+            crate::components::DropdownOption::new((id, ix), label.clone())
+                .selector(format!("{id}-{ix}"))
+                .selected(on)
+                .highlighted(cursor == Some(ix))
+                .position(ix, count)
+                .map(|row| match font {
                     // Font list: the name and a sample, both in that font.
-                    Some(font) => div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(theme::s_16())
-                        .font_family(font)
-                        .child(div().min_w_0().truncate().child(label))
-                        .child(
-                            div()
-                                .flex_none()
-                                .text_color(theme::text_subtle())
-                                .child(t!("settings.font_sample").into_owned()),
-                        ),
-                    None => div().child(label),
+                    Some(font) => row.content(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(theme::s_16())
+                            .font_family(font)
+                            .child(div().min_w_0().truncate().child(label))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_color(theme::text_subtle())
+                                    .child(t!("settings.font_sample").into_owned()),
+                            ),
+                    ),
+                    None => row,
                 })
                 .on_click(move |_, _, cx| {
                     pick(value, cx);
@@ -3163,7 +3121,6 @@ pub(super) fn choice_with<T: Copy + PartialEq + 'static>(
                 })
         }
     };
-    let count = options.len();
     let row = std::rc::Rc::new(row);
     let list_scroll = ui.list_scroll.clone();
     // At least as wide as its button, like a Windows combo box, so the edges it is lined up with
@@ -3179,12 +3136,14 @@ pub(super) fn choice_with<T: Copy + PartialEq + 'static>(
         let row = std::rc::Rc::clone(&row);
         let list = if long {
             // Only the rows in view are built, each in its own font.
-            let height = (theme::h_ctl() * count as f32).min(dropdown_max_h() - theme::s_8());
+            let height = (theme::h_ctl_md() * count as f32).min(dropdown_max_h() - theme::s_8());
             div()
                 .w(font_list_w())
                 .child(
                     uniform_list((id, usize::MAX - 3), count, move |range, _, _| {
-                        range.map(|ix| row(ix)).collect::<Vec<_>>()
+                        range
+                            .map(|ix| row(ix).into_any_element())
+                            .collect::<Vec<_>>()
                     })
                     .track_scroll(&list_scroll)
                     .h(height),
@@ -3194,29 +3153,14 @@ pub(super) fn choice_with<T: Copy + PartialEq + 'static>(
             div()
                 .flex()
                 .flex_col()
-                .gap(theme::s_2())
                 .children((0..count).map(|ix| row(ix)))
                 .into_any_element()
         };
-        div()
-            .id((id, usize::MAX - 1))
-            .role(gpui::Role::ListBox)
-            .aria_size_of_set(count)
-            .occlude()
+        crate::components::Dropdown::new((id, usize::MAX - 1), count)
+            .scrolls(!long)
             .max_h(dropdown_max_h())
-            .when(!long, gpui::StatefulInteractiveElement::overflow_y_scroll)
             .min_w(min_w)
-            .p(theme::s_4())
-            .rounded(theme::r_8())
-            .bg(theme::overlay())
-            .shadow(theme::elev_2())
-            .ui_font()
-            .text_size(theme::fs_14())
-            .text_color(theme::text())
             .child(list)
-            .with_animation((id, usize::MAX - 2), anim(), |el, t| {
-                crate::motion::slide_in(el, t, 0., -ANIM_SLIDE)
-            })
             .into_any_element()
     }));
     let scrim = deferred(
@@ -4817,7 +4761,7 @@ fn hue_strip() -> impl IntoElement {
         }))
 }
 
-/// Switch: accent track with the thumb on the right when on. The one just clicked animates its thumb and color.
+/// A settings row's switch (the Switch component), a Tab stop, setting `toggle` when flipped.
 pub(crate) fn switch(
     id: &'static str,
     on: bool,
@@ -4845,95 +4789,11 @@ fn switch_with(
     toggle: impl Fn(&mut Settings) + 'static,
     (stop, claim): (bool, bool),
 ) -> AnyElement {
-    // Track inner width is 32 (40 minus border and padding) and the thumb is 14, so it travels 18.
-    const TRAVEL: f32 = 18.;
-    let track_color = |on: bool| {
-        if on {
-            theme::signal()
-        } else {
-            theme::wash_strong()
-        }
-    };
-    let thumb_color = |on: bool| {
-        if on {
-            theme::on_signal()
-        } else {
-            theme::text_muted()
-        }
-    };
-    let playing = LAST_TOGGLE
-        .get()
-        .filter(|(last, _)| *last == id && crate::motion::enabled())
-        .map(|(_, serial)| serial);
-    // Animation progress 0 to 1; on moves right (0 to 1), off moves left (1 to 0).
-    let place = move |t: f32| if on { t } else { 1. - t };
-    let thumb = div()
-        .size(crate::theme::scaled_px(14.))
-        .rounded(theme::R_FULL);
-    let thumb = match playing {
-        Some(serial) => thumb
-            .with_animation(
-                ("switch-thumb", serial),
-                crate::motion::fast(),
-                move |el, t| {
-                    let at = place(t);
-                    el.ml(px(TRAVEL * at)).bg(theme::blend(
-                        thumb_color(false),
-                        thumb_color(true),
-                        at,
-                    ))
-                },
-            )
-            .into_any_element(),
-        None => thumb
-            .ml(px(if on { TRAVEL } else { 0. }))
-            .bg(thumb_color(on))
-            .into_any_element(),
-    };
-    let track = div()
-        .id(id)
-        .a11y_switch(on)
-        .when(stop, KeyStop::key_stop)
-        .when(
-            claim,
-            gpui::StatefulInteractiveElement::aria_active_descendant,
-        )
-        .debug_selector(|| id.to_owned())
-        .w(crate::theme::scaled_px(40.))
-        .h(crate::theme::scaled_px(20.))
-        .flex()
-        .items_center()
-        .px(crate::theme::scaled_px(3.))
-        .rounded(theme::R_FULL)
-        .cursor_pointer()
-        .border_1()
-        .border_color(if on {
-            theme::clear()
-        } else {
-            theme::line_strong()
-        })
-        .child(thumb)
-        .on_click(move |_, _, cx| {
-            let serial = LAST_TOGGLE.get().map_or(0, |(_, serial)| serial + 1);
-            LAST_TOGGLE.set(Some((id, serial)));
-            set(cx, &toggle);
-        });
-    match playing {
-        Some(serial) => track
-            .with_animation(
-                ("switch-track", serial),
-                crate::motion::fast(),
-                move |el, t| {
-                    el.bg(theme::blend(
-                        track_color(false),
-                        track_color(true),
-                        place(t),
-                    ))
-                },
-            )
-            .into_any_element(),
-        None => track.bg(track_color(on)).into_any_element(),
-    }
+    crate::components::Switch::new(id, on)
+        .when(stop, crate::components::Switch::key_stop)
+        .claim(claim)
+        .on_toggle(move |_, _, cx| set(cx, &toggle))
+        .into_any_element()
 }
 
 /// "Remember view for each folder": the switch, and next to it a way to forget every folder.

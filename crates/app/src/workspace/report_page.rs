@@ -21,7 +21,6 @@ use super::settings_panel::expander;
 use super::update_page::{button, open_url};
 use crate::assets::Icon;
 use crate::build_info;
-use crate::keynav::KeyStop as _;
 use crate::settings::{Settings, SettingsStore};
 use crate::theme;
 
@@ -571,7 +570,7 @@ pub(super) fn report_card(
                 .py(theme::s_8())
                 .rounded(theme::r_8())
                 .bg(theme::wash())
-                .font_family("Cascadia Mono")
+                .font_family(theme::MONO_FONT)
                 .text_size(theme::fs_12())
                 .text_color(theme::text_muted())
                 .child(SharedString::from(preview)),
@@ -632,39 +631,10 @@ pub(super) fn check_row(
     on: bool,
     toggle: impl Fn(&mut App) + 'static,
 ) -> gpui::AnyElement {
-    use crate::a11y::A11yExt as _;
-    div()
-        .id(id)
-        .debug_selector(move || id.to_owned())
-        .a11y(gpui::Role::CheckBox, label.to_string())
+    crate::components::Checkbox::new(id, label.into_owned(), on)
         .key_stop()
-        .aria_toggled(crate::a11y::toggled(on))
-        .flex()
-        .items_center()
-        .gap(theme::s_8())
-        .cursor_pointer()
         .text_size(theme::fs_13())
-        .child(
-            div()
-                .size(theme::icon())
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .rounded(theme::r_4())
-                .border_1()
-                .when(on, |d| {
-                    d.bg(theme::signal()).border_color(theme::signal()).child(
-                        svg()
-                            .path(Icon::Check.path())
-                            .size(theme::icon_sm())
-                            .text_color(theme::on_signal()),
-                    )
-                })
-                .when(!on, |d| d.border_color(theme::line_strong())),
-        )
-        .child(label.into_owned())
-        .on_click(move |_, _, cx| toggle(cx))
+        .on_toggle(move |_, _, cx| toggle(cx))
         .into_any_element()
 }
 

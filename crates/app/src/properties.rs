@@ -2220,8 +2220,9 @@ fn check_box(state: Tri) -> gpui::Div {
         .rounded(theme::r_4())
         .border_1()
         .when(on, |d| d.bg(theme::signal()).border_color(theme::signal()))
+        // The check box's edge; the paper's fill keeps it readable over the card.
         .when(!on, |d| {
-            d.bg(theme::surface()).border_color(theme::text_subtle())
+            d.bg(theme::surface()).border_color(theme::line_strong())
         })
         .children(match state {
             Tri::On => Some(

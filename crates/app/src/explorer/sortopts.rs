@@ -356,9 +356,10 @@ fn choice_row(
         .flex_none()
         .items_center()
         .gap(theme::s_8())
-        .h(theme::h_ctl())
+        // A menu row's height and corners: the flyout's choices are rows of a short list.
+        .h(theme::h_ctl_md())
         .px(theme::s_8())
-        .rounded(theme::r_4())
+        .rounded(theme::r_8())
         .cursor_pointer()
         .hover(|s| s.bg(theme::wash()))
         .child(

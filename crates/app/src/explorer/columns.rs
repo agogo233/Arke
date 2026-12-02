@@ -410,7 +410,7 @@ impl Explorer {
                     .id(("parent-col", ix))
                     .debug_selector(move || format!("parent-row-{ix}"))
                     .when(cut, |d| {
-                        d.tooltip(super::view::tooltip(SharedString::from(&*entry.name)))
+                        d.tooltip(crate::workspace::tooltip(SharedString::from(&*entry.name)))
                     })
                     .relative()
                     .h(parent_row_h)
@@ -506,7 +506,7 @@ impl Explorer {
                 let row = div()
                     .id(("parent-drive", ix))
                     .debug_selector(move || format!("parent-drive-{ix}"))
-                    .when(cut, |d| d.tooltip(super::view::tooltip(tip)))
+                    .when(cut, |d| d.tooltip(crate::workspace::tooltip(tip)))
                     .relative()
                     .h(row_h)
                     .px(theme::s_8())
@@ -880,13 +880,13 @@ fn parent_failed(column: Div, dir: &Path, reason: &str) -> AnyElement {
 fn parent_empty(column: Div, dir: &Path) -> AnyElement {
     let state = if super::view::lists_shares(Some(dir)) {
         Explorer::empty_state(
-            crate::assets::tinted(Icon::NetDrive, theme::scaled_px(40.), theme::text_muted()),
+            crate::assets::tinted(Icon::NetDrive, theme::icon_empty(), theme::text_subtle()),
             t!("list.no_shares").into_owned(),
             None,
         )
     } else {
         Explorer::empty_state(
-            super::kind_icon(FileKind::Folder, theme::scaled_px(40.)),
+            super::kind_icon(FileKind::Folder, theme::icon_empty()),
             t!("list.empty").into_owned(),
             None,
         )

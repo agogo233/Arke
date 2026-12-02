@@ -331,7 +331,7 @@ fn section_text(title: Cow<'static, str>, desc: Cow<'static, str>) -> AnyElement
         .flex()
         .flex_col()
         .gap(theme::s_2())
-        .child(div().text_size(theme::fs_13()).child(title.into_owned()))
+        .child(div().text_size(theme::fs_14()).child(title.into_owned()))
         .child(
             div()
                 .text_size(theme::fs_12())

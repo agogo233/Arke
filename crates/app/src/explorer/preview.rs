@@ -3086,6 +3086,8 @@ impl Explorer {
     /// Document zoom chip ("150%"), shown only while zoomed; a click goes back to 100%. Images
     /// have their own.
     fn doc_zoom_chip(&self, preview: &Preview, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // A button on its own: its tooltip below it, as in a bar.
+        use crate::workspace::TooltipBelowExt as _;
         if self.previewer.zoom.doc == DOC_ZOOM_NORMAL
             || matches!(
                 preview.body,
@@ -3111,7 +3113,7 @@ impl Explorer {
                     .rounded(theme::R_FULL)
                     .cursor_pointer()
                     .hover(|s| s.bg(theme::wash_strong()).text_color(theme::text()))
-                    .tooltip(super::tooltip(tip))
+                    .tooltip_below(tip)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.reset_doc_zoom(cx);
                     }))
@@ -3248,6 +3250,7 @@ impl Explorer {
     /// Image zoom chip: "Fit · 38%" or the zoom level; a click switches between fit and actual
     /// size, like a click on the image.
     fn zoom_chip(&self, width: u32, height: u32, scale: f32, cx: &mut Context<Self>) -> AnyElement {
+        use crate::workspace::TooltipBelowExt as _;
         let actual = actual_size(width, height, scale);
         let label = if self.previewer.zoom.on {
             format!("{:.0}%", self.previewer.zoom.scale * 100.)
@@ -3278,7 +3281,7 @@ impl Explorer {
                     .rounded(theme::R_FULL)
                     .cursor_pointer()
                     .hover(|s| s.bg(theme::wash_strong()).text_color(theme::text()))
-                    .tooltip(super::tooltip(tip))
+                    .tooltip_below(tip)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         let view = this.previewer.zoom.view.get();
                         this.toggle_zoom(view.center(), window.scale_factor(), cx);
@@ -3293,6 +3296,8 @@ impl Explorer {
     /// Open, Open with, Show in folder (search results) and Close. A name too long for the bar
     /// shows whole on hover.
     fn quick_look_header(&self, preview: &Preview, cx: &mut Context<Self>) -> impl IntoElement {
+        // The title bar is a horizontal bar: its tooltips go below what they explain.
+        use crate::workspace::TooltipBelowExt as _;
         let name = SharedString::from(arke_core::tree::leaf(&preview.entry.name).to_owned());
         let is_dir = preview.entry.is_dir_like();
         div()
@@ -3315,7 +3320,7 @@ impl Explorer {
                             .id("ql-name")
                             .truncate()
                             .font_weight(theme::FW_STRONG)
-                            .tooltip(super::tooltip(name.clone()))
+                            .tooltip_below(name.clone())
                             .child(name),
                     )
                     .child(

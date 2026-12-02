@@ -21,7 +21,7 @@ use gpui::{
 };
 use rust_i18n::t;
 
-use super::{LAST_TOGGLE, Workspace};
+use super::Workspace;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::text_input::{InputEvent, TextInput};
@@ -595,7 +595,7 @@ impl Workspace {
         };
         page.category = hit.page;
         page.dropdown = None;
-        LAST_TOGGLE.set(None);
+        crate::components::Switch::settle();
         page.scroll.set_offset(point(px(0.), px(0.)));
         page.search.jumps += 1;
         page.search.flash = (!hit.whole_page).then(|| Flash {

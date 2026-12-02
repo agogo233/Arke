@@ -34,6 +34,7 @@ use super::tabdrag::PlaceRow;
 use super::{DraggedTab, Tab, Workspace};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::components::{IconButton, IconButtonSize};
 use crate::explorer::{DraggedFiles, Explorer, drop_external_into, drop_into, kind_icon};
 use crate::place_names::share_label;
 use crate::settings::{FAVORITES_MAX, PinSlot, SettingsStore, SidebarSection};
@@ -1238,47 +1239,33 @@ pub(super) fn tab_layout_button(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
     use crate::settings::TabLayout;
-    div()
-        .id("toggle-tab-layout")
-        .a11y_button(if horizontal {
-            t!("sidebar.tabs_to_side")
+    let tip = if horizontal {
+        t!("sidebar.tabs_to_side")
+    } else {
+        t!("sidebar.tabs_to_top")
+    }
+    .to_string();
+    IconButton::new(
+        "toggle-tab-layout",
+        if horizontal {
+            Icon::TabsSide
         } else {
-            t!("sidebar.tabs_to_top")
-        })
-        .size(theme::s_24())
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .rounded(theme::r_4())
-        .cursor_pointer()
-        .hover(|s| s.bg(theme::wash_strong()))
-        .child(
-            svg()
-                .path(if horizontal {
-                    Icon::TabsSide.path()
-                } else {
-                    Icon::TabsTop.path()
-                })
-                .size(theme::icon())
-                .text_color(theme::text_subtle()),
-        )
-        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-            let layout = if horizontal {
-                TabLayout::Vertical
-            } else {
-                TabLayout::Horizontal
-            };
-            SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.tab_layout = layout, cx));
-        }))
-        .tooltip_below(
-            if horizontal {
-                t!("sidebar.tabs_to_side")
-            } else {
-                t!("sidebar.tabs_to_top")
-            }
-            .to_string(),
-        )
+            Icon::TabsTop
+        },
+        tip.clone(),
+    )
+    .size(IconButtonSize::Compact)
+    .icon_color(theme::text_subtle())
+    .into_div()
+    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+        let layout = if horizontal {
+            TabLayout::Vertical
+        } else {
+            TabLayout::Horizontal
+        };
+        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.tab_layout = layout, cx));
+    }))
+    .tooltip_below(tip)
 }
 
 /// Sidebar label of a saved remote location: the folder and its server, or just the server.
@@ -1324,27 +1311,18 @@ pub(super) fn place_default_name(
 
 /// Button next to the Network header: opens Arke's "Add network location" dialog.
 fn map_drive_button(cx: &mut Context<Workspace>) -> impl IntoElement + use<> {
-    div()
-        .id("map-network-drive")
-        .a11y_button(t!("sidebar.add_location"))
-        .size(theme::s_24())
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .rounded(theme::r_4())
-        .cursor_pointer()
-        .hover(|s| s.bg(theme::wash_strong()))
-        .child(
-            svg()
-                .path(Icon::Plus.path())
-                .size(theme::icon())
-                .text_color(theme::text_subtle()),
-        )
-        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-            this.run_sidebar_action(SidebarAction::MapDrive, window, cx);
-        }))
-        .tooltip_below(t!("sidebar.add_location"))
+    IconButton::new(
+        "map-network-drive",
+        Icon::Plus,
+        t!("sidebar.add_location").into_owned(),
+    )
+    .size(IconButtonSize::Compact)
+    .icon_color(theme::text_subtle())
+    .into_div()
+    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+        this.run_sidebar_action(SidebarAction::MapDrive, window, cx);
+    }))
+    .tooltip_below(t!("sidebar.add_location"))
 }
 
 /// Placeholder row while a tree node is listing its children.
@@ -1433,12 +1411,6 @@ impl FileDropTarget for gpui::Stateful<gpui::Div> {
                 }
             }))
     }
-}
-
-pub(super) fn tooltip_text(
-    text: String,
-) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
-    move |_, cx| cx.new(|_| Tooltip(text.clone().into())).into()
 }
 
 impl Workspace {
@@ -3052,25 +3024,11 @@ impl Workspace {
     /// It used to be a row of its own above the tabs.
     fn new_tab_button(cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let tip = format!("{} (Ctrl+T)", t!("sidebar.new_tab"));
-        div()
-            .id("new-tab")
-            .debug_selector(|| "new-tab".to_owned())
-            .a11y_button(t!("sidebar.new_tab"))
+        IconButton::new("new-tab", Icon::Plus, t!("sidebar.new_tab").into_owned())
+            .size(IconButtonSize::Compact)
+            .icon_color(theme::text_subtle())
+            .into_div()
             .aria_keyshortcuts("Ctrl+T")
-            .size(theme::s_24())
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .rounded(theme::r_4())
-            .cursor_pointer()
-            .hover(|s| s.bg(theme::wash_strong()))
-            .child(
-                svg()
-                    .path(Icon::Plus.path())
-                    .size(theme::icon())
-                    .text_color(theme::text_subtle()),
-            )
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.open_palette(&super::OpenPalette, window, cx);
             }))
@@ -3212,7 +3170,7 @@ impl Workspace {
             )
             // Not over its own rename box.
             .when(!renamed, |d| {
-                d.tooltip(tooltip_text(
+                d.tooltip(crate::workspace::tooltip(
                     t!("sidebar.tile_tooltip", path = path.display()).to_string(),
                 ))
             });
@@ -3514,7 +3472,8 @@ impl Workspace {
             Some(serial) => glyph
                 .with_animation(
                     ("chev-turn", serial),
-                    crate::motion::enter(),
+                    // A control changing state in place.
+                    crate::motion::fast(),
                     move |s, t| s.with_transformation(turn(t)),
                 )
                 .into_any_element(),
@@ -3718,7 +3677,7 @@ impl Workspace {
             Some(serial) => glyph
                 .with_animation(
                     gpui::ElementId::Name(format!("{id}-chev-{serial}").into()),
-                    crate::motion::enter(),
+                    crate::motion::fast(),
                     move |s, t| s.with_transformation(turn(t)),
                 )
                 .into_any_element(),
@@ -4816,50 +4775,29 @@ impl Workspace {
     }
 
     fn tab_pin_button(ix: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        div()
-            .id(("tab-pin", ix))
-            .a11y_button(t!("sidebar.unpin_tab"))
-            .size(theme::s_20())
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .rounded(theme::r_4())
-            .cursor_pointer()
-            .hover(|s| s.bg(theme::wash_strong()))
-            .child(
-                svg()
-                    .path(Icon::Pin.path())
-                    .size(theme::icon_sm())
-                    .text_color(theme::text_subtle()),
-            )
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                this.toggle_pin(ix, cx);
-            }))
-            .tooltip(crate::workspace::tooltip(
-                t!("sidebar.unpin_tab").to_string(),
-            ))
+        IconButton::new(
+            ("tab-pin", ix),
+            Icon::Pin,
+            t!("sidebar.unpin_tab").into_owned(),
+        )
+        .size(IconButtonSize::Small)
+        .icon_color(theme::text_subtle())
+        .tooltip(crate::workspace::tooltip(
+            t!("sidebar.unpin_tab").to_string(),
+        ))
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            this.toggle_pin(ix, cx);
+        }))
     }
-
     fn tab_close_button(ix: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        div()
-            .id(("tab-close", ix))
-            .a11y_button(t!("sidebar.close_tab"))
-            .size(theme::s_20())
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .rounded(theme::r_4())
-            .cursor_pointer()
-            .hover(|s| s.bg(theme::wash_strong()))
-            .child(
-                svg()
-                    .path(Icon::Close.path())
-                    .size(theme::icon_sm())
-                    .text_color(theme::text_subtle()),
-            )
+        IconButton::new(("tab-close", ix), Icon::Close, t!("sidebar.close_tab").into_owned())
+            .size(IconButtonSize::Small)
+            .icon_color(theme::text_subtle())
+            // Every icon-only button says what it does, as the pin beside it does.
+            .tooltip(crate::workspace::tooltip(
+                t!("sidebar.close_tab").to_string(),
+            ))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.close_tab(ix, window, cx);
@@ -5042,7 +4980,7 @@ impl Workspace {
             // A tab's title is only the folder's name (cut off in a narrow tab): the full path is
             // on hover, in the sidebar and on the strip alike.
             .when_some(Self::tip_of(tab, &pages, cx), |d, tip| {
-                d.aria_description(tip.clone()).tooltip(tooltip_text(tip))
+                d.aria_description(tip.clone()).tooltip(crate::workspace::tooltip(tip))
             });
         let row = row.on_drag(
             DraggedTab {
