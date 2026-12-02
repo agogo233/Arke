@@ -1676,6 +1676,54 @@ settings.date_thisyear:
   es: Este año
   pt-BR: Este ano
   ja: 今年
+settings.date_last1hour:
+  en: "Last hour"
+  zh-TW: "最近一小時"
+  zh-CN: "最近一小时"
+  de: Letzte Stunde
+  es: Última hora
+  pt-BR: Última hora
+  ja: 過去1時間
+settings.date_last3hours:
+  en: "Last 3 hours"
+  zh-TW: "最近 3 小時"
+  zh-CN: "最近3小时"
+  de: Letzte 3 Stunden
+  es: Últimas 3 horas
+  pt-BR: Últimas 3 horas
+  ja: 過去3時間
+settings.date_last24hours:
+  en: "Last 24 hours"
+  zh-TW: "最近 24 小時"
+  zh-CN: "最近24小时"
+  de: Letzte 24 Stunden
+  es: Últimas 24 horas
+  pt-BR: Últimas 24 horas
+  ja: 過去24時間
+settings.date_last7days:
+  en: "Last 7 days"
+  zh-TW: "最近 7 天"
+  zh-CN: "最近7天"
+  de: Letzte 7 Tage
+  es: Últimos 7 días
+  pt-BR: Últimos 7 dias
+  ja: 過去7日間
+settings.date_last30days:
+  en: "Last 30 days"
+  zh-TW: "最近 30 天"
+  zh-CN: "最近30天"
+  de: Letzte 30 Tage
+  es: Últimos 30 días
+  pt-BR: Últimos 30 dias
+  ja: 過去30日間
+settings.date_last90days:
+  en: "Last 90 days"
+  zh-TW: "最近 90 天"
+  zh-CN: "最近90天"
+  de: Letzte 90 Tage
+  es: Últimos 90 días
+  pt-BR: Últimos 90 dias
+  ja: 過去90日間
 settings.attr_readonly:
   en: "Read-only"
   zh-TW: "唯讀"

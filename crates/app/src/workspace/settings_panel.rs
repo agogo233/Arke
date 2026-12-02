@@ -3914,6 +3914,12 @@ fn color_rules_section(
                         }
                         RuleField::Date => {
                             r.date = match v {
+                                6 => arke_core::color_rule::ColorRuleDate::Last1Hour,
+                                7 => arke_core::color_rule::ColorRuleDate::Last3Hours,
+                                8 => arke_core::color_rule::ColorRuleDate::Last24Hours,
+                                9 => arke_core::color_rule::ColorRuleDate::Last7Days,
+                                10 => arke_core::color_rule::ColorRuleDate::Last30Days,
+                                11 => arke_core::color_rule::ColorRuleDate::Last90Days,
                                 1 => arke_core::color_rule::ColorRuleDate::Today,
                                 2 => arke_core::color_rule::ColorRuleDate::Yesterday,
                                 3 => arke_core::color_rule::ColorRuleDate::ThisWeek,
@@ -3942,15 +3948,19 @@ fn color_rules_section(
             arke_core::color_rule::ColorRuleSize::M100To1Gb => 8,
             arke_core::color_rule::ColorRuleSize::Any => 6,
         };
-        // Legacy rolling values (last 7/30/90 days) keep their stored band at match
-        // time but fall back to "any time" in the calendar-only dropdown.
         let date_value = match rule.date {
             arke_core::color_rule::ColorRuleDate::Today => 1,
             arke_core::color_rule::ColorRuleDate::Yesterday => 2,
             arke_core::color_rule::ColorRuleDate::ThisWeek => 3,
             arke_core::color_rule::ColorRuleDate::ThisMonth => 4,
             arke_core::color_rule::ColorRuleDate::ThisYear => 5,
-            _ => 0,
+            arke_core::color_rule::ColorRuleDate::Last1Hour => 6,
+            arke_core::color_rule::ColorRuleDate::Last3Hours => 7,
+            arke_core::color_rule::ColorRuleDate::Last24Hours => 8,
+            arke_core::color_rule::ColorRuleDate::Last7Days => 9,
+            arke_core::color_rule::ColorRuleDate::Last30Days => 10,
+            arke_core::color_rule::ColorRuleDate::Last90Days => 11,
+            arke_core::color_rule::ColorRuleDate::Any => 0,
         };
         rows.push(card(
             Icon::Theme,
@@ -3999,8 +4009,14 @@ fn color_rules_section(
             (3, t!("settings.size_gt10mb")),
             (4, t!("settings.size_gt100mb")),
         ];
-        let date_opts: [(usize, Cow<'static, str>); 6] = [
+        let date_opts: [(usize, Cow<'static, str>); 12] = [
             (0, t!("settings.date_any")),
+            (6, t!("settings.date_last1hour")),
+            (7, t!("settings.date_last3hours")),
+            (8, t!("settings.date_last24hours")),
+            (9, t!("settings.date_last7days")),
+            (10, t!("settings.date_last30days")),
+            (11, t!("settings.date_last90days")),
             (1, t!("settings.date_today")),
             (2, t!("settings.date_yesterday")),
             (3, t!("settings.date_thisweek")),

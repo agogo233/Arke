@@ -10,6 +10,7 @@ use crate::index_query::Clock;
 use crate::time::{civil_from_days, days_from_civil};
 
 const DAY: i64 = 86_400;
+const HOUR: i64 = 3_600;
 const MB: u64 = 1_048_576;
 const GB: u64 = 1_073_741_824;
 
@@ -69,6 +70,12 @@ pub enum ColorRuleDate {
     Last30Days,
     /// Written within the last 90 days.
     Last90Days,
+    /// Written within the last hour.
+    Last1Hour,
+    /// Written within the last 3 hours.
+    Last3Hours,
+    /// Written within the last 24 hours.
+    Last24Hours,
     /// Written on the local calendar day of "now".
     Today,
     /// Written on the local calendar day before "now".
@@ -256,6 +263,9 @@ pub fn size_matches(size: ColorRuleSize, bytes: u64) -> bool {
 pub fn date_matches(date: ColorRuleDate, modified: Option<SystemTime>, clock: Clock) -> bool {
     match date {
         ColorRuleDate::Any => return true,
+        ColorRuleDate::Last1Hour => return rolling_hours(modified, clock, 1),
+        ColorRuleDate::Last3Hours => return rolling_hours(modified, clock, 3),
+        ColorRuleDate::Last24Hours => return rolling_hours(modified, clock, 24),
         ColorRuleDate::Last7Days => return rolling_modified(modified, clock, 7),
         ColorRuleDate::Last30Days => return rolling_modified(modified, clock, 30),
         ColorRuleDate::Last90Days => return rolling_modified(modified, clock, 90),
@@ -273,6 +283,18 @@ pub fn date_matches(date: ColorRuleDate, modified: Option<SystemTime>, clock: Cl
 /// unknown time, or a "now" so old the cutoff underflows, never matches.
 fn rolling_modified(modified: Option<SystemTime>, clock: Clock, days: i64) -> bool {
     let Some(cutoff) = clock.now.checked_sub(days * DAY) else {
+        return false;
+    };
+    let Some(secs) = modified_secs(modified) else {
+        return false;
+    };
+    secs >= cutoff
+}
+
+/// The last-write time within a rolling window of `hours` before "now". Like
+/// [`rolling_modified`], an unknown time or an underflowing "now" never matches.
+fn rolling_hours(modified: Option<SystemTime>, clock: Clock, hours: i64) -> bool {
+    let Some(cutoff) = clock.now.checked_sub(hours * HOUR) else {
         return false;
     };
     let Some(secs) = modified_secs(modified) else {
@@ -440,6 +462,10 @@ mod tests {
             let secs = 1_000_000_000 - d * DAY;
             Some(SystemTime::UNIX_EPOCH + Duration::from_secs(secs as u64))
         };
+        let hours_ago = |h: i64| {
+            let secs = 1_000_000_000 - h * HOUR;
+            Some(SystemTime::UNIX_EPOCH + Duration::from_secs(secs as u64))
+        };
         assert!(date_matches(ColorRuleDate::Last7Days, days_ago(3), clock));
         assert!(!date_matches(ColorRuleDate::Last7Days, days_ago(8), clock));
         assert!(date_matches(ColorRuleDate::Last7Days, days_ago(-2), clock));
@@ -456,6 +482,15 @@ mod tests {
                 utc_offset: 0
             }
         ));
+        // Hour-level rolling windows.
+        assert!(date_matches(ColorRuleDate::Last1Hour, hours_ago(0), clock));
+        assert!(!date_matches(ColorRuleDate::Last1Hour, hours_ago(2), clock));
+        assert!(date_matches(ColorRuleDate::Last3Hours, hours_ago(2), clock));
+        assert!(!date_matches(ColorRuleDate::Last3Hours, hours_ago(4), clock));
+        assert!(date_matches(ColorRuleDate::Last24Hours, hours_ago(23), clock));
+        assert!(!date_matches(ColorRuleDate::Last24Hours, hours_ago(25), clock));
+        assert!(date_matches(ColorRuleDate::Last24Hours, hours_ago(-1), clock));
+        assert!(!date_matches(ColorRuleDate::Last1Hour, None, clock));
     }
 
     #[test]
