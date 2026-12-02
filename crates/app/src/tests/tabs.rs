@@ -2345,7 +2345,7 @@ fn tab_shown(cx: &mut VisualTestContext, ix: usize) -> bool {
 fn many_tabs_leave_the_places_alone(cx: &mut TestAppContext) {
     let (ws, cx) = sidebar_with_tabs(cx, 20, 1000.);
     // Less than a pixel: rounding, not squeezed.
-    assert!(ws.update(cx, |ws, _| ws.places_overflow_for_test()) < gpui::px(1.));
+    assert!(ws.update(cx, |ws, _| ws.sidebar().places_overflow()) < gpui::px(1.));
     assert!(tab_shown(cx, 0) && tab_shown(cx, 2), "the first tabs show");
     assert!(!tab_shown(cx, 19), "the rest scroll");
 }
@@ -2354,7 +2354,7 @@ fn many_tabs_leave_the_places_alone(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_short_window_keeps_three_tabs_then_shrinks_the_places(cx: &mut TestAppContext) {
     let (ws, cx) = sidebar_with_tabs(cx, 20, 520.);
-    assert!(ws.update(cx, |ws, _| ws.places_overflow_for_test()) > gpui::px(0.));
+    assert!(ws.update(cx, |ws, _| ws.sidebar().places_overflow()) > gpui::px(0.));
     for ix in 0..3 {
         assert!(tab_shown(cx, ix), "tab {ix} shows");
     }
@@ -2365,7 +2365,7 @@ fn a_short_window_keeps_three_tabs_then_shrinks_the_places(cx: &mut TestAppConte
 fn few_tabs_and_room_to_spare_scroll_nothing(cx: &mut TestAppContext) {
     let (ws, cx) = sidebar_with_tabs(cx, 3, 1000.);
     // Less than a pixel: rounding, not squeezed.
-    assert!(ws.update(cx, |ws, _| ws.places_overflow_for_test()) < gpui::px(1.));
+    assert!(ws.update(cx, |ws, _| ws.sidebar().places_overflow()) < gpui::px(1.));
     for ix in 0..3 {
         assert!(tab_shown(cx, ix), "tab {ix} shows");
     }
@@ -2429,7 +2429,7 @@ fn open_history_menu(
         ws.open_history_menu_for_test(view, back, gpui::point(gpui::px(100.), gpui::px(40.)), cx);
     });
     cx.run_until_parked();
-    ws.update(cx, |ws, _| ws.history_menu_labels_for_test())
+    ws.update(cx, |ws, _| ws.sidebar().menu_labels())
 }
 
 fn pick_menu_row(ws: &Entity<Workspace>, cx: &mut VisualTestContext, ix: usize) {
@@ -2474,7 +2474,7 @@ fn history_menu_jumps_back_and_keeps_forward_consistent(cx: &mut TestAppContext)
     wait_until(cx, &view, "b", loaded(r"C:\b"));
     assert_eq!(at(cx), Some(p(r"C:\b")));
     assert_eq!(
-        ws.update(cx, |ws, _| ws.history_menu_labels_for_test()),
+        ws.update(cx, |ws, _| ws.sidebar().menu_labels()),
         None,
         "choosing closes the menu"
     );
@@ -2887,7 +2887,7 @@ fn a_history_menu_row_goes_to_its_folder_after_the_history_moved(cx: &mut TestAp
         Some(vec!["b".into(), "src".into(), "src".into()])
     );
     assert_eq!(
-        ws.update(cx, |ws, _| ws.menu_details_for_test()),
+        ws.update(cx, |ws, _| ws.sidebar().menu_details()),
         Some(vec![r"C:\".into(), r"C:\two".into(), r"C:\one".into()])
     );
     // C:\two\src, two steps back when the menu opened.
@@ -2895,10 +2895,7 @@ fn a_history_menu_row_goes_to_its_folder_after_the_history_moved(cx: &mut TestAp
 
     // Meanwhile the pane gets somewhere (a folder that was loading): its menu closes.
     go(&view, cx, r"C:\e");
-    assert_eq!(
-        ws.update(cx, |ws, _| ws.history_menu_labels_for_test()),
-        None
-    );
+    assert_eq!(ws.update(cx, |ws, _| ws.sidebar().menu_labels()), None);
     ws.update_in(cx, |ws, window, cx| {
         ws.run_menu_row_for_test(row, window, cx);
     });
@@ -3104,10 +3101,7 @@ fn a_key_closes_the_menu_with_nothing_focused(cx: &mut TestAppContext) {
     cx.update(gpui::Window::blur);
     cx.simulate_keystrokes("x");
     cx.run_until_parked();
-    assert_eq!(
-        ws.update(cx, |ws, _| ws.history_menu_labels_for_test()),
-        None
-    );
+    assert_eq!(ws.update(cx, |ws, _| ws.sidebar().menu_labels()), None);
 }
 
 /// Keys close the open menu (its rows name tabs and folders a key may move), and so does a tab
@@ -3122,10 +3116,7 @@ fn menus_close_on_keys_and_when_the_tabs_change(cx: &mut TestAppContext) {
     assert!(open_history_menu(&ws, &view, cx, true).is_some());
     cx.simulate_keystrokes("backspace");
     cx.run_until_parked();
-    assert_eq!(
-        ws.update(cx, |ws, _| ws.history_menu_labels_for_test()),
-        None
-    );
+    assert_eq!(ws.update(cx, |ws, _| ws.sidebar().menu_labels()), None);
 
     open_tabs(&ws, cx, &[r"C:\c"]);
     // The tab menu of the second tab, then a tab closes before a row is chosen.
@@ -3133,10 +3124,7 @@ fn menus_close_on_keys_and_when_the_tabs_change(cx: &mut TestAppContext) {
     assert!(ws.update(cx, |ws, _| ws.menu_row_for_test(0)).is_some());
     ws.update_in(cx, |ws, window, cx| ws.close_tab(0, window, cx));
     cx.run_until_parked();
-    assert_eq!(
-        ws.update(cx, |ws, _| ws.history_menu_labels_for_test()),
-        None
-    );
+    assert_eq!(ws.update(cx, |ws, _| ws.sidebar().menu_labels()), None);
     assert!(
         ws.update(cx, |ws, _| ws.menu_row_for_test(0)).is_none(),
         "no stale row to choose"
@@ -4015,7 +4003,7 @@ fn the_active_tab_highlight_travels_to_the_new_tab(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(active(&ws, cx), 0, "the switch itself is at once");
     let from = ws
-        .update(cx, |ws, _| ws.tab_glide_for_test())
+        .update(cx, |ws, _| ws.sidebar().tab_glide())
         .expect("the highlight travels");
     assert!(
         (from.top() - was.top()).abs() < gpui::px(0.5)
@@ -4029,7 +4017,7 @@ fn the_active_tab_highlight_travels_to_the_new_tab(cx: &mut TestAppContext) {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     assert_eq!(
-        ws.update(cx, |ws, _| ws.tab_glide_for_test()),
+        ws.update(cx, |ws, _| ws.sidebar().tab_glide()),
         None,
         "animations off: it is simply there"
     );

@@ -2,6 +2,11 @@
 
 use super::*;
 
+use crate::explorer::drop_policy::{Allowed, Choice, Offers, Role, Target, Transfer};
+
+/// A folder row of the list, as a place to let go on.
+const ROW: Target = Target::Folder(Role::ListRow);
+
 #[gpui::test]
 fn dragging_files_out_of_the_window_hands_them_to_windows(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, point, px};
@@ -38,6 +43,11 @@ fn dragging_files_out_of_the_window_hands_them_to_windows(cx: &mut TestAppContex
     assert_eq!(
         *shell.dragged_out.lock(),
         [vec![PathBuf::from(r"C:\o\b.txt")]]
+    );
+    // Files from a list are offered as a copy, a move or shortcuts, as the drop policy says.
+    assert_eq!(
+        *shell.dragged_out_offers.lock(),
+        [crate::shell::DragOffers::ALL]
     );
     assert_eq!(
         *shell.dragged_images.lock(),
@@ -291,7 +301,13 @@ fn drag_selected_files_into_a_folder(cx: &mut TestAppContext) {
     // Dropping on the target folder: same volume, so move.
     let dragged = crate::explorer::DraggedFiles::from_list(view.downgrade(), 2);
     cx.update(|window, cx| {
-        crate::explorer::drop_into(&dragged, PathBuf::from(r"C:\d\target"), window, cx);
+        crate::explorer::drop_for_test(
+            &dragged,
+            ROW,
+            Some(PathBuf::from(r"C:\d\target")),
+            window,
+            cx,
+        );
     });
     wait_shell("move", || !shell.ops().is_empty());
     assert_eq!(
@@ -305,18 +321,27 @@ fn drag_selected_files_into_a_folder(cx: &mut TestAppContext) {
     // Dropping into the source folder or into itself does nothing.
     let folder = crate::explorer::DraggedFiles::from_list(view.downgrade(), 0);
     cx.update(|window, cx| {
-        crate::explorer::drop_into(&dragged, PathBuf::from(r"C:\d"), window, cx);
-        crate::explorer::drop_into(&folder, PathBuf::from(r"C:\d\target\sub"), window, cx);
+        crate::explorer::drop_for_test(&dragged, ROW, Some(PathBuf::from(r"C:\d")), window, cx);
+        crate::explorer::drop_for_test(
+            &folder,
+            ROW,
+            Some(PathBuf::from(r"C:\d\target\sub")),
+            window,
+            cx,
+        );
     });
     cx.run_until_parked();
     assert_eq!(shell.ops().len(), 1);
     // No message: the drop target simply doesn't accept (not highlighted).
     assert!(view.update(cx, |v, _| v.notice.text.clone()).is_none());
-    cx.update(|_, cx| {
-        use crate::explorer::accepts_drop;
-        assert!(!accepts_drop(&folder, Path::new(r"C:\d\target\sub"), cx));
-        assert!(!accepts_drop(&dragged, Path::new(r"C:\d"), cx));
-        assert!(accepts_drop(&dragged, Path::new(r"C:\d\target"), cx));
+    cx.update(|window, cx| {
+        let takes = |dragged: &crate::explorer::DraggedFiles, dest: &str| {
+            crate::explorer::decide_for_test(dragged, ROW, Some(Path::new(dest)), window, cx)
+                .is_some_and(|d| d.accepts)
+        };
+        assert!(!takes(&folder, r"C:\d\target\sub"));
+        assert!(!takes(&dragged, r"C:\d"));
+        assert!(takes(&dragged, r"C:\d\target"));
     });
 }
 
@@ -355,7 +380,7 @@ fn dragging_files_onto_a_tab_switches_to_it_after_a_pause(cx: &mut TestAppContex
     cx.executor().advance_clock(Duration::from_millis(300));
     cx.run_until_parked();
     assert_eq!(ws.update(cx, |ws, _| ws.active), 0);
-    cx.executor().advance_clock(Duration::from_millis(400));
+    cx.executor().advance_clock(Duration::from_millis(600));
     cx.run_until_parked();
     assert_eq!(
         ws.update(cx, |ws, _| ws.active),
@@ -459,8 +484,9 @@ fn alt_drop_asks_what_to_do(cx: &mut TestAppContext) {
         cx.update(|window, cx| {
             view.update(cx, |v, cx| {
                 v.open_drop_menu(
-                    sources,
-                    dest,
+                    crate::explorer::PendingDrop::paths(sources, Some(dest)),
+                    Choice::Transfer(Transfer::Move),
+                    Offers::Transfers(Allowed::ALL),
                     gpui::point(gpui::px(100.), gpui::px(100.)),
                     window,
                     cx,
@@ -516,8 +542,9 @@ fn alt_drop_asks_what_to_do(cx: &mut TestAppContext) {
     cx.update(|window, cx| {
         view.update(cx, |v, cx| {
             v.open_drop_menu(
-                sources.clone(),
-                PathBuf::from(r"C:\d"),
+                crate::explorer::PendingDrop::paths(sources.clone(), Some(PathBuf::from(r"C:\d"))),
+                Choice::Transfer(Transfer::Move),
+                Offers::Transfers(Allowed::ALL),
                 gpui::point(gpui::px(1.), gpui::px(1.)),
                 window,
                 cx,
@@ -525,6 +552,79 @@ fn alt_drop_asks_what_to_do(cx: &mut TestAppContext) {
         });
     });
     assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
+}
+
+/// The drop menu offers only what the drop policy said: a program that only lets its files be
+/// copied gets a copy (and cancel), and the Recycle Bin's menu recycles or deletes permanently,
+/// the permanent delete first while Shift was held.
+#[gpui::test]
+fn the_drop_menu_offers_only_what_the_policy_said(cx: &mut TestAppContext) {
+    use crate::explorer::MenuCommand as C;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\d", vec![dir("target"), file("a.txt", 1)]);
+    fs.insert_many(r"C:\d\target", 1);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\d");
+    wait_until(cx, &view, "load", loaded(r"C:\d"));
+    let sources = vec![PathBuf::from(r"C:\d\a.txt")];
+    let labels = |cx: &mut gpui::VisualTestContext| {
+        view.update(cx, |v, _| {
+            v.context_menu
+                .open
+                .as_ref()
+                .map_or_default(crate::explorer::ContextMenuForTest::labels)
+        })
+    };
+    let open = |cx: &mut gpui::VisualTestContext,
+                dest: Option<PathBuf>,
+                default: Choice,
+                offers: Offers| {
+        let sources = sources.clone();
+        cx.update(|window, cx| {
+            view.update(cx, |v, cx| {
+                v.open_drop_menu(
+                    crate::explorer::PendingDrop::paths(sources, dest),
+                    default,
+                    offers,
+                    gpui::point(gpui::px(100.), gpui::px(100.)),
+                    window,
+                    cx,
+                );
+            });
+        });
+    };
+    // Copy, separator, cancel.
+    open(
+        cx,
+        Some(PathBuf::from(r"C:\d\target")),
+        Choice::Transfer(Transfer::Copy),
+        Offers::Transfers(Allowed::COPY),
+    );
+    assert_eq!(labels(cx).len(), 3, "{:?}", labels(cx));
+    cx.update(|window, cx| view.update(cx, |v, cx| v.run_menu_command(C::DropCancel, window, cx)));
+
+    // The Recycle Bin: delete permanently first (Shift was held), then recycle.
+    open(cx, None, Choice::DeletePermanently, Offers::Deletes);
+    let shown = labels(cx);
+    assert_eq!(shown.len(), 4, "{shown:?}");
+    view.update(cx, |v, _| {
+        let menu = v.context_menu.open.as_ref().expect("the drop menu");
+        assert_eq!(
+            crate::explorer::ContextMenuForTest::commands(menu)[..2],
+            [C::DropDelete, C::DropRecycle]
+        );
+    });
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| v.run_menu_command(C::DropRecycle, window, cx));
+    });
+    wait_shell("recycle", || !shell.ops().is_empty());
+    assert_eq!(
+        shell.ops()[0],
+        FileOp::Delete {
+            paths: sources.clone(),
+            recycle: true,
+        }
+    );
 }
 
 /// Dragging with the right button and dropping on a folder asks (move, copy, shortcut, cancel)
@@ -583,7 +683,9 @@ fn right_button_drag_asks_what_to_do_on_drop(cx: &mut TestAppContext) {
                 .open
                 .as_ref()
                 .map_or_default(crate::explorer::ContextMenuForTest::labels),
-            v.pending_drop.clone(),
+            v.pending_drop
+                .as_ref()
+                .map(|p| (p.sources.clone(), p.dest.clone())),
         )
     });
     // Same volume, so Move comes first; then copy, shortcut, separator, cancel.
@@ -593,7 +695,7 @@ fn right_button_drag_asks_what_to_do_on_drop(cx: &mut TestAppContext) {
         pending,
         Some((
             vec![PathBuf::from(r"C:\rd\a.txt")],
-            PathBuf::from(r"C:\rd\sub")
+            Some(PathBuf::from(r"C:\rd\sub"))
         ))
     );
     assert!(shell.ops().is_empty(), "nothing happens before choosing");
@@ -750,7 +852,7 @@ fn a_drop_into_a_folder_the_path_bar_opened_takes_the_dragged_file(cx: &mut Test
             cx,
         );
     });
-    cx.executor().advance_clock(crate::spring::DELAY);
+    cx.executor().advance_clock(crate::spring::SPRING_DELAY);
     cx.run_until_parked();
     wait_until(cx, &view, "the spring-loaded folder", loaded(r"C:\r\1\2"));
     cx.run_until_parked();
@@ -791,7 +893,7 @@ fn a_drop_into_a_folder_a_tab_shows_takes_the_dragged_file(cx: &mut TestAppConte
     pick_up_first_row(&first, cx);
 
     cx.update(|window, cx| ws.update(cx, |ws, cx| ws.spring_hover_for_test(1, true, window, cx)));
-    cx.executor().advance_clock(crate::spring::DELAY);
+    cx.executor().advance_clock(crate::spring::SPRING_DELAY);
     cx.run_until_parked();
     assert_eq!(
         ws.update(cx, |ws, _| ws.active),

@@ -1,6 +1,7 @@
 //! GPUI tests for PDF and Office previews, cloud sync states and the shelf.
 
 use super::*;
+use crate::explorer::drop_policy::{Role, Target};
 use crate::explorer::{PreviewBody, ShelfDrag};
 use crate::shelf::ShelfStore;
 use arke_core::entry::CloudSync;
@@ -432,7 +433,13 @@ fn shelf_collects_items_and_copies_or_moves_them(cx: &mut TestAppContext) {
         }),
     };
     cx.update(|window, cx| {
-        crate::explorer::drop_into(&dragged, PathBuf::from(r"C:\two\sub"), window, cx);
+        crate::explorer::drop_for_test(
+            &dragged,
+            Target::Folder(Role::ListRow),
+            Some(PathBuf::from(r"C:\two\sub")),
+            window,
+            cx,
+        );
     });
     wait_shell("drag copy", || shell.ops().len() == 2);
     assert_eq!(

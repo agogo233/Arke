@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use arke_core::filetype::{FileKind, kind_for_extension};
 use gpui::{
-    AnimationExt, AnyElement, ClickEvent, Context, ExternalPaths, MouseButton, MouseDownEvent,
-    SharedString, Window, div, prelude::*, svg,
+    AnimationExt, AnyElement, ClickEvent, Context, MouseButton, MouseDownEvent, SharedString,
+    Window, div, prelude::*, svg,
 };
 use rust_i18n::t;
 
@@ -20,7 +20,7 @@ use super::Workspace;
 use super::sidebar::{SidebarAction, section_menu};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
-use crate::explorer::{DragPreview, DraggedFiles, ShelfDrag, kind_icon};
+use crate::explorer::{DragPreview, DraggedFiles, ShelfDrag, TakesDrops as _, kind_icon};
 use crate::settings::SidebarSection;
 use crate::shelf::{ShelfItem, ShelfStore};
 use crate::theme;
@@ -102,9 +102,9 @@ impl Workspace {
 
     /// Shows or hides the items; opening rechecks which ones still exist.
     pub(super) fn toggle_shelf(&mut self, cx: &mut Context<Self>) {
-        self.sidebar_ui.shelf_open = !self.sidebar_ui.shelf_open;
-        self.sidebar_ui.shelf_cue.fire();
-        if self.sidebar_ui.shelf_open {
+        self.sidebar.shelf_open = !self.sidebar.shelf_open;
+        self.sidebar.shelf_cue.fire();
+        if self.sidebar.shelf_open {
             let fs = Arc::clone(&self.services.fs);
             ShelfStore::global(cx).update(cx, |s, cx| s.recheck(fs, cx));
         }
@@ -142,11 +142,11 @@ impl Workspace {
     pub(super) fn render_shelf(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let held = ShelfStore::global(cx).read(cx).shelf().clone();
         let present: Vec<PathBuf> = held.present();
-        let open = self.sidebar_ui.shelf_open;
+        let open = self.sidebar.shelf_open;
         let menu = self.shelf_menu(cx);
         let source = self.active_view().downgrade();
         // Just clicked: the chevron turns and, opening, the items drop in, as in a section.
-        let cue = &self.sidebar_ui.shelf_cue;
+        let cue = &self.sidebar.shelf_cue;
         let turning = cue.live_at(std::time::Instant::now()).then(|| cue.serial());
         let turn = move |t: f32| {
             gpui::Transformation::rotate(gpui::percentage(if open {
@@ -235,34 +235,7 @@ impl Workspace {
                 }),
             )
             // Files dropped here join the shelf; nothing is copied or moved.
-            .can_drop(|value, _, _| {
-                value
-                    .downcast_ref::<DraggedFiles>()
-                    .is_none_or(|d| d.shelf.is_none())
-            })
-            .drag_over::<DraggedFiles>(|s, _, _, _| {
-                s.bg(theme::signal_wash())
-                    .border_color(theme::signal_line())
-            })
-            .drag_over::<ExternalPaths>(|s, _, _, _| s.bg(theme::signal_wash()))
-            .on_drop(cx.listener(|this, dragged: &DraggedFiles, _, cx| {
-                let items = dragged.items(cx);
-                this.add_to_shelf_from_drop(items, cx);
-            }))
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                // Virtual files, and a source naming none, aren't anywhere the shelf could point
-                // to.
-                if crate::platform::sys::is_virtual_drop(paths.paths())
-                    || crate::platform::sys::is_shell_drop(paths.paths())
-                {
-                    return;
-                }
-                // Windows doesn't say which are folders; the recheck finds out. Files a source
-                // extracted to the temp folder for this drop are gone once it returns.
-                let (paths, _) = crate::explorer::hold_temp_drop(paths.paths().to_vec());
-                let items = paths.into_iter().map(|p| (p, false)).collect();
-                this.add_to_shelf_from_drop(items, cx);
-            }));
+            .drop_target(Self::shelf_drop_place("shelf-row", cx));
         // The whole shelf drags out from its row.
         if !present.is_empty() {
             let dragged = DraggedFiles {
@@ -306,7 +279,7 @@ impl Workspace {
             }
             rows.push(self.shelf_actions(&held, cx));
         }
-        match self.cue_progress(&self.sidebar_ui.shelf_cue) {
+        match self.cue_progress(&self.sidebar.shelf_cue) {
             Some(t) => out.extend(crate::motion::drop_in(rows, t)),
             None => out.extend(rows),
         }

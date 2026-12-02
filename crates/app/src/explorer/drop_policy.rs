@@ -41,6 +41,10 @@
 //! - A shell drop names no files, so it has no volume: with no key it is a copy. The keys (or what
 //!   the menu chose) go to the folder's own drop target in the shell, which does the drop. Servers
 //!   and phones have no such drop target and take no shell drop.
+//! - With Alt or the right button a shell drop still goes to the shell, with the menu's default:
+//!   the program checks the outcome as soon as the drop returns, so it can't wait for a menu.
+//! - Folders among files dragged in from another program are known only once a background check
+//!   answers; over 64 items it isn't run, and such a drag adds nothing to the favorites.
 //!
 //! # The drag default
 //!
@@ -58,7 +62,8 @@
 //!   shelf only holds them, and they stay where they are unless asked. Ctrl+Shift makes shortcuts.
 //!   The menu's first item is the copy, the same as the drop with no key.
 //! - Dragged out to another program, shelf items are offered as a copy or shortcuts, and as a move
-//!   only while Shift is held ([`Op::HandOut`]).
+//!   only while Shift is held ([`Op::HandOut`]) when the drag leaves the window: Windows takes the
+//!   offer then, and keys pressed later don't change it.
 //!
 //! # Folders
 //!
@@ -96,8 +101,11 @@
 //!   drop into a folder. A tab showing a page adds nothing.
 //! - A favorite dragged over the favorites (or the Recycle Bin row) is moved there. Let go on any
 //!   other place that takes drops, or on the sidebar's empty space, it does nothing and goes back.
-//!   It leaves the favorites only when let go where nothing takes it ([`Target::Nothing`],
-//!   [`Target::Outside`]).
+//!   It leaves the favorites when let go where nothing takes it ([`Target::Nothing`],
+//!   [`Target::Outside`]) and on a list's blank space ([`Role::ListBackground`]: the list and the
+//!   columns' background, the preview pane): the list fills the window, so if it kept the favorite
+//!   there, one could only be taken off by dragging it out of the window. Over a folder in the
+//!   list it stays. Where it would leave, the drag card shows so, and Undo brings it back.
 //!
 //! # Spring-loading
 //!
@@ -208,6 +216,10 @@ impl Allowed {
     };
 
     /// A copy only (a browser's files).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "what a program allows is read from its drag")
+    )]
     pub(crate) const COPY: Self = Self {
         copy: true,
         moves: false,
@@ -884,7 +896,9 @@ fn favorite(target: Target) -> DropDecision {
         Target::Folder(Role::Favorite) | Target::FavoritesGap | Target::RecycleBin => {
             Op::MoveFavorite
         }
-        Target::Outside | Target::Nothing => Op::RemoveFavorite,
+        Target::Outside | Target::Nothing | Target::Folder(Role::ListBackground) => {
+            Op::RemoveFavorite
+        }
         Target::Folder(_)
         | Target::Shelf
         | Target::Back
@@ -1714,6 +1728,11 @@ mod tests {
             (
                 "a favorite out of the window leaves",
                 drag(Favorite, Target::Outside),
+                quiet(Op::RemoveFavorite),
+            ),
+            (
+                "a favorite on a list's blank space leaves",
+                drag(Favorite, folder(Role::ListBackground)),
                 quiet(Op::RemoveFavorite),
             ),
             // A dragged tab.

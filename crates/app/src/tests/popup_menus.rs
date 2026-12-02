@@ -291,7 +291,7 @@ fn the_tab_menu_opens_in_a_window_of_its_own(cx: &mut TestAppContext) {
     ws.update(cx, |ws, cx| ws.open_tab_menu_for_test(0, cx));
     cx.run_until_parked();
     let popup = ws
-        .update(cx, |ws, _| ws.sidebar_menu_window_for_test())
+        .update(cx, |ws, _| ws.sidebar().menu_window())
         .expect("the menu has a window");
     assert_eq!(popups(cx), [popup]);
     press(cx, point(px(600.), px(400.)));

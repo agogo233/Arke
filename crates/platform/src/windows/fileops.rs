@@ -2165,22 +2165,26 @@ pub(crate) fn hdrop_bytes(paths: &[PathBuf]) -> Vec<u8> {
 /// precomputed drag image. `after_lost_press`: see the app's `Shell::drag_out`.
 pub fn drag_out(
     paths: &[PathBuf],
+    offers: crate::types::DragOffers,
     image: Option<&crate::types::DragImage>,
     after_lost_press: bool,
 ) -> Result<Option<DragOutcome>, PlatformError> {
-    use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE};
+    use windows::Win32::System::Ole::{
+        DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, DROPEFFECT_NONE,
+    };
 
     if paths.is_empty() {
         return Ok(None);
     }
+    let effect = |offered: bool, effect: DROPEFFECT| if offered { effect } else { DROPEFFECT_NONE };
+    let effects = DROPEFFECT(
+        effect(offers.copy, DROPEFFECT_COPY).0
+            | effect(offers.moves, DROPEFFECT_MOVE).0
+            | effect(offers.links, DROPEFFECT_LINK).0,
+    );
     let data = drag_data_object(paths)?;
     add_hdrop(&data, paths)?;
-    drag_object_out(
-        &data,
-        image,
-        after_lost_press,
-        DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK,
-    )
+    drag_object_out(&data, image, after_lost_press, effects)
 }
 
 /// Runs Windows' drag loop for `data`, offering `effects` to the drop target (see

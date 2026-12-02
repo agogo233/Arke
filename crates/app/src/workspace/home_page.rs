@@ -171,6 +171,15 @@ impl Workspace {
         }
     }
 
+    /// Esc during a drag: a favorite card being dragged on a Home page goes back with the others
+    /// to where they were.
+    pub(super) fn cancel_home_card_drags(&self, cx: &mut Context<Self>) {
+        for home in &self.pages.homes {
+            home.view
+                .update(cx, super::super::home::HomePage::cancel_card_drag);
+        }
+    }
+
     /// Shows the Home page over the active tab (`new_tab`: the tab was opened for it). The
     /// history is the caller's: this only draws the page.
     pub(super) fn show_home(&mut self, new_tab: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -182,7 +191,12 @@ impl Workspace {
             .net_places
             .clone();
         let favorites = sidebar_favorites(&places, cx);
-        let view = cx.new(|cx| HomePage::new(shell, places, favorites, shares, window, cx));
+        let under = crate::spring::Target::Explorer(self.active_view().downgrade());
+        let view = cx.new(|cx| {
+            let mut page = HomePage::new(shell, places, favorites, shares, window, cx);
+            page.set_drop_tab(under);
+            page
+        });
         let events = cx.subscribe_in(&view, window, Self::on_home_event);
         let owner = self.owner_here(new_tab, cx);
         // One page per tab: a page this tab already has is replaced.
@@ -392,7 +406,7 @@ impl Workspace {
         };
         let places = Arc::clone(&self.active_view().read(cx).places);
         let rename = self
-            .sidebar_ui
+            .sidebar
             .place_rename
             .as_ref()
             .map(|r| (r.path.clone(), r.input.clone()));

@@ -248,7 +248,7 @@ fn the_first_key_shows_the_ring(cx: &mut TestAppContext) {
 fn shift_f10_opens_the_home_cards_menu(cx: &mut TestAppContext) {
     let (ws, _shell, cx) = window(cx);
     let menu = |ws: &Entity<Workspace>, cx: &mut VisualTestContext| {
-        ws.update(cx, |ws, _| ws.history_menu_labels_for_test())
+        ws.update(cx, |ws, _| ws.sidebar().menu_labels())
     };
     key(cx, "home");
     key(cx, "right");

@@ -36,10 +36,13 @@ use gpui::{
     prelude::FluentBuilder, px, svg,
 };
 
+use super::drop_policy::{Choice, Offers, Transfer};
 use super::ops::{
     CopyFiles, CutFiles, DeleteFiles, DeletePermanently, NewFolder, PasteFiles, RenameFile,
 };
-use super::{AppEvent, Explorer, ExplorerEvent, Refresh, ViewDetails, ViewMode, spawn_thread};
+use super::{
+    AppEvent, Explorer, ExplorerEvent, PendingDrop, Refresh, ViewDetails, ViewMode, spawn_thread,
+};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::media::MenuIcon;
@@ -93,10 +96,13 @@ static NEXT_MENU: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MenuCommand {
-    /// Alt-drop menu: move, copy, create shortcut, cancel.
+    /// The drop menu (Alt, or a right drag): on a folder move, copy, create shortcut; on the
+    /// Recycle Bin recycle, delete permanently; and cancel.
     DropMove,
     DropCopy,
     DropShortcut,
+    DropRecycle,
+    DropDelete,
     DropCancel,
     Open,
     OpenInNewTab,
@@ -237,7 +243,9 @@ const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::Copy | C::CopyAddress | C::DropCopy | C::CopyToPeer => Icon::Copy,
         C::Paste => Icon::Paste,
         C::Rename | C::EditAddress => Icon::Rename,
-        C::Delete | C::DeleteForever | C::ClearHistory => Icon::Trash,
+        C::Delete | C::DeleteForever | C::ClearHistory | C::DropRecycle | C::DropDelete => {
+            Icon::Trash
+        }
         C::CopyPath | C::CopyRelativePath => Icon::CopyPath,
         C::NewFolder | C::NewFolderIn | C::MoveToNewFolder => Icon::FolderPlus,
         C::Undo => Icon::Undo,
@@ -1241,6 +1249,18 @@ impl ContextMenu {
     #[cfg(test)]
     pub(crate) fn labels(&self) -> Vec<String> {
         self.labels_at(0)
+    }
+
+    /// Test helper: the commands of the items at the top level, in order.
+    #[cfg(test)]
+    pub(crate) fn commands(&self) -> Vec<MenuCommand> {
+        self.level(0)
+            .iter()
+            .filter_map(|e| match e {
+                MenuEntry::Item(i) => Some(i.command),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Test helper: the items of Windows submenu `label` under "Show more options", and whether
@@ -2504,6 +2524,8 @@ impl Explorer {
     /// instantly instead (`run_menu_command`).
     pub(super) fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.release_shell_menu();
+        // A drop whose menu closed without an answer is cancelled.
+        self.pending_drop = None;
         if let Some(mut menu) = self.context_menu.open.take() {
             menu.hover_task = None;
             menu.watch.clear();
@@ -2635,13 +2657,31 @@ impl Explorer {
         let pending_drop = self.pending_drop.take();
         match command {
             C::DropMove | C::DropCopy => {
-                if let Some((sources, dest)) = pending_drop {
-                    self.transfer_paths(sources, dest, command == C::DropMove, cx);
+                if let Some(drop) = pending_drop
+                    && let Some(dest) = drop.dest
+                {
+                    match drop.virtual_files {
+                        Some(files) => self.drop_virtual_files(files, dest, cx),
+                        // Held files are Arke's own copies: moved in either way.
+                        None => self.transfer_paths(
+                            drop.sources,
+                            dest,
+                            command == C::DropMove || drop.held,
+                            cx,
+                        ),
+                    }
                 }
             }
             C::DropShortcut => {
-                if let Some((sources, dest)) = pending_drop {
-                    self.create_shortcuts(sources, dest, cx);
+                if let Some(drop) = pending_drop
+                    && let Some(dest) = drop.dest
+                {
+                    self.create_shortcuts(drop.sources, dest, cx);
+                }
+            }
+            C::DropRecycle | C::DropDelete => {
+                if let Some(drop) = pending_drop {
+                    self.delete_dropped(drop.sources, command == C::DropRecycle, window, cx);
                 }
             }
             C::Open => self.open_targets(&targets, cx),
@@ -3063,47 +3103,66 @@ impl Explorer {
         self.show_menu(menu, window, cx);
     }
 
-    /// Alt-drop: asks at the cursor whether to move, copy or create shortcuts (what right-drag does
-    /// in
-    /// Windows). The default action, what a plain drop would do, comes first.
+    /// The drop menu (Alt, or a right drag): asks at the cursor what to do with `drop`, offering
+    /// what the drop policy said (`offers`), with `default`, what the drop does with no key held,
+    /// first.
     pub(crate) fn open_drop_menu(
         &mut self,
-        sources: Vec<PathBuf>,
-        dest: PathBuf,
+        drop: PendingDrop,
+        default: Choice,
+        offers: Offers,
         position: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         use MenuCommand as C;
-        if !crate::explorer::dnd::useful_drop(&sources, &dest) {
+        if drop.virtual_files.is_none()
+            && let Some(dest) = &drop.dest
+            && !crate::explorer::dnd::useful_drop(&drop.sources, dest)
+        {
             return;
         }
-        let name = dest.file_name().map_or_else(
-            || dest.display().to_string(),
-            |n| n.to_string_lossy().into_owned(),
-        );
-        let move_item = item(
-            lab_with("drop_move", t!("dnd.menu_move", dest = name), &name),
-            None,
-            C::DropMove,
-        );
-        let copy_item = item(
-            lab_with("drop_copy", t!("dnd.menu_copy", dest = name), &name),
-            None,
-            C::DropCopy,
-        );
-        let default_move =
-            crate::explorer::dnd::drop_is_move(gpui::Modifiers::default(), &sources, &dest);
-        let mut entries = if default_move {
-            vec![move_item, copy_item]
-        } else {
-            vec![copy_item, move_item]
+        let name = drop.dest.as_deref().map_or_default(|dest| {
+            dest.file_name().map_or_else(
+                || dest.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            )
+        });
+        let entry = |choice: Choice| match choice {
+            Choice::Transfer(Transfer::Move) => item(
+                lab_with("drop_move", t!("dnd.menu_move", dest = name), &name),
+                None,
+                C::DropMove,
+            ),
+            Choice::Transfer(Transfer::Copy) => item(
+                lab_with("drop_copy", t!("dnd.menu_copy", dest = name), &name),
+                None,
+                C::DropCopy,
+            ),
+            Choice::Transfer(Transfer::Link) => item(
+                lab("drop_shortcut", t!("dnd.menu_shortcut")),
+                None,
+                C::DropShortcut,
+            ),
+            Choice::Recycle => item(lab("drop_recycle", t!("op.recycle")), None, C::DropRecycle),
+            Choice::DeletePermanently => {
+                item(lab("drop_delete", t!("recycle.purge")), None, C::DropDelete)
+            }
         };
-        entries.push(item(
-            lab("drop_shortcut", t!("dnd.menu_shortcut")),
-            None,
-            C::DropShortcut,
-        ));
+        let choices = [
+            Choice::Transfer(Transfer::Move),
+            Choice::Transfer(Transfer::Copy),
+            Choice::Transfer(Transfer::Link),
+            Choice::Recycle,
+            Choice::DeletePermanently,
+        ];
+        let mut entries = vec![entry(default)];
+        entries.extend(
+            choices
+                .into_iter()
+                .filter(|c| *c != default && offers.has(*c))
+                .map(entry),
+        );
         entries.push(MenuEntry::Separator);
         entries.push(item(
             lab("drop_cancel", t!("dnd.menu_cancel")),
@@ -3115,7 +3174,7 @@ impl Explorer {
         self.release_shell_menu();
         let menu = ContextMenu::new(position, entries, focus, Vec::new());
         self.show_menu(menu, window, cx);
-        self.pending_drop = Some((sources, dest));
+        self.pending_drop = Some(drop);
     }
 
     /// Creates a shortcut in `dest` for each of `sources` in the background. The watcher updates

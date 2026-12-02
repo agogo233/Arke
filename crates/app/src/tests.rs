@@ -343,6 +343,8 @@ struct FakeShell {
     purge_gate: Mutex<Option<flume::Receiver<()>>>,
     /// Files handed to Windows drag and drop (dragged into other apps).
     dragged_out: Mutex<Vec<Vec<PathBuf>>>,
+    /// What each of those drags offered the program it ended in.
+    dragged_out_offers: Mutex<Vec<crate::shell::DragOffers>>,
     /// Network connect requests sent by Arke's dialog.
     net_connects: Mutex<Vec<crate::shell::NetConnect>>,
     /// Network drives that were disconnected.
@@ -756,10 +758,12 @@ impl Shell for FakeShell {
     fn drag_out(
         &self,
         paths: &[PathBuf],
+        offers: crate::shell::DragOffers,
         image: Option<&crate::shell::DragImage>,
         after_lost_press: bool,
     ) -> Result<crate::shell::DragOutEnd, ShellError> {
         self.dragged_out.lock().push(paths.to_vec());
+        self.dragged_out_offers.lock().push(offers);
         self.dragged_out_after_lost_press
             .lock()
             .push(after_lost_press);

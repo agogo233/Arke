@@ -34,7 +34,10 @@ use gpui::{
 };
 use rust_i18n::t;
 
-use super::{AppEvent, Explorer, ExplorerEvent, kind_icon, spawn_thread};
+use super::drop_policy::{Role, Target as DropTarget};
+use super::{
+    AppEvent, DropPlace, Explorer, ExplorerEvent, Look, TakesDrops as _, kind_icon, spawn_thread,
+};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::components::MenuRow;
@@ -1307,8 +1310,9 @@ impl Explorer {
                 Some(super::columns::accept_drops(
                     row,
                     dest,
+                    super::drop_policy::Role::Levels,
                     true,
-                    target.clone(),
+                    &target,
                 ))
             });
         Some(
@@ -1454,9 +1458,12 @@ impl Explorer {
 
 /// The collapsed "…": click to list the hidden levels and jump to one.
 fn more_piece(i: usize, hidden: Vec<(String, PathBuf)>, cx: &mut Context<Explorer>) -> AnyElement {
-    let spring_key = "crumb-more".to_string();
-    let spring_bar = crate::spring::bar(&spring_key, cx);
-    let me = cx.entity().downgrade();
+    // A drag held here lists the levels as drop targets, as the drop policy says (`spring.rs`).
+    let place = DropPlace::new(DropTarget::MoreLevels, Explorer::drop_tab(cx))
+        .key("crumb-more")
+        .levels(hidden.clone())
+        .look(Look::Not);
+    let spring_bar = place.spring_bar(cx);
     div()
         .id(("crumb-more", i))
         .debug_selector(|| "crumb-more".to_owned())
@@ -1469,20 +1476,7 @@ fn more_piece(i: usize, hidden: Vec<(String, PathBuf)>, cx: &mut Context<Explore
         .text_color(theme::text_subtle())
         .hover(|s| s.bg(theme::wash_strong()).text_color(theme::text()))
         .child("…")
-        // A drag held here lists the levels as drop targets (see `spring.rs`).
-        .on_drag_move({
-            let levels = hidden.clone();
-            move |e: &gpui::DragMoveEvent<super::DraggedFiles>, window, cx| {
-                crate::spring::hover(
-                    spring_key.clone(),
-                    crate::spring::Action::Levels(levels.clone()),
-                    crate::spring::Target::Explorer(me.clone()),
-                    e,
-                    window,
-                    cx,
-                );
-            }
-        })
+        .drop_target(place)
         .children(spring_bar)
         .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
             cx.stop_propagation();
@@ -1624,10 +1618,15 @@ fn crumb_piece(
     is_last: bool,
     cx: &mut Context<Explorer>,
 ) -> AnyElement {
-    // Hovering here during a drag opens it after a delay (see `spring.rs`).
-    let spring_key = format!("crumb:{}", target.display());
-    let spring_bar = crate::spring::bar(&spring_key, cx);
-    let me = cx.entity().downgrade();
+    // Takes drops into its folder, and a drag resting on it opens it (all but the last, which is
+    // open), as the drop policy says.
+    let place = DropPlace::folder(
+        target.as_path(),
+        Role::Crumb { current: is_last },
+        Explorer::drop_tab(cx),
+    )
+    .key(format!("crumb:{}", target.display()));
+    let spring_bar = place.spring_bar(cx);
     div()
         .id(("crumb", i))
         .a11y_lazy(gpui::Role::Link, || label.clone())
@@ -1647,42 +1646,7 @@ fn crumb_piece(
         })
         .when(!is_last, |d| d.text_color(theme::text_muted()))
         .hover(|s| s.bg(theme::wash_strong()).text_color(theme::text()))
-        .can_drop({
-            let check = target.clone();
-            move |value, _, cx| super::accepts_drop(value, &check, cx)
-        })
-        .drag_over::<super::DraggedFiles>(|s, _, _, _| s.bg(theme::signal_wash()))
-        .on_drag_move({
-            let dest = target.clone();
-            move |e: &gpui::DragMoveEvent<super::DraggedFiles>, window, cx| {
-                super::report_drop_target(&dest, e, cx);
-                // No need to open the current folder again.
-                if !is_last {
-                    crate::spring::hover(
-                        spring_key.clone(),
-                        crate::spring::Action::Open(dest.clone()),
-                        crate::spring::Target::Explorer(me.clone()),
-                        e,
-                        window,
-                        cx,
-                    );
-                }
-            }
-        })
-        // A favorite dragged out of the sidebar and let go on a folder stays a favorite (#16):
-        // the folder reports itself so the sidebar can tell.
-        .on_drag_move({
-            let dest = target.clone();
-            move |e: &gpui::DragMoveEvent<crate::workspace::DraggedPin>, _, cx| {
-                super::report_drop_target(&dest, e, cx);
-            }
-        })
-        .on_drop({
-            let dest = target.clone();
-            move |dragged: &super::DraggedFiles, window, cx| {
-                super::drop_into(dragged, dest.clone(), window, cx);
-            }
-        })
+        .drop_target(place)
         .child(label)
         .children(spring_bar)
         // The folder's own menu, not the bar's (copy address, edit, ...) (#257).

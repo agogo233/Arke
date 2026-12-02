@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, ElementId, ExternalPaths, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Window, deferred, div, prelude::*, px, svg,
+    AnyElement, App, ClickEvent, Context, ElementId, MouseButton, MouseDownEvent, MouseMoveEvent,
+    Window, deferred, div, prelude::*, px, svg,
 };
 use rust_i18n::t;
 
@@ -55,86 +55,10 @@ impl Peek {
     }
 }
 
-/// Sidebar state that isn't a setting.
-#[derive(Default)]
-pub(super) struct SidebarUi {
-    /// The shelf's items are shown in the sidebar.
-    pub(super) shelf_open: bool,
-    /// Ctrl+B or the button just expanded the sidebar: it slides out from the column of icons
-    /// (see `Workspace::render_full_sidebar`).
-    pub(super) expand_cue: crate::motion::Cue,
-    /// The lists that scroll on their own: places (pins, This PC, Network) and tabs, in the full
-    /// sidebar and in the column of icons.
-    pub(super) places_scroll: gpui::ScrollHandle,
-    pub(super) tabs_scroll: gpui::ScrollHandle,
-    /// The places list's scrollbar (#427): the tab list's, on the list above it.
-    pub(super) places_bar: crate::scrollbar::ScrollbarDrag,
-    /// The vertical tab list's scrollbar (#323), and the tab last scrolled into view there (the
-    /// active one, once each time it changes or the list changes height).
-    pub(super) tabs_bar: crate::scrollbar::ScrollbarDrag,
-    pub(super) tabs_revealed: std::cell::Cell<Option<(usize, gpui::Pixels)>>,
-    rail_places_scroll: gpui::ScrollHandle,
-    rail_tabs_scroll: gpui::ScrollHandle,
-    /// Tabs on top: the strip, which scrolls sideways when the tabs don't fit, and the tab last
-    /// scrolled into view there (the active one, once each time it changes).
-    pub(super) strip_scroll: gpui::ScrollHandle,
-    pub(super) strip_revealed: std::cell::Cell<Option<(usize, gpui::Pixels)>>,
-    /// The tab on top the pointer rests on (its place), as the strip was last laid out: its
-    /// close button shows and takes its room from the title (`workspace/tabstrip.rs`).
-    pub(super) strip_hovered: std::rc::Rc<std::cell::Cell<Option<usize>>>,
-    /// The mapped drive or network place being renamed in place.
-    pub(super) place_rename: Option<super::place_rename::PlaceRename>,
-    /// The favorite being renamed in place (#259).
-    pub(super) favorite_rename: Option<super::sidebar::FavoriteRename>,
-    /// Folders the tree expanded by itself to show the current folder (#241). They collapse again
-    /// once the current folder moves elsewhere; folders the user expands are never in here.
-    pub(super) tree_auto: std::collections::HashSet<PathBuf>,
-    /// The folder the tree last followed, and how many places This PC had then.
-    pub(super) followed: Option<(PathBuf, usize)>,
-    /// A follow is already scheduled for after this frame (the sidebar draws from `&self`).
-    pub(super) follow_pending: std::cell::Cell<bool>,
-    /// Set to stop the previous follow's listing when the current folder changes again.
-    pub(super) follow_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
-    /// The current folder's row is to be scrolled into view the next time it is drawn.
-    pub(super) reveal: std::cell::Cell<bool>,
-    /// The current folder is a favorite shown in the sidebar (a tile or a row of the list), drawn
-    /// last frame: that favorite is the selected one, not the folder's row under This PC, and
-    /// following has nothing to open for it (#424).
-    pub(super) fav_here: std::cell::Cell<bool>,
-    /// Tests: how many follows were scheduled after a frame.
-    #[cfg(test)]
-    pub(super) follows_scheduled: std::cell::Cell<usize>,
-    /// Index among the places of the current folder's row under This PC, while drawing it.
-    pub(super) here_row: std::cell::Cell<Option<usize>>,
-    /// The places were just scrolled to the current folder's row: next frame, a row of tiles cut
-    /// in half at the top is scrolled on to a whole one (`Workspace::snap_tile_rows`).
-    pub(super) snap_tiles: std::cell::Cell<bool>,
-    /// Rows of favorite tiles drawn last frame.
-    pub(super) tile_rows: std::cell::Cell<usize>,
-    /// Index among the places of the tiles' grid drawn last frame: under the Favorites heading
-    /// (and the rule above it), not first (#648).
-    pub(super) tiles_item: std::cell::Cell<usize>,
-    /// Height of the tile grid drawn last frame, with the "Move to the tiles" slot
-    /// (`Workspace::keep_rows_under_tiles_still`).
-    pub(super) grid_height: std::cell::Cell<Option<f32>>,
-    /// A section heading was just clicked: its chevron turns and, expanding, its rows drop in.
-    pub(super) section_cue: (Option<crate::settings::SidebarSection>, crate::motion::Cue),
-    /// The Shelf row was just clicked: the same for its items.
-    pub(super) shelf_cue: crate::motion::Cue,
-    /// A cue drawn in the sidebar is still playing: `Workspace::render` asks for the next frame
-    /// (the sidebar's drawing code has no `Window`; see `Workspace::cue_progress`).
-    pub(super) frame_wanted: std::cell::Cell<bool>,
-    /// The keyboard in the sidebar (`sidebar_keys`).
-    pub(super) keys: super::sidebar_keys::SidebarKeys,
-    /// The highlight of the current folder among the places (a tile or a row) travels to the
-    /// new one when it changes (#605).
-    pub(super) places_glide: crate::motion::Glide<PathBuf>,
-    /// The highlight of the active tab, in the sidebar's list or on the strip, the same way.
-    pub(super) tabs_glide: crate::motion::Glide<u64>,
-}
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
-use crate::explorer::{DraggedFiles, kind_icon};
+use crate::explorer::drop_policy::{Role, Target as DropTarget};
+use crate::explorer::{DropPlace, TakesDrops as _, kind_icon};
 use crate::settings::{SettingsStore, SidebarSection};
 use crate::shell::PlaceKind;
 use crate::theme;
@@ -222,7 +146,7 @@ impl Workspace {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let peeking = std::mem::take(&mut self.peek.open);
+        let peeking = std::mem::take(&mut self.sidebar.peek.open);
         let collapsing = !theme::sidebar_collapsed();
         SettingsStore::global(cx).update(cx, |s, cx| {
             s.update(|st| st.sidebar_collapsed = collapsing, cx);
@@ -241,7 +165,7 @@ impl Workspace {
         if collapsing {
             self.fade_out_peek(cx);
         } else if !peeking {
-            self.sidebar_ui.expand_cue.fire();
+            self.sidebar.expand_cue.fire();
         }
         cx.notify();
     }
@@ -251,7 +175,7 @@ impl Workspace {
     pub(super) fn cue_progress(&self, cue: &crate::motion::Cue) -> Option<f32> {
         let t = cue.progress();
         if t.is_some() {
-            self.sidebar_ui.frame_wanted.set(true);
+            self.sidebar.frame_wanted.set(true);
         }
         t
     }
@@ -351,7 +275,7 @@ impl Workspace {
             }))
             // Heard before the button under the pointer takes the press.
             .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, _| {
-                this.peek.bump();
+                this.sidebar.peek.bump();
             }))
             .on_mouse_down(
                 MouseButton::Right,
@@ -381,13 +305,13 @@ impl Workspace {
                     .items_center()
                     .gap(theme::s_2()),
                 places,
-                &self.sidebar_ui.rail_places_scroll,
+                &self.sidebar.rail_places_scroll,
                 div().w_full().flex_initial().min_h(buttons_h(2.)),
             ))
             .when(!horizontal, |d| {
                 d.children(Self::rail_tab_list(
                     tabs,
-                    &self.sidebar_ui.rail_tabs_scroll,
+                    &self.sidebar.rail_tabs_scroll,
                     cx,
                 ))
             })
@@ -528,7 +452,8 @@ impl Workspace {
             .map(Path::to_path_buf)
     }
 
-    /// A button that opens a folder here (middle click: in a new tab).
+    /// A button that opens a folder here (middle click: in a new tab). Files dropped on it go
+    /// into the folder, and a drag resting on it opens it, as the drop policy says.
     fn rail_folder(
         id: impl Into<ElementId>,
         icon_el: AnyElement,
@@ -537,8 +462,12 @@ impl Workspace {
         here: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let place = DropPlace::folder(path.as_path(), Role::Rail, Self::current_tab_target(cx))
+            .key(format!("rail:{}", path.display()));
         let (open, background) = (path.clone(), path);
         rail_button(id, icon_el, label, here)
+            .children(place.spring_bar(cx))
+            .drop_target(place)
             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                 this.open_clicked(open.clone(), e.modifiers(), window, cx);
             }))
@@ -604,6 +533,11 @@ impl Workspace {
                     &t!("recycle.title"),
                     open,
                 )
+                // Files dropped on it are recycled (Shift: deleted permanently).
+                .drop_target(DropPlace::new(
+                    DropTarget::RecycleBin,
+                    Self::current_tab_target(cx),
+                ))
                 .on_click(cx.listener(|this, e: &ClickEvent, window, cx| {
                     this.open_recycle(e.modifiers().control, window, cx);
                 }))
@@ -651,34 +585,14 @@ impl Workspace {
                     .child(arke_core::format::format_count(held)),
             )
         })
-        .can_drop(|value, _, _| {
-            value
-                .downcast_ref::<DraggedFiles>()
-                .is_none_or(|d| d.shelf.is_none())
-        })
-        .drag_over::<DraggedFiles>(|s, _, _, _| s.bg(theme::signal_wash()))
-        .drag_over::<ExternalPaths>(|s, _, _, _| s.bg(theme::signal_wash()))
-        .on_drop(cx.listener(|this, dragged: &DraggedFiles, _, cx| {
-            let items = dragged.items(cx);
-            this.add_to_shelf_from_drop(items, cx);
-        }))
-        .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-            // Virtual files, and a source naming none, aren't anywhere the shelf could point to.
-            if crate::platform::sys::is_virtual_drop(paths.paths())
-                || crate::platform::sys::is_shell_drop(paths.paths())
-            {
-                return;
-            }
-            let (paths, _) = crate::explorer::hold_temp_drop(paths.paths().to_vec());
-            let items = paths.into_iter().map(|p| (p, false)).collect();
-            this.add_to_shelf_from_drop(items, cx);
-        }))
+        // Files dropped on it join the shelf.
+        .drop_target(Self::shelf_drop_place("rail-shelf", cx))
         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-            if !this.sidebar_ui.shelf_open {
+            if !this.sidebar.shelf_open {
                 this.toggle_shelf(cx);
             }
-            this.peek.bump();
-            this.peek.open = true;
+            this.sidebar.peek.bump();
+            this.sidebar.peek.open = true;
             cx.notify();
         }))
         .into_any_element()
@@ -814,15 +728,18 @@ impl Workspace {
     /// once it has rested there, still, for a moment (when that is on). Moving again, clicking or
     /// leaving before then cancels it.
     fn rail_hovered(&mut self, hovered: bool, cx: &mut Context<Self>) {
-        let ticket = self.peek.bump();
-        if !hovered || self.peek.open || !SettingsStore::global(cx).read(cx).settings.sidebar_peek {
+        let ticket = self.sidebar.peek.bump();
+        if !hovered
+            || self.sidebar.peek.open
+            || !SettingsStore::global(cx).read(cx).settings.sidebar_peek
+        {
             return;
         }
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(PEEK_OPEN).await;
             let _ = this.update(cx, |this, cx| {
-                if this.peek.is_current(ticket) && theme::sidebar_collapsed() {
-                    this.peek.open = true;
+                if this.sidebar.peek.is_current(ticket) && theme::sidebar_collapsed() {
+                    this.sidebar.peek.open = true;
                     cx.notify();
                 }
             });
@@ -833,27 +750,28 @@ impl Workspace {
     /// The pointer moved anywhere in the window: past the open sidebar's edge it closes after a
     /// moment; back over it, it stays.
     pub(super) fn peek_pointer_moved(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
-        if !self.peek.open {
+        if !self.sidebar.peek.open {
             return;
         }
         // A favorite being dragged out of it to be removed: it stays until the drag ends.
-        let outside = e.position.x > theme::sidebar_full_width() && !self.tab_drag.pin_dragging;
+        let outside =
+            e.position.x > theme::sidebar_full_width() && !self.sidebar.favorite_drag.pin_dragging;
         if !outside {
             // Cancels a pending close.
-            self.peek.bump();
+            self.sidebar.peek.bump();
             return;
         }
-        if self.peek.closing {
+        if self.sidebar.peek.closing {
             return;
         }
-        self.peek.closing = true;
-        let ticket = self.peek.bump();
+        self.sidebar.peek.closing = true;
+        let ticket = self.sidebar.peek.bump();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(PEEK_CLOSE).await;
             let _ = this.update(cx, |this, cx| {
-                this.peek.closing = false;
-                if this.peek.is_current(ticket) {
-                    this.peek.open = false;
+                this.sidebar.peek.closing = false;
+                if this.sidebar.peek.is_current(ticket) {
+                    this.sidebar.peek.open = false;
                     this.fade_out_peek(cx);
                     cx.notify();
                 }
@@ -869,15 +787,15 @@ impl Workspace {
         if !crate::motion::enabled() {
             return;
         }
-        let serial = self.peek.ghost.unwrap_or(0) + 1;
-        self.peek.ghost = Some(serial);
-        self.peek.ghost_task = Some(cx.spawn(async move |this, cx| {
+        let serial = self.sidebar.peek.ghost.unwrap_or(0) + 1;
+        self.sidebar.peek.ghost = Some(serial);
+        self.sidebar.peek.ghost_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(crate::motion::EXIT + Duration::from_millis(20))
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.peek.ghost == Some(serial) {
-                    this.peek.ghost = None;
+                if this.sidebar.peek.ghost == Some(serial) {
+                    this.sidebar.peek.ghost = None;
                     cx.notify();
                 }
             });
@@ -899,7 +817,7 @@ impl Workspace {
                 .h_full()
                 .w(theme::sidebar_full_width())
         };
-        if self.peek.open {
+        if self.sidebar.peek.open {
             let body = self.peek_body(cx);
             return Some(
                 deferred(
@@ -918,7 +836,7 @@ impl Workspace {
                 .into_any_element(),
             );
         }
-        let serial = self.peek.ghost?;
+        let serial = self.sidebar.peek.ghost?;
         let body = self.peek_body(cx);
         let travel = Self::drawer_travel();
         Some(
@@ -986,19 +904,19 @@ impl Workspace {
     /// Whether the full sidebar is open over the collapsed one (tests).
     #[cfg(test)]
     pub(crate) const fn peek_for_test(&self) -> bool {
-        self.peek.is_open()
+        self.sidebar.peek.is_open()
     }
 
     /// The cue of the sidebar section heading last clicked (tests).
     #[cfg(test)]
     pub(crate) const fn section_cue_for_test(&mut self) -> &mut crate::motion::Cue {
-        &mut self.sidebar_ui.section_cue.1
+        &mut self.sidebar.section_cue.1
     }
 
     /// Changes each time expanding the sidebar plays its slide (tests).
     #[cfg(test)]
     pub(crate) const fn sidebar_expand_serial_for_test(&self) -> u64 {
-        self.sidebar_ui.expand_cue.serial()
+        self.sidebar.expand_cue.serial()
     }
 }
 

@@ -953,11 +953,12 @@ impl Shell for WinShell {
     fn drag_out(
         &self,
         paths: &[PathBuf],
+        offers: crate::shell::DragOffers,
         image: Option<&crate::shell::DragImage>,
         after_lost_press: bool,
     ) -> Result<crate::shell::DragOutEnd, ShellError> {
         let _modal = gpui_windows::begin_modal_drag();
-        fileops::drag_out(paths, image, after_lost_press)
+        fileops::drag_out(paths, offers, image, after_lost_press)
             .map(|outcome| match outcome {
                 Some(fileops::DragOutcome::Returned) => crate::shell::DragOutEnd::Returned,
                 _ => crate::shell::DragOutEnd::Finished,

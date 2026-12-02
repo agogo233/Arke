@@ -25,8 +25,8 @@ pub(crate) use crate::platform::disc::DiscMedia;
 #[cfg(test)]
 pub(crate) use crate::platform::types::Holder;
 pub(crate) use crate::platform::types::{
-    Access, ClipboardFiles, CloudScan, DragImage, DragImageRequest, FileDetails, FileOp,
-    FolderVisit, Found, ItemFailure, Landing, NetConnect, OpOutcome, OpProgress, OsError,
+    Access, ClipboardFiles, CloudScan, DragImage, DragImageRequest, DragOffers, FileDetails,
+    FileOp, FolderVisit, Found, ItemFailure, Landing, NetConnect, OpOutcome, OpProgress, OsError,
     PdfRender, PickRequest, Placed, PutBack, RecycledItem, Seen, SettledOp, ShellMenu,
     ShellMenuEntry, Undo, VolumeInfo, WindowRef, tidy_separators,
 };
@@ -797,13 +797,16 @@ pub(crate) trait Shell: Send + Sync + 'static {
     /// #326). Arke, now in the background, can't read whether the button is still down, so the
     /// drag drops only once Windows has seen the button down (otherwise it is cancelled), and
     /// coming back over Arke doesn't hand it back (Arke's own drag is over).
+    /// `offers` is what the program the drag ends in may do with them (the drop policy's
+    /// [`crate::explorer::drop_policy::Op::HandOut`]).
     fn drag_out(
         &self,
         paths: &[PathBuf],
+        offers: DragOffers,
         image: Option<&DragImage>,
         after_lost_press: bool,
     ) -> Result<DragOutEnd, ShellError> {
-        let _ = (paths, image, after_lost_press);
+        let _ = (paths, offers, image, after_lost_press);
         Ok(DragOutEnd::Finished)
     }
     /// Whether another program's window is on top of `owner` at the cursor, such as a launcher

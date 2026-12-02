@@ -306,6 +306,9 @@ fn draggable(row: gpui::Stateful<gpui::Div>, drag: DraggedMenuRow) -> AnyElement
     let row = crate::reorder::draggable(row.relative().group(group).child(grip), lifted)
         .on_drag(drag, |row, grab, _, cx| {
             REORDER.with(|r| r.lift((row.pinned, row.key.clone()), grab));
+            let settings = &SettingsStore::global(cx).read(cx).settings;
+            let order = (settings.menu_pinned.clone(), settings.menu_order.clone());
+            ORIGIN.with(|o| *o.borrow_mut() = Some(order));
             let width = px(ROW_W.get());
             cx.new(|_| MenuRowPreview {
                 row: row.clone(),
@@ -325,8 +328,38 @@ fn draggable(row: gpui::Stateful<gpui::Div>, drag: DraggedMenuRow) -> AnyElement
         .on_drop(|row: &DraggedMenuRow, window, _| {
             let key = (row.pinned, row.key.clone());
             REORDER.with(|r| r.settle(key, window.mouse_position(), 1.));
+            forget_reorder();
         })
         .into_any_element()
+}
+
+thread_local! {
+    /// The menu's pinned rows and order as they were when a row drag started: the drag reorders
+    /// them live, and Esc puts them back.
+    static ORIGIN: std::cell::RefCell<Option<(Vec<String>, Vec<String>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The row drag is over: nothing to put back any more.
+pub(super) fn forget_reorder() {
+    ORIGIN.with(|o| *o.borrow_mut() = None);
+}
+
+/// Esc during a row drag: the rows go back to the order they had when it started.
+pub(super) fn cancel_reorder(cx: &mut App) {
+    let Some((pinned, order)) = ORIGIN.with(|o| o.borrow_mut().take()) else {
+        return;
+    };
+    REORDER.with(Reorder::moving);
+    SettingsStore::global(cx).update(cx, |store, cx| {
+        store.update(
+            |s| {
+                s.menu_pinned = pinned;
+                s.menu_order = order;
+            },
+            cx,
+        );
+    });
 }
 
 /// The dragged row is over row `key` of the list: it takes that row's place, once the pointer is

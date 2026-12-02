@@ -562,3 +562,90 @@ fn names_windows_crate(code: &str) -> bool {
         })
     })
 }
+
+/// Every place that takes file drags does what the drop policy (`explorer/drop_policy.rs`) says,
+/// through the one helper in `explorer/dnd.rs` (`TakesDrops::drop_target`): a place describes
+/// itself there and nothing else. So outside those two files (and `explorer/dnd/`), no code:
+/// 1. takes a file drag in a drop handler (`on_drop` with `DraggedFiles` or `ExternalPaths`);
+/// 2. decides whether a place takes a drag (`can_drop`);
+/// 3. highlights a place for a file drag (`drag_over` or `group_drag_over` of `DraggedFiles` or
+///    `ExternalPaths`);
+/// 4. calls a decider the policy replaced, by its old name.
+///
+/// Drops of the drags that carry no files (tabs, favorites, Home cards, menu rows reordering)
+/// stay their places' own: they are reorders, not drops of files. There is no other exception.
+#[test]
+fn every_file_drop_asks_the_drop_policy() {
+    const DROP_CODE: &[&str] = &["app/explorer/dnd.rs", "app/explorer/drop_policy.rs"];
+    const FILE_DRAGS: [&str; 2] = ["DraggedFiles", "ExternalPaths"];
+    // The per-surface decisions `decide()` replaced.
+    const REPLACED: &[&str] = &[
+        "drop_is_move(",
+        "drop_links(",
+        "external_effect(",
+        "accepts_drop(",
+        "report_drop_target(",
+        "report_external_target(",
+        "drop_external_into(",
+        "drop_into(",
+        "drop_files_to_pin(",
+        "drop_external_to_pin(",
+        "pindrop::inserting(",
+        "drop_target_at(",
+    ];
+    let mut problems = Vec::new();
+    for (name, path) in workspace_sources() {
+        // This file spells out the patterns it looks for.
+        if name == "app/tests/source_checks.rs"
+            || DROP_CODE.contains(&name.as_str())
+            || name.starts_with("app/explorer/dnd/")
+        {
+            continue;
+        }
+        let source = std::fs::read_to_string(&path).unwrap();
+        let lines: Vec<&str> = source.lines().collect();
+        let code_of = |line: &str| line.split("//").next().unwrap_or(line).to_owned();
+        for (no, line) in lines.iter().enumerate() {
+            let code = code_of(line);
+            let mut problem = |why: &str| {
+                problems.push(format!("{name}:{} {why}: {}", no + 1, line.trim()));
+            };
+            if code.contains(".can_drop(") {
+                problem("can_drop: describe the place to dnd's drop_target instead");
+            }
+            for drag in FILE_DRAGS {
+                if code.contains(&format!("drag_over::<{drag}>"))
+                    || code.contains(&format!("drag_over::<gpui::{drag}>"))
+                {
+                    problem("a file drag's highlight: the drop policy's, through drop_target");
+                }
+                // A drop handler names what it takes as its closure's argument's type, on the
+                // line of `on_drop` or one of the two after it.
+                let handler = code.contains(&format!("on_drop::<{drag}>"))
+                    || (code.contains("on_drop(")
+                        && lines[no..(no + 3).min(lines.len())].iter().any(|l| {
+                            let l = code_of(l);
+                            l.contains(&format!(": &{drag}"))
+                                || l.contains(&format!(": &gpui::{drag}"))
+                                || l.contains(&format!(": &crate::explorer::{drag}"))
+                        }));
+                if handler {
+                    problem("a drop of files: the drop policy's, through drop_target");
+                }
+            }
+            for old in REPLACED {
+                let called = code.match_indices(old).any(|(at, _)| {
+                    // Not the end of a longer name (`drop_for_test(`).
+                    code[..at]
+                        .chars()
+                        .next_back()
+                        .is_none_or(|c| !(c.is_alphanumeric() || c == '_'))
+                });
+                if called {
+                    problem("a decider the drop policy replaced");
+                }
+            }
+        }
+    }
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}

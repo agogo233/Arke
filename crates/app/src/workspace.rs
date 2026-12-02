@@ -419,9 +419,6 @@ enum Startup {
 pub(crate) struct Dividers {
     /// Dragging the sidebar edge: the live width is kept in the theme and saved on release.
     pub(crate) sidebar: bool,
-    /// The line between the sidebar's places and its tabs is dragged: where the pointer took it
-    /// and how tall the places were then (pixels), and how tall they are now.
-    pub(super) places: Option<(gpui::Pixels, gpui::Pixels, gpui::Pixels)>,
     /// Dragging the divider between the panes.
     panes: bool,
 }
@@ -441,15 +438,14 @@ pub(crate) struct Workspace {
     pub(crate) active: usize,
     /// Recently closed tabs, newest last (Ctrl+Shift+T).
     closed: Vec<ClosedTab>,
-    /// The sidebar's folder trees: open folders and listed children (`sidebar.rs` keeps it).
-    tree: sidebar::Tree,
+    /// The sidebar's own state: trees, menu, scrolling, keyboard, peek (`sidebar.rs` keeps it).
+    sidebar: sidebar::Sidebar,
     /// A tab was just split: the new right pane (its view) slides in from the right as it fades in.
     split_cue: (Option<gpui::EntityId>, crate::motion::Cue),
-    sidebar_menu: Option<sidebar::SidebarMenu>,
     /// The window a settings dropdown's list was drawn in last frame, drawn again after this one.
     dropdown_window: Option<gpui::AnyWindowHandle>,
-    /// The dividers being dragged: the sidebar's edge, the line above its tabs, the one between
-    /// the panes.
+    /// The dividers being dragged: the sidebar's edge and the one between the panes (the line
+    /// above the sidebar's tabs is the sidebar's own).
     pub(crate) dividers: Dividers,
     /// A tab that flashes once (its id, and a serial so each flash animates anew): the folder a
     /// middle click asked for is already open there.
@@ -477,19 +473,13 @@ pub(crate) struct Workspace {
     touch_hold: crate::touch_hold::TouchHold,
     /// The dragged tab beside the pointer once it is outside the window.
     tab_ghost: Option<tabghost::TabGhost>,
-    /// The tab or favorite being dragged, and the animation and hit testing that reorder them
-    /// (`tabdrag.rs` keeps it).
+    /// The tab being dragged, and the animation and hit testing that reorder the tabs
+    /// (`tabdrag.rs` keeps it; the favorites' drag is the sidebar's).
     tab_drag: tabdrag::TabDrag,
     /// Where the tabs were drawn last, for a tab dropped here from another window.
     tab_layout: Rc<std::cell::RefCell<tabmove::TabLayoutCache>>,
-    /// Where dragged folders would be added to the sidebar, as of this frame (`pindrop.rs` keeps
-    /// it).
-    pin_target: pindrop::PinTarget,
-    /// The full sidebar open over the collapsed one (`rail.rs` keeps it).
-    peek: rail::Peek,
-    sidebar_ui: rail::SidebarUi,
-    /// The sidebar has the keyboard (F6, `sidebar_keys`).
-    sidebar_focus: gpui::FocusHandle,
+    /// Tabs on top: the strip's scroll and hover (`tabstrip.rs` keeps it).
+    strip: tabstrip::Strip,
     /// Repaint when the shelf changes (any window may change it).
     _shelf: Subscription,
     last_viewport_width: gpui::Pixels,
@@ -678,6 +668,8 @@ impl Workspace {
             // Esc during a drag cancels it; spring-opened folders go back to where they were.
             // Taken here, before the list's or a menu's own Esc binding can take the key.
             if event.keystroke.key == "escape" && cx.has_active_drag() {
+                // Live reorders go back to how they were when the drag started.
+                let _ = weak.update(cx, Self::cancel_reorders);
                 crate::explorer::stop_drag(window, cx);
                 window.refresh();
                 cx.stop_propagation();
@@ -685,7 +677,7 @@ impl Workspace {
             }
             // The window may be closing; then there is no menu to close.
             let _ = weak.update(cx, |this, cx| {
-                if this.sidebar_menu.take().is_some() {
+                if this.sidebar.menu.take().is_some() {
                     cx.notify();
                 }
             });
@@ -742,9 +734,8 @@ impl Workspace {
             services,
             tabs: Vec::new(),
             active: 0,
-            tree: sidebar::Tree::default(),
+            sidebar: sidebar::Sidebar::new(cx.focus_handle()),
             split_cue: (None, crate::motion::Cue::default()),
-            sidebar_menu: None,
             dropdown_window: None,
             tab_flash: None,
             opener_run: None,
@@ -764,10 +755,7 @@ impl Workspace {
             tab_ghost: None,
             tab_drag: tabdrag::TabDrag::default(),
             tab_layout: Rc::default(),
-            pin_target: pindrop::PinTarget::default(),
-            peek: rail::Peek::default(),
-            sidebar_ui: rail::SidebarUi::default(),
-            sidebar_focus: cx.focus_handle(),
+            strip: tabstrip::Strip::default(),
             _shelf: shelf,
             last_viewport_width: crate::theme::scaled_px(1200.),
             window_title: String::new(),
@@ -1727,6 +1715,23 @@ impl Workspace {
         at
     }
 
+    /// A drag rested on the tab `id` (`spring.rs`), or ended without a drop after one did: it
+    /// comes to the front. Returns the tab that was in front, if it changed.
+    pub(crate) fn spring_activate(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<u64> {
+        let ix = self.tabs.iter().position(|t| t.id == id)?;
+        if ix == self.active {
+            return None;
+        }
+        let was = self.tabs.get(self.active).map(|t| t.id);
+        self.activate(ix, window, cx);
+        was
+    }
+
     pub(crate) fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix < self.tabs.len() {
             if ix != self.active {
@@ -2492,14 +2497,14 @@ impl Workspace {
     /// tall as they were drawn: a drag past what the tabs leave stops where they stopped. A press
     /// that didn't move saves nothing.
     pub(crate) fn finish_split_drag(&mut self, cx: &mut Context<Self>) {
-        let Some((_, from, to)) = self.dividers.places.take() else {
+        let Some((_, from, to)) = self.sidebar.places_divider.take() else {
             return;
         };
         if from == to {
             cx.notify();
             return;
         }
-        let drawn = f32::from(self.sidebar_ui.places_scroll.bounds().size.height);
+        let drawn = f32::from(self.sidebar.places_scroll.bounds().size.height);
         let base = drawn * 100. / theme::scale_pct() as f32;
         SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.sidebar_split = base, cx));
         cx.notify();
@@ -3051,6 +3056,17 @@ fn hand_drag_to_windows(
         return;
     }
     let pending = cx.remove_global::<PendingDragOut>();
+    // What the program it ends in may do with the files: the drop policy's answer for a drag
+    // leaving the window, with the keys held as it leaves.
+    let offers = pending
+        .offers(window.modifiers())
+        .map_or(crate::shell::DragOffers::ALL, |a| {
+            crate::shell::DragOffers {
+                copy: a.copy,
+                moves: a.moves,
+                links: a.links,
+            }
+        });
     // Keep Arke's drag alive (just hidden) so it can resume if the cursor comes back.
     cx.set_global(crate::explorer::DraggingOutside);
     window.refresh();
@@ -3061,7 +3077,12 @@ fn hand_drag_to_windows(
     cx.spawn(async move |cx| {
         let end = match &pending.remote {
             Some(items) => shell.drag_out_remote(items, pending.image.as_ref(), after_lost_press),
-            None => shell.drag_out(&pending.paths, pending.image.as_ref(), after_lost_press),
+            None => shell.drag_out(
+                &pending.paths,
+                offers,
+                pending.image.as_ref(),
+                after_lost_press,
+            ),
         };
         if let Err(err) = &end {
             log::warn!("drag out to another program failed: {err}");
@@ -3088,10 +3109,11 @@ fn home() -> PathBuf {
 }
 
 impl Workspace {
-    /// Cleanup after a drag: clears drag state and returns spring-opened folders if nothing was dropped.
-    fn after_drag(&mut self, cx: &mut Context<Self>) {
+    /// Cleanup after a drag: clears drag state and undoes what spring-loaded places did if nothing
+    /// was dropped.
+    fn after_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if crate::spring::needs_settle(cx) {
-            cx.defer(crate::spring::settle);
+            window.defer(cx, crate::spring::settle);
         }
         if crate::explorer::list_drag_ended(cx) {
             cx.defer(crate::explorer::end_list_drag);
@@ -3099,16 +3121,28 @@ impl Workspace {
         if !cx.has_active_drag() {
             // A favorite drag that ended with no drop (Esc, or the window losing the mouse): the
             // favorites go back the way they were.
-            if self.tab_drag.pin_dragging {
+            if self.sidebar.favorite_drag.pin_dragging {
                 self.restore_pins(cx);
             }
-            self.tab_drag.pin_dragging = false;
+            self.sidebar.favorite_drag.pin_dragging = false;
             self.tab_drag.tab = None;
+            self.tab_drag.tabs_origin = None;
+            menuprefs::forget_reorder();
             self.close_tab_ghost(cx);
-            self.tab_drag.end_tile();
-            self.tab_drag.end_spring();
+            self.sidebar.favorite_drag.end_tile();
             pindrop::clear(cx);
         }
+    }
+}
+
+impl Workspace {
+    /// Esc during a drag: every live reorder goes back to how it was when the drag started (the
+    /// tabs, Home's favorite cards, the menu's rows; the favorites go back as the drag ends
+    /// without a drop).
+    fn cancel_reorders(&mut self, cx: &mut Context<Self>) {
+        self.restore_tabs_origin(cx);
+        self.cancel_home_card_drags(cx);
+        menuprefs::cancel_reorder(cx);
     }
 }
 
@@ -3120,24 +3154,25 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::frame_probe::frame_started();
         crate::a11y::sync(window);
-        self.sidebar_ui
+        self.sidebar
             .keys
             .focused
-            .set(self.sidebar_focus.is_focused(window));
+            .set(self.sidebar.focus.is_focused(window));
         // Only the first frame times the start.
         let start_clock = std::mem::take(&mut self.start_clock);
         self.last_viewport_width = window.viewport_size().width;
         self.sync_window_title(window, cx);
         self.publish_api_state(window, cx);
         self.drop_stale_menu();
-        note_menu_open(window, self.sidebar_menu.is_some());
+        note_menu_open(window, self.sidebar.menu.is_some());
         let sidebar_menu = self.render_sidebar_menu(window, cx);
         // Opened and redrawn after this frame, with the list the settings page draws in it.
         self.sync_dropdown_popup(window, cx);
-        self.after_drag(cx);
+        self.after_drag(window, cx);
         self.tab_drag.frame();
+        self.sidebar.favorite_drag.frame();
         self.tab_layout.borrow_mut().clear();
-        self.pin_target.update(window, cx);
+        self.sidebar.pin_target.update(window, cx);
         self.sync_locks(cx);
         self.sync_panes(cx);
         self.settings_follow_navigation(cx);
@@ -3196,12 +3231,13 @@ impl Render for Workspace {
             })
             .children(self.render_sidebar_edge(cx));
         // A transition drawn in the sidebar (rows dropping in) is still playing.
-        if self.sidebar_ui.frame_wanted.take() {
+        if self.sidebar.frame_wanted.take() {
             window.request_animation_frame();
         }
-        div()
-            .id("workspace")
-            .key_context("Workspace")
+        let root = div().id("workspace").key_context("Workspace");
+        // Where no place under the pointer takes a drop, the drag card and the cursor of a drag
+        // from another program say so.
+        crate::explorer::report_nothing(root, crate::explorer::drop_policy::Target::Nothing)
             .relative()
             .size_full()
             .flex()
@@ -3217,7 +3253,7 @@ impl Render for Workspace {
                 self.dividers.panes || self.dividers.sidebar,
                 gpui::Styled::cursor_col_resize,
             )
-            .when(self.dividers.places.is_some(), gpui::Styled::cursor_row_resize)
+            .when(self.sidebar.places_divider.is_some(), gpui::Styled::cursor_row_resize)
             .on_action(cx.listener(Self::new_tab))
             .on_action(cx.listener(|this, _: &DuplicateTab, window, cx| {
                 this.duplicate_tab(this.active, window, cx);
@@ -3443,7 +3479,7 @@ impl Workspace {
             .children(self.render_home_button(cx))
             .child(self.render_sidebar(cx))
             .child(self.render_sidebar_footer(cx));
-        self.sidebar_ui.expand_cue.slide(
+        self.sidebar.expand_cue.slide(
             body,
             window,
             crate::motion::ease_out_soft,
@@ -3550,10 +3586,14 @@ impl Workspace {
         Self::horizontal_tabs(cx).then(|| self.render_tab_strip(window, cx).into_any_element())
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the strip's layout, read top to bottom"
+    )]
     fn render_tab_strip(&self, _window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The active tab's highlight travels to the new one when it changes (#605).
         let active = self.tabs.get(self.active).map(|t| t.id);
-        self.sidebar_ui.tabs_glide.target(active.as_ref());
+        self.sidebar.tabs_glide.target(active.as_ref());
         let tabs: Vec<AnyElement> = (0..self.tabs.len())
             .map(|ix| {
                 // Pinned tabs are narrow and don't shrink, like a browser's.
@@ -3572,13 +3612,13 @@ impl Workspace {
             })
             .collect();
         // The active tab is scrolled into view each time it changes (opened, switched to with keys).
-        let scroll = &self.sidebar_ui.strip_scroll;
+        let scroll = &self.strip.scroll;
         // Again when the strip changes width (the window was made narrower, say).
         let reveal = (self.active, scroll.bounds().size.width);
-        if self.sidebar_ui.strip_revealed.get() != Some(reveal) {
+        if self.strip.revealed.get() != Some(reveal) {
             // Once the tabs were laid out (the first frame after opening has no places yet).
             if scroll.bounds_for_item(self.active).is_some() {
-                self.sidebar_ui.strip_revealed.set(Some(reveal));
+                self.strip.revealed.set(Some(reveal));
                 scroll.scroll_to_item(self.active);
             } else if reveal.1 <= px(0.) {
                 // Not laid out yet: once more next frame (never in a loop).
@@ -3606,7 +3646,13 @@ impl Workspace {
                 d.child(Self::strip_scroll_button(false, edges.back, cx))
             })
             // Under the tabs: where the active tab's highlight travels.
-            .child(self.sidebar_ui.tabs_glide.layer(scroll.clone()))
+            .child(self.sidebar.tabs_glide.layer(scroll.clone()))
+            // A drag resting at either end scrolls the tabs that way.
+            .children(crate::explorer::edge_scroller(
+                scroll.clone(),
+                crate::explorer::ScrollAxis::Horizontal,
+                cx,
+            ))
             // Too many tabs to fit: they scroll sideways (the wheel scrolls them too) instead of
             // the last ones being cut off.
             .child(

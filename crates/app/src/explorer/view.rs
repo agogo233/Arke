@@ -23,11 +23,12 @@ use arke_core::format::{format_count, format_size};
 use arke_core::path::NameError;
 use arke_core::search::MAX_HITS;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, ExternalPaths, MouseButton, MouseDownEvent,
-    MouseUpEvent, NavigationDirection, ObjectFit, Pixels, RenderImage, SharedString, Window,
-    WindowControlArea, anchored, deferred, div, img, prelude::*, px, svg, uniform_list,
+    AnyElement, App, ClickEvent, Context, Entity, MouseButton, MouseDownEvent, MouseUpEvent,
+    NavigationDirection, ObjectFit, Pixels, RenderImage, SharedString, Window, WindowControlArea,
+    anchored, deferred, div, img, prelude::*, px, svg, uniform_list,
 };
 
+use super::drop_policy::Role;
 use super::fold::{self, Info, RowLayout, RowParts, SelectionLayout, SelectionParts};
 use super::layout;
 use super::ops::DeletePermanently;
@@ -37,7 +38,7 @@ use super::{
     GoForward, GoUp, NewFolder, OpenSelected, PasteFiles, RenameFile, ViewColumns, ViewDetails,
     ViewMode,
 };
-use super::{DragPreview, DraggedFiles, drop_external_into, drop_into};
+use super::{DragPreview, DraggedFiles, DropPlace, Look, TakesDrops as _, told_highlight};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::media::MediaKey;
@@ -922,7 +923,13 @@ impl Explorer {
             focused,
             drop_ok.as_ref().map(Rc::clone),
         );
-        Self::item_events(ix, drop_dir, drop_ok, cx)
+        // The row's wash draws the highlight of a folder row; a file inside an expanded folder
+        // passes drops to that folder and isn't highlighted itself.
+        let place = drop_dir.map(|(dir, _)| {
+            let look = drop_ok.map_or(Look::Not, Look::Told);
+            DropPlace::folder(dir, Role::ListRow, Self::drop_tab(cx)).look(look)
+        });
+        Self::item_events(ix, place, cx)
             .debug_selector(move || format!("row-{ix}"))
             .group(group)
             .relative()
@@ -949,18 +956,12 @@ impl Explorer {
         drop_dir: Option<(PathBuf, bool)>,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        let own = drop_dir.as_ref().is_some_and(|(_, own)| *own);
-        Self::item_events(ix, drop_dir, None, cx)
-            .when(own, |d| {
-                d.drag_over::<DraggedFiles>(|s, _, _, _| {
-                    s.bg(theme::signal_wash())
-                        .border_color(theme::signal_line())
-                })
-                .drag_over::<ExternalPaths>(|s, _, _, _| {
-                    s.bg(theme::signal_wash())
-                        .border_color(theme::signal_line())
-                })
-            })
+        // A folder tile is highlighted itself; a file inside an expanded folder isn't.
+        let place = drop_dir.map(|(dir, own)| {
+            let look = if own { Look::Itself } else { Look::Not };
+            DropPlace::folder(dir, Role::Tile, Self::drop_tab(cx)).look(look)
+        });
+        Self::item_events(ix, place, cx)
             .rounded(theme::r_8())
             .border_1()
             .border_color(if is_cursor && focused {
@@ -972,16 +973,19 @@ impl Explorer {
             .when(!is_selected, |d| d.hover(|s| s.bg(theme::wash())))
     }
 
-    /// Shared by rows and tiles: mouse events, dragging and drops. `drop_ok` (rows) is told
-    /// whether the item takes what is dragged over it.
+    /// The tab whose list runs the drops on this list's places, and their countdowns.
+    pub(super) fn drop_tab(cx: &Context<Self>) -> crate::spring::Target {
+        crate::spring::Target::Explorer(cx.entity().downgrade())
+    }
+
+    /// Shared by rows and tiles: mouse events, dragging and drops. `place` is the folder the item
+    /// takes drops into, if any.
     fn item_events(
         ix: usize,
-        drop_dir: Option<(PathBuf, bool)>,
-        drop_ok: Option<Rc<Cell<bool>>>,
+        place: Option<DropPlace>,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let source = cx.entity().downgrade();
-        let target = cx.entity();
         div()
             .id(ix)
             // Drag: the selected items (or just this one)
@@ -1005,45 +1009,7 @@ impl Explorer {
                 }
             }))
             // Drop: folders, and files inside an expanded folder (into that folder).
-            .when_some(drop_dir, move |d, (dir, own)| {
-                let external = dir.clone();
-                let check = dir.clone();
-                let pin_over = dir.clone();
-                d.can_drop(move |value, _, cx| {
-                    let ok = super::accepts_drop(value, &check, cx);
-                    if let Some(drop_ok) = &drop_ok {
-                        drop_ok.set(ok);
-                    }
-                    ok
-                })
-                .on_drag_move({
-                    let dir = dir.clone();
-                    move |e: &gpui::DragMoveEvent<DraggedFiles>, _, cx| {
-                        super::report_drop_target(&dir, e, cx);
-                    }
-                })
-                .on_drag_move({
-                    let dir = dir.clone();
-                    move |e: &gpui::DragMoveEvent<ExternalPaths>, window, cx| {
-                        super::report_external_target(&dir, e, window, cx);
-                    }
-                })
-                // A favorite dragged out of the sidebar and let go on a folder stays a favorite
-                // (#16): the folder reports itself so the sidebar can tell.
-                .when(own, move |d| {
-                    d.on_drag_move(
-                        move |e: &gpui::DragMoveEvent<crate::workspace::DraggedPin>, _, cx| {
-                            super::report_drop_target(&pin_over, e, cx);
-                        },
-                    )
-                })
-                .on_drop(move |dragged: &DraggedFiles, window, cx| {
-                    drop_into(dragged, dir.clone(), window, cx);
-                })
-                .on_drop(move |paths: &ExternalPaths, window, cx| {
-                    drop_external_into(paths, external.clone(), &target, window, cx);
-                })
-            })
+            .when_some(place, super::dnd::TakesDrops::drop_target)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -2091,6 +2057,12 @@ impl Explorer {
             }))
             .child(body)
             .children(self.render_marquee(cx))
+            // A drag resting near the top or bottom scrolls the list.
+            .children(super::dnd::edge_scroller(
+                self.marquee_list().0.borrow().base_handle.clone(),
+                super::dnd::ScrollAxis::Vertical,
+                cx,
+            ))
             .child(Self::render_zoom_capture(cx))
     }
 
@@ -3065,28 +3037,16 @@ fn outline_button(
         .on_click(on_click)
 }
 
-/// List background: drops into the current folder (from the other pane or from Explorer).
+/// List background and the preview pane: drops into the current folder (from the other pane or
+/// from Explorer), as the drop policy says; not highlighted, the drag card names the folder.
 fn accept_drops_into(
     d: gpui::Stateful<gpui::Div>,
     here: PathBuf,
     cx: &mut Context<Explorer>,
 ) -> gpui::Stateful<gpui::Div> {
-    let target = cx.entity();
-    let external = here.clone();
-    let hovered = here.clone();
-    let hovered_external = here.clone();
-    d.on_drag_move(move |e: &gpui::DragMoveEvent<DraggedFiles>, _, cx| {
-        super::report_drop_target(&hovered, e, cx);
-    })
-    .on_drag_move(move |e: &gpui::DragMoveEvent<ExternalPaths>, window, cx| {
-        super::report_external_target(&hovered_external, e, window, cx);
-    })
-    .on_drop(move |dragged: &DraggedFiles, window, cx| {
-        drop_into(dragged, here.clone(), window, cx);
-    })
-    .on_drop(move |paths: &ExternalPaths, window, cx| {
-        drop_external_into(paths, external.clone(), &target, window, cx);
-    })
+    d.drop_target(
+        DropPlace::folder(here, Role::ListBackground, Explorer::drop_tab(cx)).not_for_favorites(),
+    )
 }
 
 /// Toggle the side preview pane (setting shared by all tabs).
@@ -3339,15 +3299,7 @@ pub(super) fn row_wash(
             d.group_hover(group.clone(), |s| s.bg(theme::wash()))
         })
         .when_some(drop_ok, |d, drop_ok| {
-            d.can_drop(move |_, _, _| drop_ok.get())
-                .group_drag_over::<DraggedFiles>(group.clone(), |s| {
-                    s.bg(theme::signal_wash())
-                        .border_color(theme::signal_line())
-                })
-                .group_drag_over::<ExternalPaths>(group.clone(), |s| {
-                    s.bg(theme::signal_wash())
-                        .border_color(theme::signal_line())
-                })
+            told_highlight(d, group.clone(), drop_ok)
         })
 }
 

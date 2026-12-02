@@ -40,11 +40,7 @@ mod conflict_dialog;
 mod conflicts;
 mod details;
 mod dnd;
-// The shared drop policy; the surfaces still decide for themselves until they are moved to it.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no drop surface asks the policy yet")
-)]
+// The shared drop policy: every place that takes drops asks it (through `dnd.rs`).
 pub(crate) mod drop_policy;
 mod elevate;
 mod filters;
@@ -82,13 +78,13 @@ mod view;
 mod viewopts;
 
 pub(crate) use dnd::{
-    DragPreview, DraggedFiles, DraggingOutside, PendingDragOut, RightDrag, ShelfDrag, accepts_drop,
-    clear_drop_hover, drop_external_into, drop_into, drop_target_at, end_list_drag, hold_temp_drop,
-    in_temp_folder, list_drag_ended, new_drop_folder, report_drop_target, report_external_target,
-    stop_drag,
+    Added, DragPreview, DraggedFiles, DraggingOutside, DropPlace, Edges, FileDrag, Look,
+    PendingDragOut, PendingDrop, RightDrag, ScrollAxis, ShelfDrag, TakesDrops, clear_drop_hover,
+    decide_other, edge_scroller, end_list_drag, favorite_leaves_at, hovered_at, list_drag_ended,
+    new_drop_folder, report_nothing, stop_drag, told_highlight,
 };
 #[cfg(test)]
-pub(crate) use dnd::{ListDragStart, drop_hover_for_test};
+pub(crate) use dnd::{ListDragStart, decide_for_test, drop_for_test, drop_hover_for_test};
 pub(crate) use icons::IconSize;
 pub(crate) use layout::{SharedPreview, shared_preview};
 pub(crate) use menu::{app_name, open_with_list, pin_is_submenu};
@@ -814,8 +810,8 @@ pub(crate) struct Explorer {
     details: details::DetailsView,
     /// The column view's parent column and divider drag (`columns.rs` keeps them).
     column_view: columns::ColumnView,
-    /// Alt-drop with the menu still open: files to drop and destination.
-    pub(crate) pending_drop: Option<(Vec<PathBuf>, PathBuf)>,
+    /// A drop whose menu is still open (Alt, or a right drag).
+    pub(crate) pending_drop: Option<PendingDrop>,
     /// Right button down on an item, not yet a drag (see `explorer/dnd.rs`).
     pub(crate) right_press: Option<dnd::RightPress>,
     /// The list's sections: which are collapsed, and their layouts (`groups.rs` keeps them).

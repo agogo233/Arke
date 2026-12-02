@@ -11732,6 +11732,22 @@ access.drop_shortcut:
   es: "C"
   pt-BR: "A"
   ja: "S"
+access.drop_recycle:
+  en: "R"
+  zh-TW: "R"
+  zh-CN: "R"
+  de: "P"
+  es: "P"
+  pt-BR: "L"
+  ja: "R"
+access.drop_delete:
+  en: "D"
+  zh-TW: "D"
+  zh-CN: "D"
+  de: "E"
+  es: "E"
+  pt-BR: "E"
+  ja: "D"
 access.drop_cancel:
   en: "A"
   zh-TW: "A"

@@ -61,7 +61,7 @@ impl Workspace {
                     this.commit_place_rename(window, cx);
                 }),
             ];
-        self.sidebar_ui.place_rename = Some(PlaceRename {
+        self.sidebar.place_rename = Some(PlaceRename {
             path: path.to_path_buf(),
             default,
             input,
@@ -72,7 +72,7 @@ impl Workspace {
     }
 
     fn commit_place_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(rename) = self.sidebar_ui.place_rename.take() else {
+        let Some(rename) = self.sidebar.place_rename.take() else {
             return;
         };
         let typed = rename.input.read(cx).committed_text();
@@ -87,7 +87,7 @@ impl Workspace {
     }
 
     fn cancel_place_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sidebar_ui.place_rename.take().is_some() {
+        if self.sidebar.place_rename.take().is_some() {
             self.focus_active(window, cx);
             cx.notify();
         }
@@ -104,7 +104,7 @@ impl Workspace {
 
     /// The input of the rename in progress, if it is for `path`.
     pub(super) fn place_rename_input(&self, path: &Path) -> Option<Entity<TextInput>> {
-        self.sidebar_ui
+        self.sidebar
             .place_rename
             .as_ref()
             .filter(|r| crate::place_names::key(&r.path) == crate::place_names::key(path))

@@ -328,7 +328,7 @@ fn the_home_row_casts_a_shadow_only_when_scrolled(cx: &mut TestAppContext) {
     });
     refresh(cx);
     assert!(
-        ws.update(cx, |ws, _| ws.places_overflow_for_test()) > px(40.),
+        ws.update(cx, |ws, _| ws.sidebar().places_overflow()) > px(40.),
         "the places scroll"
     );
     assert!(!drawn(cx, "sidebar-scroll-shadow"), "at the top: none");
@@ -378,7 +378,7 @@ fn tab_track(cx: &mut VisualTestContext) -> gpui::Point<Pixels> {
 }
 
 fn tabs_scroll(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> (Pixels, Pixels) {
-    ws.update(cx, |ws, _| ws.tabs_scroll_for_test())
+    ws.update(cx, |ws, _| ws.sidebar().tabs_scroll())
 }
 
 /// The vertical tabs get the file list's scrollbar once they don't fit, and only then: a press on
@@ -440,7 +440,7 @@ fn with_hide(hide: &str) -> Vec<String> {
 }
 
 fn checks(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<Vec<bool>> {
-    ws.update(cx, |ws, _| ws.open_menu_checks_for_test())
+    ws.update(cx, |ws, _| ws.sidebar().menu_checks())
 }
 
 fn pick(ws: &Entity<Workspace>, cx: &mut VisualTestContext, label: &str) {
@@ -735,10 +735,10 @@ fn places_track(cx: &mut VisualTestContext, from_bottom: Pixels) -> gpui::Point<
 fn the_places_list_has_a_scrollbar_once_it_overflows(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
     let overflow = |ws: &Entity<Workspace>, cx: &mut VisualTestContext| {
-        ws.update(cx, |ws, _| ws.places_overflow_for_test())
+        ws.update(cx, |ws, _| ws.sidebar().places_overflow())
     };
     let offset = |ws: &Entity<Workspace>, cx: &mut VisualTestContext| {
-        ws.update(cx, |ws, _| ws.places_offset_for_test())
+        ws.update(cx, |ws, _| ws.sidebar().places_offset())
     };
     // Fits: no scrollbar to take the press.
     assert!(overflow(&ws, cx) < px(1.), "the places fit");

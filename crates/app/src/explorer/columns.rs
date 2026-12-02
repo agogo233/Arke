@@ -26,17 +26,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use arke_core::filetype::FileKind;
 use arke_core::{DeltaOutcome, DirModel, DirService, Entry, IoEvent, NavKind, service};
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, Entity, ExternalPaths, MouseDownEvent, Pixels,
-    ScrollStrategy, SharedString, UniformListScrollHandle, Window, div, prelude::*, px, svg,
-    uniform_list,
+    AnyElement, ClickEvent, Context, Div, Entity, MouseDownEvent, Pixels, ScrollStrategy,
+    SharedString, UniformListScrollHandle, Window, div, prelude::*, px, svg, uniform_list,
 };
 use rust_i18n::t;
 
+use super::drop_policy::Role;
 use super::view::listed_visual;
-use super::{
-    AppEvent, DraggedFiles, Explorer, ViewMode, accepts_drop, drop_external_into, drop_into,
-    layout, report_drop_target, report_external_target,
-};
+use super::{AppEvent, DropPlace, Explorer, Look, TakesDrops as _, ViewMode, layout};
 use crate::assets::Icon;
 use crate::media::MediaKey;
 use crate::prefs::ViewColumn;
@@ -446,7 +443,7 @@ impl Explorer {
                     )
                     .when(is_dir, |d| d.child(chevron()))
                     // A folder here takes drops like a folder row in the list.
-                    .when_some(drop_to, |d, dest| accept_drops(d, dest, true, me.clone()))
+                    .when_some(drop_to, |d, dest| accept_drops(d, dest, Role::Column, true, &me))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         if is_dir {
                             // Sibling folder: go there
@@ -522,7 +519,7 @@ impl Explorer {
                     .child(crate::assets::tinted(icon, theme::icon(), theme::text_muted()))
                     .child(div().flex_1().min_w_0().truncate().child(label))
                     .child(chevron());
-                accept_drops(row, root, true, me.clone())
+                accept_drops(row, root, Role::Column, true, &me)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.navigate(open.clone(), NavKind::New, cx);
                     }))
@@ -551,7 +548,7 @@ impl Explorer {
                 let dir = &listing.model.path;
                 // The empty space takes drops for the folder the column shows, like the list's
                 // own.
-                let column = accept_drops(column, dir.clone(), false, cx.entity());
+                let column = accept_drops(column, dir.clone(), Role::Column, false, &cx.entity());
                 if let Some(failed) = &listing.failed {
                     return parent_failed(column, dir, &failed.reason);
                 }
@@ -812,41 +809,29 @@ impl Explorer {
     }
 }
 
-/// Makes `d` take drops into `dest`, with the list's own functions: the same move or copy, drop
-/// menu, undo and card label as a folder row or the list's background. `highlight`: tint while a
-/// drag that `dest` accepts is over it (rows do; the empty space doesn't, like the list).
-pub(super) fn accept_drops<E: InteractiveElement + IntoElement>(
+/// Makes `d` take drops into `dest`, as the drop policy says for `role`, with the list's own
+/// functions: the same move or copy, drop menu, undo and card label as a folder row or the list's
+/// background. `highlight`: tinted while a drag that `dest` takes is over it (rows are; the empty
+/// space isn't, like the list).
+pub(super) fn accept_drops<E: InteractiveElement>(
     d: E,
     dest: PathBuf,
+    role: Role,
     highlight: bool,
-    target: Entity<Explorer>,
+    target: &Entity<Explorer>,
 ) -> E {
-    let (check, hovered, external) = (dest.clone(), dest.clone(), dest.clone());
-    let (hovered_external, pin_over) = (dest.clone(), dest.clone());
-    d.can_drop(move |value, _, cx| accepts_drop(value, &check, cx))
-        .when(highlight, |d| {
-            d.drag_over::<DraggedFiles>(|s, _, _, _| s.bg(theme::signal_wash()))
-                .drag_over::<ExternalPaths>(|s, _, _, _| s.bg(theme::signal_wash()))
-                // A favorite dragged out of the sidebar and let go on a folder stays a favorite
-                // (#16): the folder reports itself so the sidebar can tell.
-                .on_drag_move(
-                    move |e: &gpui::DragMoveEvent<crate::workspace::DraggedPin>, _, cx| {
-                        report_drop_target(&pin_over, e, cx);
-                    },
-                )
-        })
-        .on_drag_move(move |e: &gpui::DragMoveEvent<DraggedFiles>, _, cx| {
-            report_drop_target(&hovered, e, cx);
-        })
-        .on_drag_move(move |e: &gpui::DragMoveEvent<ExternalPaths>, window, cx| {
-            report_external_target(&hovered_external, e, window, cx);
-        })
-        .on_drop(move |dragged: &DraggedFiles, window, cx| {
-            drop_into(dragged, dest.clone(), window, cx);
-        })
-        .on_drop(move |paths: &ExternalPaths, window, cx| {
-            drop_external_into(paths, external.clone(), &target, window, cx);
-        })
+    let place = DropPlace::folder(
+        dest,
+        role,
+        crate::spring::Target::Explorer(target.downgrade()),
+    );
+    // The column's blank space is a list's, as the list's own (`DropPlace::not_for_favorites`).
+    let place = if highlight {
+        place
+    } else {
+        place.look(Look::Not).not_for_favorites()
+    };
+    d.drop_target(place)
 }
 
 /// The parent column when its folder couldn't be listed: why, like the list's own error page.

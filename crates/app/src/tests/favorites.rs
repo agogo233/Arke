@@ -139,7 +139,7 @@ fn rename(ws: &Entity<Workspace>, cx: &mut VisualTestContext, path: &Path, name:
     });
     refresh(cx);
     let input = ws
-        .update(cx, |ws, _| ws.favorite_rename_for_test(path))
+        .update(cx, |ws, _| ws.sidebar().favorite_rename_box(path))
         .expect("the box is open");
     input.update(cx, |input, cx| input.set_text(name.to_owned(), cx));
     cx.simulate_keystrokes("enter");
@@ -459,7 +459,7 @@ fn a_favorite_is_renamed_where_it_shows(cx: &mut TestAppContext) {
     });
     refresh(cx);
     let input = ws
-        .update(cx, |ws, _| ws.favorite_rename_for_test(&p("a")))
+        .update(cx, |ws, _| ws.sidebar().favorite_rename_box(&p("a")))
         .expect("the box is open");
     assert_eq!(input.read_with(cx, |i, _| i.text().to_owned()), "a");
     assert!(drawn(cx, "place-rename-box"), "in the tile");
@@ -511,13 +511,15 @@ fn escape_keeps_the_favorites_name(cx: &mut TestAppContext) {
     });
     refresh(cx);
     let input = ws
-        .update(cx, |ws, _| ws.favorite_rename_for_test(&p("a")))
+        .update(cx, |ws, _| ws.sidebar().favorite_rename_box(&p("a")))
         .unwrap();
     input.update(cx, |input, cx| input.set_text("Nope", cx));
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     assert!(current(cx).favorite_names.is_empty());
-    assert!(ws.update(cx, |ws, _| ws.favorite_rename_for_test(&p("a")).is_none()));
+    assert!(ws.update(cx, |ws, _| {
+        ws.sidebar().favorite_rename_box(&p("a")).is_none()
+    }));
     refresh(cx);
     assert!(drawn(cx, "tile a"));
 }

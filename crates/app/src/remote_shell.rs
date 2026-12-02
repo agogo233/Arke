@@ -1113,6 +1113,7 @@ impl Shell for RemoteShell {
     fn drag_out(
         &self,
         paths: &[PathBuf],
+        offers: crate::shell::DragOffers,
         image: Option<&DragImage>,
         after_lost_press: bool,
     ) -> Result<DragOutEnd, ShellError> {
@@ -1120,7 +1121,7 @@ impl Shell for RemoteShell {
         if paths.iter().any(|p| remote(p).is_some()) {
             return Ok(DragOutEnd::Finished);
         }
-        self.inner.drag_out(paths, image, after_lost_press)
+        self.inner.drag_out(paths, offers, image, after_lost_press)
     }
     fn drag_out_remote(
         &self,

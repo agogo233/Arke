@@ -268,7 +268,7 @@ impl Workspace {
                 }),
         );
         if items.is_empty() {
-            self.sidebar_menu = None;
+            self.sidebar.menu = None;
             cx.notify();
         } else {
             self.open_sidebar_menu(position, items, cx);
@@ -423,22 +423,10 @@ impl Workspace {
             self.nav.timeline.shift(pane, steps, back);
             self.sync_nav_buttons(cx);
         }
-        if kind != NavKind::Refresh && self.menu_lists_history_of(pane) {
-            self.sidebar_menu = None;
+        if kind != NavKind::Refresh && self.sidebar.menu_lists_history_of(pane) {
+            self.sidebar.menu = None;
             cx.notify();
         }
-    }
-
-    /// Labels of the open back/forward menu, if one is open.
-    #[cfg(test)]
-    pub(crate) fn history_menu_labels_for_test(&self) -> Option<Vec<String>> {
-        self.sidebar_menu_labels_for_test()
-    }
-
-    /// The second line of each row of the open menu.
-    #[cfg(test)]
-    pub(crate) fn menu_details_for_test(&self) -> Option<Vec<String>> {
-        self.sidebar_menu_details_for_test()
     }
 
     /// Row `ix` of the open menu, to choose later (as a click that comes after other events).

@@ -20,19 +20,25 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    AnimationExt, AnyElement, App, Bounds, Context, DragMoveEvent, ExternalPaths, IntoElement,
-    Pixels, Point, Styled, Window, div, prelude::*, px, svg,
+    AnyElement, App, Bounds, Context, DragMoveEvent, IntoElement, Pixels, Point, Styled, Window,
+    div, prelude::*, svg,
 };
 use rust_i18n::t;
 
 use crate::assets::Icon;
-use crate::explorer::DraggedFiles;
+use crate::explorer::DropPlace;
+use crate::explorer::drop_policy::{Role, Target};
 use crate::reorder::Reorder;
 use crate::theme;
 
 use super::pindrop::{self, PinArea, PinDrops as _};
 use super::sidebar::DraggedPin;
 use super::{DraggedTab, Workspace};
+
+/// The key of tab `id`'s countdown while files rest over it.
+fn tab_spring_key(id: u64) -> String {
+    format!("tab:{id}")
+}
 
 /// Stable tab identity, so animations survive reordering.
 pub(super) fn next_tab_id() -> u64 {
@@ -41,25 +47,33 @@ pub(super) fn next_tab_id() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-/// Drag state of the tabs and the favorites.
+/// Drag state of the tabs.
+#[derive(Default)]
+pub(super) struct TabDrag {
+    /// Tab being dragged; dropping on the right half of the content area splits, like Arc.
+    pub(super) tab: Option<usize>,
+    /// The tabs' drag to reorder, by tab id: the dragged tab's place stays empty, the others
+    /// slide.
+    pub(super) tabs: Reorder<u64>,
+    /// Already swapped during this mouse move; blocks further swaps until the next frame.
+    moved: bool,
+    /// The tabs (id, pinned) as they were when a tab drag started: the drag reorders them live,
+    /// and Esc puts them back. Dropped when the drag ends.
+    pub(super) tabs_origin: Option<Vec<(u64, bool)>>,
+}
+
+/// Drag state of the favorites (the tiles and the list), the sidebar's own
+/// (`Sidebar::favorite_drag`).
 #[derive(Default)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "independent flags of one drag (a pin held, swapped this move, from the tiles, outside the sidebar), not a state machine"
 )]
-pub(super) struct TabDrag {
-    /// Tab being dragged; dropping on the right half of the content area splits, like Arc.
-    pub(super) tab: Option<usize>,
+pub(super) struct FavoriteDrag {
     /// Dragging a pinned folder; an empty list needs a drop target.
     pub(super) pin_dragging: bool,
-    /// The tabs' drag to reorder, by tab id: the dragged tab's place stays empty, the others
-    /// slide.
-    pub(super) tabs: Reorder<u64>,
-    serial: usize,
     /// Already swapped during this mouse move; blocks further swaps until the next frame.
     moved: bool,
-    /// Tab that files are being dragged over (tab id, wait serial); switches to it after a short hover.
-    spring: Option<(u64, usize)>,
     /// Favorite tile being dragged (its slot is left empty).
     tile: Option<PathBuf>,
     /// Favorite being dragged, from the tiles or the list: dropped outside the sidebar, it leaves
@@ -95,7 +109,7 @@ pub(super) struct TabDrag {
     pub(super) rows: Reorder<PlaceRow>,
 }
 
-/// A row of the sidebar's places list, as [`TabDrag::rows`] knows it across a change: a pinned
+/// A row of the sidebar's places list, as [`FavoriteDrag::rows`] knows it across a change: a pinned
 /// folder (`n`-th row of it, its folders under it when it is expanded), the Recycle Bin, the
 /// Shelf's rows and the rows after the favorites, by their place.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -113,14 +127,19 @@ pub(super) struct PinSnapshot {
     pub(super) pinned: Vec<std::path::PathBuf>,
 }
 
-/// Hover time before switching to a tab while dragging files, like Explorer's spring-loaded folders.
-const SPRING_DELAY: std::time::Duration = std::time::Duration::from_millis(600);
-
 impl TabDrag {
     /// Called on each frame, before the tabs are built, so the next mouse move may swap again.
     pub(super) fn frame(&mut self) {
         self.moved = false;
         self.tabs.frame(self.tab.is_some());
+    }
+}
+
+impl FavoriteDrag {
+    /// Called on each frame, before the favorites are built, so the next mouse move may move
+    /// one again.
+    pub(super) const fn frame(&mut self) {
+        self.moved = false;
     }
 
     /// A drag of the favorite at `path` starts, from the tiles (`tile`) or the list, taken hold of
@@ -215,11 +234,6 @@ impl TabDrag {
         }
         changed
     }
-
-    /// A file drag ended: no tab is waiting to come forward.
-    pub(super) const fn end_spring(&mut self) {
-        self.spring = None;
-    }
 }
 
 /// Whether dragging `from` past `over` (start and length along the strip) at `pos` should move it.
@@ -269,6 +283,38 @@ impl Workspace {
         self.reorder_dragged_tab(from, over, cx);
     }
 
+    /// A tab drag starts: the tabs' order as it is, for Esc to put back.
+    pub(super) fn note_tabs_origin(&mut self) {
+        self.tab_drag.tabs_origin = Some(self.tabs.iter().map(|t| (t.id, t.pinned)).collect());
+    }
+
+    /// Esc during a tab drag: the tabs go back to the order (and pinned group) they had when it
+    /// started, the active tab staying the active one.
+    pub(super) fn restore_tabs_origin(&mut self, cx: &mut Context<Self>) {
+        let Some(order) = self.tab_drag.tabs_origin.take() else {
+            return;
+        };
+        let active = self.tabs.get(self.active).map(|t| t.id);
+        let mut left = std::mem::take(&mut self.tabs);
+        let mut tabs = Vec::with_capacity(left.len());
+        for (id, pinned) in order {
+            if let Some(ix) = left.iter().position(|t| t.id == id) {
+                let mut tab = left.remove(ix);
+                tab.pinned = pinned;
+                tabs.push(tab);
+            }
+        }
+        // Opened while it was dragged (none can be, but none is lost either).
+        tabs.extend(left);
+        self.tabs = tabs;
+        if let Some(ix) = active.and_then(|id| self.tabs.iter().position(|t| t.id == id)) {
+            self.active = ix;
+        }
+        // They slide back from where they are drawn.
+        self.tab_drag.tabs.moving();
+        cx.notify();
+    }
+
     fn reorder_dragged_tab(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
         // A pinned tab dragged onto the tabs below the pinned group leaves the group there.
         // Otherwise pinned tabs only reorder among themselves, the others below them.
@@ -290,46 +336,6 @@ impl Workspace {
         self.tab_drag.moved = true;
     }
 
-    /// Dragging files over a tab: start waiting on enter and switch if the cursor (and drag) is still there
-    /// when the delay ends. Leaving cancels.
-    fn spring_hover(&mut self, id: u64, inside: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let waiting = self.tab_drag.spring.map(|(tab, _)| tab);
-        if !inside {
-            if waiting == Some(id) {
-                self.tab_drag.spring = None;
-                cx.notify();
-            }
-            return;
-        }
-        if waiting == Some(id) {
-            return;
-        }
-        let Some(ix) = self.tabs.iter().position(|t| t.id == id) else {
-            return;
-        };
-        if ix == self.active {
-            self.tab_drag.spring = None;
-            return;
-        }
-        self.tab_drag.serial += 1;
-        let serial = self.tab_drag.serial;
-        self.tab_drag.spring = Some((id, serial));
-        cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(SPRING_DELAY).await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if this.tab_drag.spring != Some((id, serial)) || !cx.has_active_drag() {
-                    return;
-                }
-                this.tab_drag.spring = None;
-                if let Some(ix) = this.tabs.iter().position(|t| t.id == id) {
-                    this.activate(ix, window, cx);
-                }
-            });
-        })
-        .detach();
-    }
-
     /// The folder files dropped on tab `ix` go into: what its active side shows, unless a page
     /// (Home, Settings, the Recycle Bin) covers it.
     pub(super) fn tab_drop_folder(&self, ix: usize, cx: &App) -> Option<PathBuf> {
@@ -340,57 +346,21 @@ impl Workspace {
         view.read(cx).current_path().map(Path::to_path_buf)
     }
 
-    /// Files dragged onto tab `ix` (from Arke or from Windows) drop into `dest`, its folder, as on
-    /// a folder: highlighted, with the move or copy shown on the drag card and the same keys. The
-    /// tab comes forward after a short hover ([`Self::tab_drag_shell`]), so the list shows where
-    /// they go.
-    pub(super) fn with_tab_file_drop(
-        &self,
-        ix: usize,
-        dest: PathBuf,
-        row: gpui::Stateful<gpui::Div>,
-    ) -> gpui::Stateful<gpui::Div> {
-        let (check, hovered, external) = (dest.clone(), dest.clone(), dest.clone());
-        let hovered_external = dest.clone();
-        let view = self.tabs[ix].view().downgrade();
-        row.can_drop(move |value, _, cx| crate::explorer::accepts_drop(value, &check, cx))
-            .on_drag_move(move |e: &DragMoveEvent<DraggedFiles>, _, cx| {
-                crate::explorer::report_drop_target(&hovered, e, cx);
-            })
-            .on_drag_move(move |e: &DragMoveEvent<ExternalPaths>, window, cx| {
-                crate::explorer::report_external_target(&hovered_external, e, window, cx);
-            })
-            .drag_over::<DraggedFiles>(|s, _, _, _| s.bg(theme::signal_wash()))
-            .drag_over::<ExternalPaths>(|s, _, _, _| s.bg(theme::signal_wash()))
-            .on_drop(move |dragged: &DraggedFiles, window, cx| {
-                crate::explorer::drop_into(dragged, dest.clone(), window, cx);
-            })
-            .on_drop(move |paths: &ExternalPaths, window, cx| {
-                if let Some(view) = view.upgrade() {
-                    crate::explorer::drop_external_into(paths, external.clone(), &view, window, cx);
-                }
-            })
-    }
-
-    /// The bar filling under a tab while files hover over it, until it comes forward.
-    fn tab_spring_bar(&self, id: u64) -> Option<AnyElement> {
-        let (_, serial) = self.tab_drag.spring.filter(|(tab, _)| *tab == id)?;
-        Some(
-            div()
-                .absolute()
-                .left(theme::s_8())
-                .bottom_0()
-                .h(px(2.))
-                .rounded(theme::R_FULL)
-                .bg(theme::signal())
-                .debug_selector(|| "tab-spring-bar".to_owned())
-                .with_animation(
-                    ("tab-spring", serial),
-                    gpui::Animation::new(SPRING_DELAY),
-                    |el, t| el.w(gpui::relative(t * 0.9)),
-                )
-                .into_any_element(),
-        )
+    /// Tab `ix` as a place that takes file drags (from Arke or from Windows): a tab showing a
+    /// folder drops into it, as a folder does, and one showing a page takes nothing. Either comes
+    /// forward after a pause when it isn't the active tab, so the list shows where they go.
+    pub(super) fn tab_drop_place(&self, ix: usize, cx: &Context<Self>) -> DropPlace {
+        let active = ix == self.active;
+        let tab = &self.tabs[ix];
+        let runs = crate::spring::Target::Tab {
+            workspace: cx.entity().downgrade(),
+            view: tab.view().downgrade(),
+        };
+        let place = match self.tab_drop_folder(ix, cx) {
+            Some(dest) => DropPlace::folder(dest, Role::Tab { active }, runs),
+            None => DropPlace::new(Target::TabPage { active }, runs),
+        };
+        place.key(tab_spring_key(tab.id)).tab_id(tab.id)
     }
 
     /// While an unpinned tab is being dragged: the drop zone that pins it. The caller places it.
@@ -473,13 +443,6 @@ impl Workspace {
             .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DraggedTab>, _: &mut Window, cx| {
                 this.on_tab_drag_move(id, e, cx);
             }))
-            // Files dragged over this tab (from Arke or from Windows) switch to it after a short wait.
-            .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<crate::explorer::DraggedFiles>, window, cx| {
-                this.spring_hover(id, e.bounds.contains(&e.event.position), window, cx);
-            }))
-            .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<gpui::ExternalPaths>, window, cx| {
-                this.spring_hover(id, e.bounds.contains(&e.event.position), window, cx);
-            }))
             // Let go over the tabs: its position was already updated during the drag, so it only
             // glides into its place. Taken by the slot, which is there for its own tab too (the
             // dragged tab is hidden, and a hidden tab takes no drop).
@@ -492,7 +455,6 @@ impl Workspace {
                 cx.notify();
             }))
             .child(inner)
-            .children(self.tab_spring_bar(id))
             .into_any_element()
     }
 }
@@ -508,10 +470,13 @@ impl Workspace {
         e: &DragMoveEvent<DraggedPin>,
         cx: &mut Context<Self>,
     ) {
-        self.tab_drag.tile_cells.insert(cell, e.bounds);
-        self.tab_drag.tile_size = Some(e.bounds.size);
+        self.sidebar.favorite_drag.tile_cells.insert(cell, e.bounds);
+        self.sidebar.favorite_drag.tile_size = Some(e.bounds.size);
         let dragged = e.drag(cx).path.clone();
-        if dragged == path || self.tab_drag.moved || !e.bounds.contains(&e.event.position) {
+        if dragged == path
+            || self.sidebar.favorite_drag.moved
+            || !e.bounds.contains(&e.event.position)
+        {
             return;
         }
         // The saved order counts every favorite, tiles and the ones listed as rows (#174).
@@ -521,12 +486,12 @@ impl Workspace {
         };
         // The tiles that move slide over from where they are drawn, across rows too; a list
         // entry leaving the list closes its gap there.
-        self.tab_drag.tiles.moving();
-        self.tab_drag.rows.moving();
+        self.sidebar.favorite_drag.tiles.moving();
+        self.sidebar.favorite_drag.rows.moving();
         self.move_pin(&dragged, crate::settings::PinSlot::Tile(to), cx);
-        self.tab_drag.moved = true;
+        self.sidebar.favorite_drag.moved = true;
         // From the list: it is a tile now, drawn as the gap where it would land.
-        self.tab_drag.set_tile(Some(dragged));
+        self.sidebar.favorite_drag.set_tile(Some(dragged));
     }
 
     /// A favorite from the list over the tiles' empty space, past the last tile (where one that
@@ -535,9 +500,9 @@ impl Workspace {
     pub(super) fn pin_over_tiles(&mut self, e: &DragMoveEvent<DraggedPin>, cx: &mut Context<Self>) {
         let at = e.event.position;
         if !e.bounds.contains(&at)
-            || self.tab_drag.moved
-            || self.tab_drag.tile.is_some()
-            || self.tab_drag.pin.is_none()
+            || self.sidebar.favorite_drag.moved
+            || self.sidebar.favorite_drag.tile.is_some()
+            || self.sidebar.favorite_drag.pin.is_none()
         {
             return;
         }
@@ -563,32 +528,32 @@ impl Workspace {
         }
         let dragged = e.drag(cx).path.clone();
         let end = self.favorites(cx).len();
-        self.tab_drag.tiles.moving();
-        self.tab_drag.rows.moving();
+        self.sidebar.favorite_drag.tiles.moving();
+        self.sidebar.favorite_drag.rows.moving();
         self.move_pin(&dragged, crate::settings::PinSlot::Tile(end), cx);
-        self.tab_drag.moved = true;
-        self.tab_drag.set_tile(Some(dragged));
+        self.sidebar.favorite_drag.moved = true;
+        self.sidebar.favorite_drag.set_tile(Some(dragged));
     }
 
     /// Where the first `count` cells of the tile grid are, in grid order. `None` until every one
     /// has reported.
     fn tile_slots(&self, count: usize) -> Option<Vec<Bounds<Pixels>>> {
         (0..count)
-            .map(|cell| self.tab_drag.tile_cells.get(&cell).copied())
+            .map(|cell| self.sidebar.favorite_drag.tile_cells.get(&cell).copied())
             .collect()
     }
 
     /// A dragged tile let go over the tiles: the tiles already reordered while it moved, so it
     /// only glides from under the pointer, where its lifted copy was, into its slot.
     pub(super) fn drop_tile(&mut self, path: &Path, window: &Window, cx: &mut Context<Self>) {
-        self.tab_drag.tiles.settle(
+        self.sidebar.favorite_drag.tiles.settle(
             path.to_path_buf(),
             window.mouse_position(),
             super::sidebar::TILE_LIFT,
         );
-        self.tab_drag.pin_dragging = false;
-        self.tab_drag.origin = None;
-        self.tab_drag.end_tile();
+        self.sidebar.favorite_drag.pin_dragging = false;
+        self.sidebar.favorite_drag.origin = None;
+        self.sidebar.favorite_drag.end_tile();
         pindrop::clear(cx);
         cx.notify();
     }
@@ -607,20 +572,24 @@ impl Workspace {
         tile: impl IntoElement + Styled + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let dragged = self.tab_drag.tile.as_deref() == Some(path) && cx.has_active_drag();
+        let dragged =
+            self.sidebar.favorite_drag.tile.as_deref() == Some(path) && cx.has_active_drag();
         let key = path.to_path_buf();
         // Sliding from its old slot: only the drawing moves, like a tab's slide; the cell holds
         // still and reports where it is laid out.
-        let inner = self.tab_drag.tiles.item(
+        let inner = self.sidebar.favorite_drag.tiles.item(
             key.clone(),
             crate::reorder::draggable(tile, dragged).into_any_element(),
         );
         // A folder or tab over its edge (all of it, for a tab) goes in beside it
         // (`workspace/pindrop.rs`).
         let mark = self
+            .sidebar
             .pin_target
             .mark()
-            .filter(|m| self.pin_target.slot().is_some() && m.area == PinArea::Tiles && m.ix == ix)
+            .filter(|m| {
+                self.sidebar.pin_target.slot().is_some() && m.area == PinArea::Tiles && m.ix == ix
+            })
             .map(|m| pindrop::insertion_mark(true, m.before));
         div()
             .id(("tile-slot", ix))
@@ -636,16 +605,6 @@ impl Workspace {
                     this.pin_hover(PinArea::Tiles, ix, e, cx);
                 }),
             )
-            .on_drag_move(cx.listener(
-                move |this, e: &DragMoveEvent<crate::explorer::DraggedFiles>, _, cx| {
-                    this.pin_hover(PinArea::Tiles, ix, e, cx);
-                },
-            ))
-            .on_drag_move(cx.listener(
-                move |this, e: &DragMoveEvent<gpui::ExternalPaths>, _, cx| {
-                    this.pin_hover(PinArea::Tiles, ix, e, cx);
-                },
-            ))
             .with_pin_drops(cx)
             .child(inner)
             .children(mark)
@@ -665,6 +624,7 @@ impl Workspace {
 
 #[cfg(test)]
 impl Workspace {
+    /// A file drag over tab `ix` (`inside` it or not), as the drop policy springs it.
     pub(crate) fn spring_hover_for_test(
         &mut self,
         ix: usize,
@@ -672,25 +632,44 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let id = self.tabs[ix].id;
-        self.spring_hover(id, inside, window, cx);
+        let tab = &self.tabs[ix];
+        let target = crate::spring::Target::Tab {
+            workspace: cx.entity().downgrade(),
+            view: tab.view().downgrade(),
+        };
+        crate::spring::hover_at(
+            tab_spring_key(tab.id),
+            crate::spring::Action::Activate(tab.id),
+            target,
+            inside,
+            window.mouse_position(),
+            window,
+            cx,
+        );
     }
 
     /// Where the tile at `path` slides in from (its offset from its slot), while it slides.
     pub(crate) fn tile_slide_from_for_test(&self, path: &Path) -> Option<(f32, f32)> {
-        self.tab_drag.tiles.sliding_from(&path.to_path_buf())
+        self.sidebar
+            .favorite_drag
+            .tiles
+            .sliding_from(&path.to_path_buf())
     }
 
     /// Where the pinned folder `path`'s row slides in from (its offset from where it is laid
     /// out, down), while it slides; `None` for the Recycle Bin's row.
     pub(crate) fn list_row_slide_from_for_test(&self, path: Option<&Path>) -> Option<f32> {
         let key = path.map_or(PlaceRow::Recycle, |p| PlaceRow::Pinned(p.to_path_buf(), 0));
-        self.tab_drag.rows.sliding_from(&key).map(|(_, dy)| dy)
+        self.sidebar
+            .favorite_drag
+            .rows
+            .sliding_from(&key)
+            .map(|(_, dy)| dy)
     }
 
     /// The favorite tiles sliding from their old slots after a reorder, sorted.
     pub(crate) fn tiles_sliding_for_test(&self) -> Vec<PathBuf> {
-        let mut sliding = self.tab_drag.tiles.sliding();
+        let mut sliding = self.sidebar.favorite_drag.tiles.sliding();
         sliding.sort();
         sliding
     }

@@ -110,7 +110,7 @@ pub(super) struct NavRow {
     pub(super) expand: Option<Expand>,
 }
 
-/// The sidebar's keyboard state (in `rail::SidebarUi`).
+/// The sidebar's keyboard state (in `sidebar::Sidebar`).
 #[derive(Default)]
 pub(super) struct SidebarKeys {
     /// The keyboard is in the sidebar (as of this frame).
@@ -202,7 +202,7 @@ impl Workspace {
         row: impl FnOnce() -> NavRow,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let keys = &self.sidebar_ui.keys;
+        let keys = &self.sidebar.keys;
         if here {
             *keys.here.borrow_mut() = Some(key.clone());
         }
@@ -249,7 +249,7 @@ impl Workspace {
 
     /// Scrolls the places so the cursor's row (drawn at `row` last frame) is in view.
     pub(super) fn reveal_sidebar_row(&self, row: Bounds<Pixels>) {
-        let scroll = &self.sidebar_ui.places_scroll;
+        let scroll = &self.sidebar.places_scroll;
         let view = scroll.bounds();
         let offset = scroll.offset();
         let shift = if row.top() < view.top() {
@@ -275,7 +275,7 @@ impl Workspace {
 
     /// The part of the window the keyboard is in.
     fn region(&self, window: &Window, cx: &gpui::App) -> Region {
-        if self.sidebar_focus.is_focused(window) {
+        if self.sidebar.focus.is_focused(window) {
             return Region::Sidebar;
         }
         if self.page_search_focused(window, cx) {
@@ -335,7 +335,7 @@ impl Workspace {
     /// The stop the keyboard is on, or `None` when it is somewhere that keeps Tab: a menu, a
     /// dialog, a rename box, a page, Quick Look.
     fn stop(&self, window: &Window, cx: &gpui::App) -> Option<Stop> {
-        if self.sidebar_focus.is_focused(window) {
+        if self.sidebar.focus.is_focused(window) {
             return Some(Stop::Sidebar);
         }
         if self.page_search_focused(window, cx) {
@@ -499,7 +499,7 @@ impl Workspace {
         let view = self.active_view().clone();
         match region {
             Region::Sidebar => {
-                let keys = &self.sidebar_ui.keys;
+                let keys = &self.sidebar.keys;
                 let known = keys
                     .cursor
                     .borrow()
@@ -510,7 +510,7 @@ impl Workspace {
                     *keys.cursor.borrow_mut() = start;
                 }
                 keys.reveal.set(true);
-                window.focus(&self.sidebar_focus, cx);
+                window.focus(&self.sidebar.focus, cx);
                 cx.notify();
             }
             Region::PathBar => match self.home_focus(cx) {
@@ -538,7 +538,7 @@ impl Workspace {
         pick: impl FnOnce(&[(SharedString, NavRow)], Option<usize>) -> Option<usize>,
         cx: &mut Context<Self>,
     ) {
-        let keys = &self.sidebar_ui.keys;
+        let keys = &self.sidebar.keys;
         let rows = keys.ordered();
         let at = keys
             .cursor
@@ -578,7 +578,7 @@ impl Workspace {
 
     /// The row under the cursor, if it is still drawn.
     fn sidebar_cursor_row(&self) -> Option<NavRow> {
-        let keys = &self.sidebar_ui.keys;
+        let keys = &self.sidebar.keys;
         let cursor = keys.cursor.borrow().clone()?;
         keys.row(&cursor)
     }
@@ -698,7 +698,7 @@ impl Region {
 impl Workspace {
     /// Key of the row under the sidebar's cursor.
     pub(crate) fn sidebar_cursor_for_test(&self) -> Option<String> {
-        self.sidebar_ui
+        self.sidebar
             .keys
             .cursor
             .borrow()

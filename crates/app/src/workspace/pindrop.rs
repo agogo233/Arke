@@ -1,14 +1,17 @@
 //! Adding folders to the sidebar by drag: a tab, folders from a list or a pane, or folders from
 //! Explorer dropped on the favorite tiles or the Pinned list go in where the insertion mark shows.
 //!
-//! - Tiles and pinned folders also take files (moved or copied into them). For folders, the edges
-//!   of a tile (its left and right quarters) or a pinned row (top and bottom quarters) insert, and
-//!   the middle drops into the folder as before. A tab has nothing to drop into a folder, so all of
-//!   a tile or row inserts.
-//! - Over the tiles they get a wash and a dashed "Add to favorites" slot after the last one: what
-//!   the drop does, and the end of the row to drop on.
-//! - Files can't be favorites: they get no mark, and the tiles take them into their folders.
-//! - Where the drag would go in is reported on each mouse move ([`report`]) and holds for a few
+//! - What a file drag does over the favorites is the drop policy's to say (`drop_policy.rs`): a
+//!   tile or a pinned row takes files into its folder, and only thin bands at its edges, the gaps
+//!   between the tiles, the Favorites heading and the "Add to favorites" slot add the dragged
+//!   folders there. The places are the sidebar's (`Workspace::favorite_drop_place` and the
+//!   others); this module turns the policy's answer into the insertion mark ([`PinTarget`]),
+//!   finds out which of the paths another program drags are folders ([`check_folders`]), and
+//!   adds them.
+//! - A tab has nothing to drop into a folder, so all of a tile or row inserts it (either half).
+//! - Over the tiles a drag that can add gets a wash and a dashed "Add to favorites" slot after the
+//!   last one: what the drop does, and the end of the row to drop on.
+//! - Where a tab would go in is reported on each mouse move ([`report`]) and holds for a few
 //!   pixels, across the gaps between tiles and rows ([`current`]).
 
 use std::path::{Path, PathBuf};
@@ -22,9 +25,14 @@ use rust_i18n::t;
 
 use super::{DraggedTab, Workspace};
 use crate::assets::Icon;
-use crate::explorer::DraggedFiles;
+use crate::explorer::drop_policy::{Folders, Highlight, Insert, Op, Source, Target, Zone};
+use crate::explorer::{DraggedFiles, FileDrag, TakesDrops as _};
 use crate::settings::{PinSlot, SettingsStore};
 use crate::theme;
+
+/// The favorites' lists, as their drop places name them (`DropPlace::item`).
+pub(crate) const TILES: u32 = 0;
+pub(crate) const LIST: u32 = 1;
 
 /// How far the cursor may move from where an insertion point was reported and still drop there:
 /// the gaps between tiles and rows are narrower.
@@ -45,7 +53,7 @@ struct PinDrop {
 
 /// The background check of a drag from Explorer: which of `paths` are folders. `folders` is
 /// `None` until the answer arrives. It belongs to the drag it was started for: [`clear`] drops it.
-/// A drop decides from it at once ([`Workspace::drop_external_to_pin`]).
+/// The drop policy reads it ([`external_folders`]).
 struct ExternalCheck {
     paths: Vec<PathBuf>,
     folders: Option<Vec<PathBuf>>,
@@ -65,10 +73,14 @@ pub(super) struct PinTarget {
 }
 
 impl PinTarget {
-    /// Takes where the drag is this frame.
+    /// Takes where the drag is this frame: a tab's as reported here, or a file drag's as the
+    /// drop policy answered for the place under the pointer.
     pub(super) fn update(&mut self, window: &Window, cx: &App) {
-        self.slot = current(window, cx);
-        self.mark = current_mark(window, cx);
+        let (slot, mark) = fresh(window, cx)
+            .or_else(|| file_insert(window, cx))
+            .map_or((None, None), |(slot, mark)| (Some(slot), mark));
+        self.slot = slot;
+        self.mark = mark;
     }
 
     /// Where dragged folders would be added, if anywhere.
@@ -108,23 +120,50 @@ impl PinArea {
     }
 }
 
-/// The insertion point over an item at `start` (`len` long, along the area's axis) for a cursor
-/// at `pos`: before it (`ix`) or after it. With `edges` only the outer quarters insert; the
-/// middle (`None`) drops into the folder.
-fn zone(start: f32, len: f32, pos: f32, ix: usize, edges: bool) -> Option<usize> {
+/// Where folders the drop policy adds `at` item `ix` of `area` go in.
+pub(super) const fn slot_at(area: PinArea, ix: usize, at: Insert) -> PinSlot {
+    match at {
+        Insert::Before | Insert::Here => area.slot(ix),
+        Insert::After => area.slot(ix + 1),
+    }
+}
+
+/// Where a file drag over the favorites would add its folders, and its mark, as the drop policy
+/// answered for the place under the pointer.
+fn file_insert(window: &Window, cx: &App) -> Option<(PinSlot, Option<Mark>)> {
+    let place = crate::explorer::hovered_at(window.mouse_position(), cx)?;
+    let Highlight::Insert(at) = place.decision.highlight else {
+        return None;
+    };
+    let (list, ix) = place.item?;
+    let area = if list == TILES {
+        PinArea::Tiles
+    } else {
+        PinArea::List
+    };
+    let mark = match at {
+        Insert::Before => Some(Mark {
+            area,
+            ix,
+            before: true,
+        }),
+        Insert::After => Some(Mark {
+            area,
+            ix,
+            before: false,
+        }),
+        Insert::Here => None,
+    };
+    Some((slot_at(area, ix, at), mark))
+}
+
+/// The insertion point over an item at `start` (`len` long, along the area's axis) for a tab at
+/// `pos`: before it (`ix`) or after it, by halves.
+fn zone(start: f32, len: f32, pos: f32, ix: usize) -> Option<usize> {
     if len <= 0. {
         return None;
     }
-    let at = (pos - start) / len;
-    if edges {
-        if at < 0.25 {
-            Some(ix)
-        } else if at > 0.75 {
-            Some(ix + 1)
-        } else {
-            None
-        }
-    } else if at < 0.5 {
+    if (pos - start) / len < 0.5 {
         Some(ix)
     } else {
         Some(ix + 1)
@@ -149,19 +188,10 @@ fn fresh(window: &Window, cx: &App) -> Option<(PinSlot, Option<Mark>)> {
     state.slot.filter(|_| near).map(|slot| (slot, state.mark))
 }
 
-/// Where a drop at the cursor would go in, if it is near where that was last reported.
+/// Where a tab or a favorite let go at the cursor would go in, if it is near where that was last
+/// reported.
 pub(crate) fn current(window: &Window, cx: &App) -> Option<PinSlot> {
     fresh(window, cx).map(|(slot, _)| slot)
-}
-
-/// Where the insertion mark shows this frame.
-fn current_mark(window: &Window, cx: &App) -> Option<Mark> {
-    fresh(window, cx).and_then(|(_, mark)| mark)
-}
-
-/// Whether the cursor is where dropped folders would be added to the sidebar (not into a folder).
-pub(crate) fn inserting(window: &Window, cx: &App) -> bool {
-    current(window, cx).is_some()
 }
 
 /// The drag ended or was dropped.
@@ -175,15 +205,17 @@ fn over_tiles(cx: &App) -> bool {
     cx.try_global::<PinDrop>().is_some_and(|s| s.over_tiles)
 }
 
-/// The drag card's line over the favorites (the tiles or the list): what dropping there does.
+/// The dragged tab's card line over the favorites (the tiles or the list): the drop policy's line
+/// for adding it.
 pub(crate) fn action_label() -> SharedString {
-    t!("sidebar.add_favorite").into_owned().into()
+    let key = crate::explorer::drop_policy::Label::AddFavorite.key();
+    t!(key).into_owned().into()
 }
 
-/// What can be added from a drag: `None` when it carries none (files, a tab showing a page);
-/// otherwise whether only the item edges insert (`true`, folders that could also drop into it).
+/// Whether a drag carries something the favorites can add: folders (as the drop policy says), a
+/// tab showing one, a favorite.
 pub(super) trait PinDrag: 'static {
-    fn edges(&self, ws: &Workspace, cx: &App) -> Option<bool>;
+    fn adds(&self, ws: &Workspace, cx: &App) -> bool;
 
     /// The paths whose kinds [`Self::edges`] waits to learn, if any: checked in the background,
     /// once per drag ([`Workspace::check_hover`]).
@@ -193,47 +225,32 @@ pub(super) trait PinDrag: 'static {
 }
 
 impl PinDrag for DraggedTab {
-    fn edges(&self, ws: &Workspace, cx: &App) -> Option<bool> {
-        ws.dragged_tab_folder(cx).map(|_| false)
+    fn adds(&self, ws: &Workspace, cx: &App) -> bool {
+        let source = Source::Tab {
+            folder: ws.dragged_tab_folder(cx).is_some(),
+        };
+        crate::explorer::decide_other(source, Target::FavoritesGap, Zone::Middle).op
+            == Op::AddFavorite
     }
 }
 
 impl PinDrag for DraggedFiles {
-    fn edges(&self, _: &Workspace, cx: &App) -> Option<bool> {
-        self.folders(cx).map(|_| true)
+    fn adds(&self, _: &Workspace, cx: &App) -> bool {
+        FileDrag::files(self, cx).is_some_and(|drag| drag.adds_favorites())
     }
 }
 
 /// A favorite moved within the sidebar (a tile taken out of the grid, or a list entry): over the
 /// list it goes in above or below the row, like a tab.
 impl PinDrag for super::sidebar::DraggedPin {
-    fn edges(&self, _: &Workspace, _: &App) -> Option<bool> {
-        Some(false)
+    fn adds(&self, _: &Workspace, _: &App) -> bool {
+        true
     }
 }
 
 impl PinDrag for ExternalPaths {
-    fn edges(&self, _: &Workspace, cx: &App) -> Option<bool> {
-        if crate::platform::sys::is_virtual_drop(self.paths())
-            || crate::platform::sys::is_shell_drop(self.paths())
-        {
-            return None;
-        }
-        // What a program extracted to the temp folder for the drag (7-Zip and others) is deleted
-        // once the drop returns: never a favorite (#13). The whole item takes it into its folder.
-        if crate::explorer::in_temp_folder(self.paths().iter().take(CHECK_CAP)) {
-            return None;
-        }
-        // Once checked, files are not added: the whole item takes them into its folder. Until
-        // then (and for a drag too long to check) they may be folders, which the edges insert.
-        let none_are_folders = cx
-            .try_global::<PinDrop>()
-            .and_then(|s| s.external.as_ref())
-            .is_some_and(|c| {
-                c.folders.as_ref().is_some_and(Vec::is_empty)
-                    && self.paths().iter().take(CHECK_CAP).eq(c.paths.iter())
-            });
-        (!none_are_folders).then_some(true)
+    fn adds(&self, _: &Workspace, cx: &App) -> bool {
+        FileDrag::external(self, cx).adds_favorites()
     }
 
     fn to_check(&self) -> Option<&[PathBuf]> {
@@ -243,6 +260,64 @@ impl PinDrag for ExternalPaths {
             && !crate::platform::sys::is_shell_drop(paths))
         .then_some(paths)
     }
+}
+
+/// Whether the paths another program drags are all folders, as far as [`check_folders`] has found
+/// out: [`Folders::Unknown`] until it has answered for these very paths.
+pub(crate) fn external_folders(paths: &[PathBuf], cx: &App) -> Folders {
+    let checked = cx
+        .try_global::<PinDrop>()
+        .and_then(|s| s.external.as_ref())
+        .filter(|c| c.paths.as_slice() == paths)
+        .and_then(|c| c.folders.as_ref());
+    match checked {
+        Some(folders) if !folders.is_empty() && folders.len() == paths.len() => Folders::All,
+        Some(_) => Folders::NotAll,
+        None => Folders::Unknown,
+    }
+}
+
+/// A drag from another program is over a place that may add its folders to the favorites: finds
+/// out which of its `paths` are folders, in the background, once per drag (the answer is kept
+/// until the drag ends, [`clear`]). A drag too long to check stays unknown, and adds nothing.
+pub(crate) fn check_folders(paths: Vec<PathBuf>, fs: Arc<dyn arke_core::Fs>, cx: &mut App) {
+    if paths.len() > CHECK_CAP {
+        return;
+    }
+    let known = cx.try_global::<PinDrop>().and_then(|s| s.external.as_ref());
+    if known.is_some_and(|c| c.paths == paths) {
+        return;
+    }
+    cx.default_global::<PinDrop>().external = Some(ExternalCheck {
+        paths: paths.clone(),
+        folders: None,
+    });
+    let (tx, rx) = flume::bounded::<Vec<PathBuf>>(1);
+    let checked = paths.clone();
+    crate::explorer::spawn_thread("pin-hover-check", move || {
+        let _ = tx.send(folders_among(&*fs, &checked));
+    });
+    cx.spawn(async move |cx| {
+        if let Ok(folders) = rx.recv_async().await {
+            cx.update(|cx| {
+                // Not the drag it was for any more: ended, or another one began.
+                let answered = {
+                    let state = cx.default_global::<PinDrop>();
+                    match state.external.as_mut().filter(|c| c.paths == paths) {
+                        Some(check) => {
+                            check.folders = Some(folders);
+                            true
+                        }
+                        None => false,
+                    }
+                };
+                if answered {
+                    cx.refresh_windows();
+                }
+            });
+        }
+    })
+    .detach();
 }
 
 /// The folders among `paths` (a drive root counts), in order. Reads metadata: off the UI thread.
@@ -266,52 +341,15 @@ impl Workspace {
     }
 
     /// A drag moved over the favorites: starts the check of what it carries, unless it is under
-    /// way or done for this drag. The answer is kept in [`PinDrop`] until the drag ends.
-    fn check_hover<T: PinDrag>(&mut self, e: &DragMoveEvent<T>, cx: &mut Context<Self>) {
-        let paths = {
-            let cx: &App = cx;
-            let Some(paths) = e.drag(cx).to_check() else {
-                return;
-            };
-            let known = cx.try_global::<PinDrop>().and_then(|s| s.external.as_ref());
-            if known.is_some_and(|c| c.paths == paths) {
-                return;
-            }
-            paths.to_vec()
+    /// way or done for this drag ([`check_folders`]).
+    fn check_hover<T: PinDrag>(&self, e: &DragMoveEvent<T>, cx: &mut Context<Self>) {
+        let Some(paths) = e.drag(cx).to_check().map(<[PathBuf]>::to_vec) else {
+            return;
         };
-        cx.default_global::<PinDrop>().external = Some(ExternalCheck {
-            paths: paths.clone(),
-            folders: None,
-        });
-        let fs = Arc::clone(&self.services.fs);
-        let (tx, rx) = flume::bounded::<Vec<PathBuf>>(1);
-        let checked = paths.clone();
-        crate::explorer::spawn_thread("pin-hover-check", move || {
-            let _ = tx.send(folders_among(&*fs, &checked));
-        });
-        cx.spawn(async move |this, cx| {
-            if let Ok(folders) = rx.recv_async().await {
-                let _ = this.update(cx, |_, cx| {
-                    // Not the drag it was for any more: ended, or another one began.
-                    let state = cx.default_global::<PinDrop>();
-                    if let Some(check) = state.external.as_mut().filter(|c| c.paths == paths) {
-                        let none = folders.is_empty();
-                        check.folders = Some(folders);
-                        // Nothing to add: the mark and slot shown so far go at once.
-                        if none {
-                            state.slot = None;
-                            state.mark = None;
-                            state.over_tiles = false;
-                        }
-                        cx.notify();
-                    }
-                });
-            }
-        })
-        .detach();
+        check_folders(paths, Arc::clone(&self.services.fs), cx);
     }
 
-    /// A drag moved over item `ix` of `area` (drawn at `bounds`): reports where it would go in.
+    /// A tab moved over item `ix` of `area` (drawn at `bounds`): reports where it would go in.
     pub(super) fn pin_hover<T: PinDrag>(
         &mut self,
         area: PinArea,
@@ -323,14 +361,15 @@ impl Workspace {
         if !b.contains(&pos) {
             return;
         }
-        self.check_hover(e, cx);
-        let slot = e.drag(cx).edges(self, cx).and_then(|edges| {
+        let slot = if e.drag(cx).adds(self, cx) {
             let (start, len, at) = match area {
                 PinArea::Tiles => (b.left(), b.size.width, pos.x),
                 PinArea::List => (b.top(), b.size.height, pos.y),
             };
-            zone(start.into(), len.into(), at.into(), ix, edges)
-        });
+            zone(start.into(), len.into(), at.into(), ix)
+        } else {
+            None
+        };
         let mark = slot.map(|i| Mark {
             area,
             ix,
@@ -341,7 +380,7 @@ impl Workspace {
         }
     }
 
-    /// A drag moved over something that inserts at `slot` as a whole (the "Pinned" heading, the
+    /// A tab moved over something that inserts at `slot` as a whole (the "Pinned" heading, the
     /// "Add to favorites" slot).
     pub(super) fn pin_hover_at<T: PinDrag>(
         &mut self,
@@ -352,8 +391,7 @@ impl Workspace {
         if !e.bounds.contains(&e.event.position) {
             return;
         }
-        self.check_hover(e, cx);
-        let slot = e.drag(cx).edges(self, cx).map(|_| slot);
+        let slot = e.drag(cx).adds(self, cx).then_some(slot);
         if report(slot, None, e.event.position, cx) {
             cx.notify();
         }
@@ -366,7 +404,7 @@ impl Workspace {
         if inside {
             self.check_hover(e, cx);
         }
-        let over = inside && e.drag(cx).edges(self, cx).is_some();
+        let over = inside && e.drag(cx).adds(self, cx);
         let state = cx.default_global::<PinDrop>();
         if state.over_tiles != over {
             state.over_tiles = over;
@@ -398,78 +436,6 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Folders dropped on a pin area at the cursor: added there. `false` (nothing done) when the
-    /// cursor isn't where they would be added.
-    pub(super) fn drop_files_to_pin(
-        &mut self,
-        dragged: &DraggedFiles,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let (Some(slot), Some(folders)) = (current(window, cx), dragged.folders(cx)) else {
-            return false;
-        };
-        crate::spring::note_drop(cx);
-        self.pin_paths(&folders, slot, cx);
-        true
-    }
-
-    /// Paths from Explorer dropped on a pin area at the cursor: the folders among them are added
-    /// there. Decided now, while the drop is under way (#13): the keys and the effects the source
-    /// allows only hold until it returns, and a program that extracted the files to the temp
-    /// folder deletes them then. `false` (nothing done) when they aren't added: the cursor isn't
-    /// where they would be, they are in the temp folder (never favorites), or the hover check
-    /// found no folder among them. Over an item (`over_folder`), its own drop then takes them into
-    /// its folder at once, as on its middle.
-    pub(super) fn drop_external_to_pin(
-        &mut self,
-        paths: &ExternalPaths,
-        over_folder: bool,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(slot) = current(window, cx) else {
-            return false;
-        };
-        let dropped = paths.paths();
-        if crate::explorer::in_temp_folder(dropped) {
-            return false;
-        }
-        // What the hover check found for these very paths, if it has answered.
-        let checked = cx
-            .try_global::<PinDrop>()
-            .and_then(|s| s.external.as_ref())
-            .filter(|c| c.paths.as_slice() == dropped)
-            .and_then(|c| c.folders.clone());
-        match checked {
-            Some(folders) if folders.is_empty() => false,
-            Some(folders) => {
-                self.pin_paths(&folders, slot, cx);
-                true
-            }
-            // Not answered yet, or too many to check: an item takes them into its folder.
-            None if over_folder => false,
-            // The heading or the "Add to favorites" slot only adds: the folders among them go in
-            // once known. Nothing is done with the files, so the source returning doesn't matter.
-            None => {
-                clear(cx);
-                let paths = dropped.to_vec();
-                let fs = Arc::clone(&self.services.fs);
-                let (tx, rx) = flume::bounded::<Vec<PathBuf>>(1);
-                crate::explorer::spawn_thread("pin-check", move || {
-                    let _ = tx.send(folders_among(&*fs, &paths));
-                });
-                cx.spawn(async move |this, cx| {
-                    if let Ok(folders) = rx.recv_async().await {
-                        let _ = this.update(cx, |this, cx| this.pin_paths(&folders, slot, cx));
-                    }
-                })
-                .detach();
-                true
-            }
-        }
-    }
-
     /// The dragged tab dropped on a pin area at the cursor: its folder is added there.
     pub(super) fn drop_tab_to_pin_area(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
         let slot = current(window, cx);
@@ -496,8 +462,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<(AnyElement, bool)> {
         // One sign at a time: at a tile's edge the insertion mark says where it goes.
-        let marked = self.pin_target.slot().is_some()
+        let marked = self.sidebar.pin_target.slot().is_some()
             && self
+                .sidebar
                 .pin_target
                 .mark()
                 .is_some_and(|m| m.area == PinArea::Tiles);
@@ -505,14 +472,14 @@ impl Workspace {
         // the drag, not only once it is over them (it becomes a tile on entering one).
         // Only one that started in the list: a tile dragged down into the list leaves the tiles
         // just closing its gap, nothing to add there.
-        let from_list = self.tab_drag.pin_dragging
+        let from_list = self.sidebar.favorite_drag.pin_dragging
             && cx.has_active_drag()
-            && self.tab_drag.pin_from_list()
-            && !self.tab_drag.started_on_tile();
+            && self.sidebar.favorite_drag.pin_from_list()
+            && !self.sidebar.favorite_drag.started_on_tile();
         if !(over_tiles(cx) || from_list) || marked {
             return None;
         }
-        let hot = self.pin_target.slot() == Some(PinSlot::Tile(count));
+        let hot = self.sidebar.pin_target.slot() == Some(PinSlot::Tile(count));
         let slot = PinSlot::Tile(count);
         // A favorite from the list is one already: it moves up, not in.
         let label = if from_list {
@@ -524,7 +491,7 @@ impl Workspace {
         let per_row = u16::try_from(layout.per_row()).unwrap_or(3);
         let free = per_row - u16::try_from(drawn % usize::from(per_row)).unwrap_or(0);
         let cells = f32::from(free);
-        let room = self.tile_size(layout).width * cells + theme::s_4() * (cells - 1.)
+        let room = self.sidebar.tile_size(layout).width * cells + theme::s_4() * (cells - 1.)
             - theme::s_4() * 3.
             - theme::icon_sm();
         let fits = cx
@@ -580,16 +547,7 @@ impl Workspace {
                         this.pin_hover_at(slot, e, cx);
                     },
                 ))
-                .on_drag_move(
-                    cx.listener(move |this, e: &DragMoveEvent<DraggedFiles>, _, cx| {
-                        this.pin_hover_at(slot, e, cx);
-                    }),
-                )
-                .on_drag_move(
-                    cx.listener(move |this, e: &DragMoveEvent<ExternalPaths>, _, cx| {
-                        this.pin_hover_at(slot, e, cx);
-                    }),
-                )
+                .drop_target(Self::favorites_gap_place(slot, "fav-add", cx))
                 .with_pin_drops(cx)
                 .into_any_element(),
             own_row,
@@ -620,20 +578,15 @@ pub(super) fn insertion_mark(vertical: bool, before: bool) -> AnyElement {
         .into_any_element()
 }
 
-/// Drop handlers for folders, a tab or paths from Explorer added where [`current`] says.
+/// The drop handler for a tab, added where [`current`] says. (Files are the drop policy's:
+/// their places are `DropPlace`s.)
 pub(super) trait PinDrops: Sized {
     fn with_pin_drops(self, cx: &mut Context<Workspace>) -> Self;
 }
 
 impl PinDrops for gpui::Stateful<gpui::Div> {
     fn with_pin_drops(self, cx: &mut Context<Workspace>) -> Self {
-        self.on_drop(cx.listener(|this, dragged: &DraggedFiles, window, cx| {
-            this.drop_files_to_pin(dragged, window, cx);
-        }))
-        .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
-            this.drop_external_to_pin(paths, false, window, cx);
-        }))
-        .on_drop(cx.listener(|this, _: &DraggedTab, window, cx| {
+        self.on_drop(cx.listener(|this, _: &DraggedTab, window, cx| {
             this.drop_tab_to_pin_area(window, cx);
         }))
     }
@@ -641,21 +594,20 @@ impl PinDrops for gpui::Stateful<gpui::Div> {
 
 #[cfg(test)]
 mod tests {
-    use super::zone;
+    use super::{Insert, PinArea, PinSlot, slot_at, zone};
 
     #[test]
-    fn folder_drops_insert_at_the_edges_and_tabs_anywhere() {
-        // A tile 80 wide at 100: the outer quarters insert before or after it.
-        assert_eq!(zone(100., 80., 110., 3, true), Some(3));
-        assert_eq!(
-            zone(100., 80., 140., 3, true),
-            None,
-            "the middle drops into it"
-        );
-        assert_eq!(zone(100., 80., 175., 3, true), Some(4));
-        // A tab inserts on either half.
-        assert_eq!(zone(100., 80., 139., 3, false), Some(3));
-        assert_eq!(zone(100., 80., 141., 3, false), Some(4));
-        assert_eq!(zone(100., 0., 100., 3, false), None);
+    fn tabs_insert_on_either_half() {
+        // A tile 80 wide at 100.
+        assert_eq!(zone(100., 80., 139., 3), Some(3));
+        assert_eq!(zone(100., 80., 141., 3), Some(4));
+        assert_eq!(zone(100., 0., 100., 3), None);
+    }
+
+    #[test]
+    fn folders_go_in_where_the_mark_is() {
+        assert_eq!(slot_at(PinArea::Tiles, 3, Insert::Before), PinSlot::Tile(3));
+        assert_eq!(slot_at(PinArea::List, 3, Insert::After), PinSlot::List(4));
+        assert_eq!(slot_at(PinArea::List, 0, Insert::Here), PinSlot::List(0));
     }
 }

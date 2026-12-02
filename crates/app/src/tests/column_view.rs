@@ -476,7 +476,7 @@ fn hover_more(
         );
     });
     if wait {
-        cx.executor().advance_clock(crate::spring::DELAY);
+        cx.executor().advance_clock(crate::spring::SPRING_DELAY);
     }
     cx.run_until_parked();
 }
@@ -497,7 +497,7 @@ fn hovering_the_more_button_in_a_drag_lists_levels_to_drop_on(cx: &mut TestAppCo
     start_drag(&view, cx);
     hover_more(&view, cx, levels(), false);
     assert!(!menu_open(&view, cx), "not before the delay");
-    cx.executor().advance_clock(crate::spring::DELAY);
+    cx.executor().advance_clock(crate::spring::SPRING_DELAY);
     cx.run_until_parked();
     assert!(menu_open(&view, cx), "opens after the delay");
     let row = centre(cx, "path-drop-row-0");
