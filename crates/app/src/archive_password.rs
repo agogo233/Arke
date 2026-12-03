@@ -36,6 +36,9 @@ pub(crate) struct PasswordAsk {
     pub(crate) here: bool,
     /// The last password didn't open it.
     pub(crate) wrong: bool,
+    /// How the extraction resolves same-named files, decided before the password was asked
+    /// (`settings.conflict_policy`): the retry must not ask about it again.
+    pub(crate) overwrite: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

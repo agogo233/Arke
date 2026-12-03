@@ -493,13 +493,16 @@ const ANSWER_POLL: Duration = Duration::from_millis(50);
 
 /// Settles the name conflicts of `op` (a copy or move) before it runs, on the job's own thread:
 /// reads the destination (the job's progress says it is checking), and when names are taken,
-/// asks the user through `ask` and waits for the answer. `Err` when the user or the job's Cancel
-/// stopped it; `Ok(None)` when nothing is left to do. Background thread.
+/// asks the user through `ask` and waits for the answer. With [`ConflictPolicy::Replace`] the
+/// conflicts are settled instead of asked: every replaceable name is replaced, the rest kept as
+/// both. `Err` when the user or the job's Cancel stopped it; `Ok(None)` when nothing is left to
+/// do. Background thread.
 pub(crate) fn settle_with_user(
     op: &FileOp,
     fs: &dyn Fs,
     progress: &Arc<OpProgress>,
     ask: &flume::Sender<AppEvent>,
+    policy: crate::settings::ConflictPolicy,
 ) -> Result<Option<SettledOp>, OpOutcome> {
     progress.checking.store(true, Ordering::Relaxed);
     let started = std::time::Instant::now();
@@ -513,6 +516,12 @@ pub(crate) fn settle_with_user(
     );
     if scan.conflicts.is_empty() {
         return Ok(settle(&scan, &[]));
+    }
+    // "Replace": no dialog, the user opted out of being asked. What can't be replaced still
+    // falls back to keep-both, exactly as a Replace the user picked per item would.
+    if policy == crate::settings::ConflictPolicy::Replace {
+        let choices = vec![Choice::Replace; scan.conflicts.len()];
+        return Ok(settle(&scan, &choices));
     }
     let (reply, answer) = flume::bounded(1);
     progress.asking.store(true, Ordering::Relaxed);

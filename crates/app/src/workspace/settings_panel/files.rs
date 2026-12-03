@@ -11,7 +11,7 @@ use super::rows::{
 use super::{Page, SettingsPanel};
 use crate::assets::Icon;
 use crate::explorer::drop_policy::DragDefault;
-use crate::settings::{NavScope, Settings};
+use crate::settings::{ConflictPolicy, NavScope, Settings};
 use crate::text_input::{InputEvent, TextInput};
 use crate::theme;
 
@@ -192,23 +192,7 @@ pub(super) fn draw(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Vec<AnyElem
         Some(t!("settings.group_file_ops")),
         file_ops_rows(s, (&page.copy_input, copy_focused), ui),
     ));
-    files.push(group(
-        Some(t!("settings.group_archives")),
-        archive_rows(s),
-    ));
     files
-}
-
-/// Archives: what to do with files already in the destination folder.
-fn archive_rows(s: &crate::settings::Settings) -> Vec<AnyElement> {
-    vec![card(
-        Icon::Copy,
-        t!("settings.overwrite_on_extract"),
-        Some(t!("settings.overwrite_on_extract_desc")),
-        switch("overwrite-on-extract", s.overwrite_on_extract, |st| {
-            st.overwrite_on_extract = !st.overwrite_on_extract;
-        }),
-    )]
 }
 
 /// "Show thumbnails": the switch, with "Clear cache (size)" beside it while the cache holds
@@ -313,6 +297,27 @@ fn file_ops_rows(
                 ],
                 s.drag_default,
                 |st, v| st.drag_default = v,
+                ui,
+            ),
+        ),
+        card(
+            Icon::Copy,
+            t!("settings.conflict_policy"),
+            Some(t!("settings.conflict_policy_desc")),
+            choice(
+                "conflict-policy",
+                &[
+                    (
+                        ConflictPolicy::Ask,
+                        t!("settings.conflict_policy_ask"),
+                    ),
+                    (
+                        ConflictPolicy::Replace,
+                        t!("settings.conflict_policy_replace"),
+                    ),
+                ],
+                s.conflict_policy,
+                |st, v| st.conflict_policy = v,
                 ui,
             ),
         ),

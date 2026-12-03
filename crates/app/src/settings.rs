@@ -134,6 +134,7 @@ mod lenient {
         update_channel_choice,
         page,
         drag_default,
+        conflict_policy,
     );
 }
 
@@ -148,10 +149,11 @@ const BACKDROP_ACRYLIC: &str = "acrylic";
 /// for Acrylic, and a kept one would bring Acrylic back after it was turned off (or be written
 /// twice); the old switches the migrations read are dropped on the next save, as before; the
 /// export marker belongs in backups only.
-const HANDLED_KEYS: [&str; 6] = [
+const HANDLED_KEYS: [&str; 7] = [
     BACKDROP_KEY,
     OLD_TAB_SWITCH,
     OLD_THIS_PC_COLLAPSED,
+    OLD_OVERWRITE_EXTRACT,
     // Read by `legacy_tools::migrate` (Windows only).
     "use_teracopy",
     "space_quicklook",
@@ -586,6 +588,19 @@ pub(crate) enum NavScope {
     WithinTab,
 }
 
+/// How extraction, copies and moves meet a file of the same name in the destination: ask in a
+/// dialog before replacing, or replace without asking.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ConflictPolicy {
+    /// Ask before replacing: the name conflict dialog of copies and moves, a single confirmation
+    /// for extractions into a folder that already holds files.
+    #[default]
+    Ask,
+    /// Replace directly: conflicting files are replaced without a question.
+    Replace,
+}
+
 /// Default sort column.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -974,8 +989,10 @@ pub(crate) struct Settings {
     pub(crate) queue_same_drive: bool,
     /// Read copies back and compare them with their sources.
     pub(crate) verify_copies: bool,
-    /// Replace existing files when extracting an archive.
-    pub(crate) overwrite_on_extract: bool,
+    /// Ask before replacing a same-named file in an extraction, a copy or a move, or replace it
+    /// straight away (`explorer/conflicts.rs`, `explorer/menu/archive.rs`).
+    #[serde(deserialize_with = "lenient::conflict_policy")]
+    pub(crate) conflict_policy: ConflictPolicy,
     /// New folders are named after the local date (`2026-12-03`) instead of the localized
     /// "New folder" (a checkable row of the "New" menu; `explorer/ops.rs`).
     pub(crate) new_folder_date_name: bool,
@@ -1198,7 +1215,7 @@ impl Default for Settings {
             warn_extension_change: true,
             queue_same_drive: true,
             verify_copies: false,
-            overwrite_on_extract: false,
+            conflict_policy: ConflictPolicy::default(),
             new_folder_date_name: true,
             external_copy: String::new(),
             double_click_up: false,
@@ -1823,12 +1840,12 @@ fn parse_settings(bytes: &[u8], path: &Path) -> Option<Settings> {
 /// Schema version of the settings file, written in it as `version`. A file without one is version
 /// 0: written by 0.11.0 or earlier, or by any version that doesn't know the key and so drops it.
 /// Raising it means adding the step to [`MIGRATIONS`].
-const SETTINGS_VERSION: u32 = 2;
+const SETTINGS_VERSION: u32 = 3;
 
 /// The migrations, in order: `MIGRATIONS[n]` brings a version-n file to version n + 1. Each gets
 /// the file's bytes (without a BOM) for keys that are no longer fields.
 const MIGRATIONS: [fn(&mut Settings, &[u8]); SETTINGS_VERSION as usize] =
-    [Settings::migrate_to_1, Settings::migrate_to_2];
+    [Settings::migrate_to_1, Settings::migrate_to_2, Settings::migrate_to_3];
 
 /// Reads a settings file's contents (without a BOM): the fields, leniently, then the migrations
 /// from the file's version up to this one. Shared by the settings file and imported backups.
@@ -1864,6 +1881,9 @@ fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
 const OLD_TAB_SWITCH: &str = "open_external_in_tab";
 /// This PC collapsed, before 0.8 (see [`Settings::migrate_this_pc_collapsed`]).
 const OLD_THIS_PC_COLLAPSED: &str = "this_pc_collapsed";
+/// The "replace files when extracting" switch, replaced by `conflict_policy` (see
+/// [`Settings::migrate_to_3`]).
+const OLD_OVERWRITE_EXTRACT: &str = "overwrite_on_extract";
 
 /// Keys a map of custom names saved by settings version 1 or earlier again, in the form
 /// [`crate::place_names::key`] saves (see [`Settings::migrate_to_2`]).
@@ -1933,6 +1953,28 @@ impl Settings {
             if let Some(root) = path.to_str().and_then(bare_drive_root) {
                 *path = root;
             }
+        }
+    }
+
+    /// Version 2 to 3: the "replace files when extracting" switch (a `bool`) became the general
+    /// [`conflict_policy`](Self::conflict_policy), shared by extractions, copies and moves. A
+    /// file with the switch on keeps replacing directly; a file with it off, or that never set
+    /// it (the old default was to leave same-named files alone), keeps asking.
+    fn migrate_to_3(&mut self, bytes: &[u8]) {
+        if !bytes
+            .windows(OLD_OVERWRITE_EXTRACT.len())
+            .any(|w| w == OLD_OVERWRITE_EXTRACT.as_bytes())
+        {
+            return;
+        }
+        let Ok(serde_json::Value::Object(map)) = serde_json::from_slice(bytes) else {
+            return;
+        };
+        // A round trip through a newer version wrote the new key already: it wins.
+        if !map.contains_key("conflict_policy")
+            && map.get(OLD_OVERWRITE_EXTRACT).and_then(serde_json::Value::as_bool) == Some(true)
+        {
+            self.conflict_policy = ConflictPolicy::Replace;
         }
     }
 
@@ -3624,6 +3666,29 @@ mod tests {
             "new settings"
         );
         assert_eq!(MIGRATIONS.len(), SETTINGS_VERSION as usize);
+    }
+
+    /// The version-2 "replace files when extracting" switch becomes the shared
+    /// `conflict_policy`: on keeps replacing directly, off or unset asks.
+    #[test]
+    fn the_extract_switch_becomes_conflict_policy() {
+        let read =
+            |json: &str| parse_settings(json.as_bytes(), Path::new("settings.json")).unwrap();
+        assert_eq!(
+            read(r#"{"version": 2, "overwrite_on_extract": true}"#).conflict_policy,
+            ConflictPolicy::Replace,
+            "the switch on keeps replacing"
+        );
+        assert_eq!(
+            read(r#"{"version": 2, "overwrite_on_extract": false}"#).conflict_policy,
+            ConflictPolicy::Ask,
+            "the switch off asks"
+        );
+        assert_eq!(
+            read(r#"{"version": 2}"#).conflict_policy,
+            ConflictPolicy::Ask,
+            "no switch asks"
+        );
     }
 
     /// Names saved under the path keys of version 1 (a drive root as `z:`, a `\\?\` path, letter

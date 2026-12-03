@@ -694,12 +694,22 @@ fn extract_zip_from_context_menu(cx: &mut TestAppContext) {
         "extracted folder should be selected"
     );
 
-    // Extract here again: all files already exist and are skipped, not overwritten.
+    // Extract here again: "ask" (the default) asks first; keeping the existing files still
+    // extracts the rest, with the same-named one skipped.
     std::fs::write(sandbox.join("readme.txt"), "user").unwrap();
-    let skipped = before_mark(&t!("extract.skipped_existing_other", count = MARK));
     right_click(&view, cx, Some(0));
     run_command(&view, cx, MenuCommand::ExtractHere);
-    wait_until(cx, &view, "extract here", |v| {
+    view.update(cx, |v, _| {
+        assert_eq!(
+            v.confirm_title().as_deref(),
+            Some(&*t!("extract.ask_replace_title")),
+            "asks before replacing"
+        );
+    });
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    let skipped = before_mark(&t!("extract.skipped_existing_other", count = MARK));
+    wait_until(cx, &view, "extract here kept", |v| {
         v.archives.jobs.is_empty()
             && v.notice
                 .text
@@ -711,13 +721,18 @@ fn extract_zip_from_context_menu(cx: &mut TestAppContext) {
         "user"
     );
 
-    // With overwrite on, the same extraction replaces the user's file.
-    crate::settings::SettingsStore::global(cx)
-        .update(cx, |s, cx| s.update(|st| st.overwrite_on_extract = true, cx));
-    let overwritten = before_mark(&t!("extract.overwritten_other", count = MARK));
+    // "Replace directly" replaces the user's file, without a question.
+    crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+        s.update(|st| st.conflict_policy = crate::settings::ConflictPolicy::Replace, cx);
+    });
     right_click(&view, cx, Some(0));
     run_command(&view, cx, MenuCommand::ExtractHere);
-    wait_until(cx, &view, "overwrite here", |v| {
+    assert!(
+        view.update(cx, |v, _| v.confirm_title().is_none()),
+        "no question while replacing"
+    );
+    let overwritten = before_mark(&t!("extract.overwritten_other", count = MARK));
+    wait_until(cx, &view, "replace here", |v| {
         v.archives.jobs.is_empty()
             && v.notice
                 .text

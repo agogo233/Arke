@@ -129,6 +129,13 @@ fn cancelling_the_password_extracts_nothing(cx: &mut TestAppContext) {
     let (sandbox, _guard) = sandbox_with_secret("cancel");
     let (ws, view, cx) = open(cx, &sandbox);
 
+    // "Replace directly": the question about same-named files is out, only the password is here.
+    crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+        s.update(
+            |st| st.conflict_policy = crate::settings::ConflictPolicy::Replace,
+            cx,
+        );
+    });
     right_click(&view, cx, Some(0));
     run_command(&view, cx, MenuCommand::ExtractHere);
     wait_dialog(&ws, &view, cx, true);

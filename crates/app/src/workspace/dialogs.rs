@@ -61,6 +61,8 @@ struct ArchivePasswordSlot {
     view: Entity<Explorer>,
     archive: PathBuf,
     here: bool,
+    /// The extraction's answer for same-named files, kept so the retry does not ask about it again.
+    overwrite: bool,
     _events: Subscription,
 }
 
@@ -117,6 +119,7 @@ impl Workspace {
             view,
             archive: ask.archive,
             here: ask.here,
+            overwrite: ask.overwrite,
             _events: events,
         });
         cx.notify();
@@ -136,8 +139,17 @@ impl Workspace {
         match event {
             ArchivePasswordEvent::Submit(password) => {
                 let password = password.clone();
+                let overwrite = slot.overwrite;
                 slot.view.update(cx, |v, cx| {
-                    v.extract_archive(slot.archive, slot.here, Some(password), cx);
+                    v.run_extract(
+                        crate::explorer::ExtractRequest {
+                            archive_path: slot.archive,
+                            here: slot.here,
+                            password: Some(password),
+                        },
+                        overwrite,
+                        cx,
+                    );
                 });
             }
             ArchivePasswordEvent::Closed => {

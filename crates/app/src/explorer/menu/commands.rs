@@ -89,12 +89,19 @@ impl Explorer {
                 }
             }
             C::ExtractToFolder | C::ExtractHere => {
-                // Several selected: each in turn, in the order of the selection (#407).
-                for (path, dir) in &targets {
-                    if !dir && is_archive(path) {
-                        self.extract_archive(path.clone(), command == C::ExtractHere, None, cx);
-                    }
-                }
+                // Several selected: each in turn, in the order of the selection (#407). One
+                // question for the whole batch when it asks (`extract_archives`).
+                let here = command == C::ExtractHere;
+                let reqs = targets
+                    .iter()
+                    .filter(|(path, dir)| !dir && is_archive(path))
+                    .map(|(path, _)| crate::explorer::ExtractRequest {
+                        archive_path: path.clone(),
+                        here,
+                        password: None,
+                    })
+                    .collect();
+                self.extract_archives(reqs, window, cx);
             }
             C::Cut => self.cut_files(&CutFiles, window, cx),
             C::Copy => self.copy_files(&CopyFiles, window, cx),
