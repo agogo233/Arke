@@ -4810,6 +4810,14 @@ menu.copy_path:
   es: Copiar ruta
   pt-BR: Copiar caminho
   ja: パスのコピー
+menu.copy_file_name:
+  en: "Copy file name"
+  zh-TW: "複製檔案名稱"
+  zh-CN: "复制文件名"
+  de: Dateinamen kopieren
+  es: Copiar nombre de archivo
+  pt-BR: Copiar nome do arquivo
+  ja: ファイル名をコピー
 menu.open_in_explorer:
   en: Open in Windows File Explorer
   zh-TW: 在 Windows 檔案總管中開啟
@@ -6596,6 +6604,22 @@ notice.paths_copied_other:
   es: "%{count} rutas copiadas"
   pt-BR: "%{count} caminhos copiados"
   ja: "%{count} 個のパスをコピーしました"
+notice.names_copied_one:
+  en: "Copied 1 name"
+  zh-TW: "已複製 %{count} 個名稱"
+  zh-CN: "已复制 %{count} 个名称"
+  de: 1 Name kopiert
+  es: 1 nombre copiado
+  pt-BR: 1 nome copiado
+  ja: 1 個の名前をコピーしました
+notice.names_copied_other:
+  en: "Copied %{count} names"
+  zh-TW: "已複製 %{count} 個名稱"
+  zh-CN: "已复制 %{count} 个名称"
+  de: "%{count} Namen kopiert"
+  es: "%{count} nombres copiados"
+  pt-BR: "%{count} nomes copiados"
+  ja: "%{count} 個の名前をコピーしました"
 notice.recycled_one:
   en: "Moved to Recycle Bin"
   zh-TW: "已移到資源回收筒"
@@ -11572,6 +11596,14 @@ access.copy_rel:
   es: "-"
   pt-BR: "H"
   ja: "V"
+access.copy_name:
+  en: "-"
+  zh-TW: "-"
+  zh-CN: "-"
+  de: "-"
+  es: "-"
+  pt-BR: "-"
+  ja: "-"
 access.reveal:
   en: "X"
   zh-TW: "X"

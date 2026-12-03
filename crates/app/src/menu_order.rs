@@ -15,7 +15,7 @@ use std::cell::RefCell;
 
 /// The entries in their built-in order: a folder's menu, top to bottom (the folder
 /// background's "View" with the "New" it comes after there).
-pub(crate) const DEFAULT: [&str; 20] = [
+pub(crate) const DEFAULT: [&str; 21] = [
     "open",
     "new_tab",
     "new",
@@ -33,6 +33,7 @@ pub(crate) const DEFAULT: [&str; 20] = [
     "cloud",
     "copy_path",
     "relative_path",
+    "copy_name",
     "reveal",
     "properties",
     "more_options",
