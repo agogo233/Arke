@@ -976,6 +976,9 @@ pub(crate) struct Settings {
     pub(crate) verify_copies: bool,
     /// Replace existing files when extracting an archive.
     pub(crate) overwrite_on_extract: bool,
+    /// New folders are named after the local date (`2026-12-03`) instead of the localized
+    /// "New folder" (a checkable row of the "New" menu; `explorer/ops.rs`).
+    pub(crate) new_folder_date_name: bool,
     /// External copy program: copies and moves go to this command line instead of Arke's engine
     /// (`external.rs`). Empty: off. Before 0.10 `use_teracopy` (see
     /// `legacy_tools::migrate`).
@@ -1196,6 +1199,7 @@ impl Default for Settings {
             queue_same_drive: true,
             verify_copies: false,
             overwrite_on_extract: false,
+            new_folder_date_name: true,
             external_copy: String::new(),
             double_click_up: false,
             folder_sizes: true,

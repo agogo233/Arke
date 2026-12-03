@@ -159,6 +159,11 @@ impl Explorer {
             C::OpenTerminal => self.open_terminal(&targets),
             C::Compress => self.start_compress(&targets, cx),
             C::MoveToNewFolder => self.move_into_new_folder(cx),
+            C::ToggleNewFolderDate => {
+                SettingsStore::global(cx).update(cx, |store, cx| {
+                    store.update(|st| st.new_folder_date_name = !st.new_folder_date_name, cx);
+                });
+            }
             C::CopyToPeer | C::MoveToPeer => self.transfer_to_peer(command == C::MoveToPeer, cx),
             C::OpenInNewWindow => {
                 if let Some((path, true)) = targets.first().cloned() {

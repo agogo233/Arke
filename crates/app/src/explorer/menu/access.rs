@@ -268,7 +268,7 @@ mod access_tests {
          props more undo",
         ),
         ("view_sub", "view_details view_icons view_columns"),
-        ("new_bg", "new_folder new_text"),
+        ("new_bg", "new_folder new_folder_date new_text"),
         ("new_in", "new_file_in new_folder_in"),
         ("sort_sub", "asc desc"),
         (
@@ -291,7 +291,7 @@ mod access_tests {
 
     /// The `access.*` key of each row and the `menu.*`-style key of the label it comes with.
     const LABELS: &str = "open=menu.open open_tab=menu.open_in_new_tab new=menu.new new_folder=menu.new_folder \
-         new_text=menu.new_text_file new_file_in=menu.new_file_in \
+          new_folder_date=menu.new_folder_date new_text=menu.new_text_file new_file_in=menu.new_file_in \
          new_folder_in=menu.new_folder_in search_folder=menu.search_in_folder \
          fav_add=sidebar.add_favorite fav_remove=sidebar.remove_favorite \
          terminal=menu.open_terminal extract_to=menu.extract_to extract_each=menu.extract_each \

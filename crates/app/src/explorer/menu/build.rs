@@ -242,6 +242,10 @@ impl Explorer {
             )
         };
         let apps = open_with_list(&SettingsStore::global(cx).read(cx).settings);
+        let new_folder_date = SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .new_folder_date_name;
         let cloud = self.cloud_state(&targets);
         // A single folder can be added to or removed from whole-PC search (network: add, local:
         // exclude).
@@ -256,7 +260,8 @@ impl Explorer {
             }
             _ => None,
         };
-        let mut entries = self.build_menu(&targets, pinned, (undo, redo), &apps, net_search);
+        let mut entries =
+            self.build_menu(&targets, pinned, (undo, redo), &apps, net_search, new_folder_date);
         if let Some(kept) = cloud {
             add_cloud_items(&mut entries, kept);
         }
@@ -465,6 +470,7 @@ impl Explorer {
         (undo, redo): (Option<String>, Option<String>),
         apps: &[OpenWithApp],
         net_search: Option<bool>,
+        new_folder_date: bool,
     ) -> Vec<MenuEntry> {
         use MenuCommand as C;
         if targets.is_empty() {
@@ -474,6 +480,13 @@ impl Explorer {
                         lab("new_folder", t!("menu.new_folder")),
                         Some("Ctrl+Shift+N"),
                         C::NewFolder,
+                    ),
+                    // Checkable: on, new folders are named after the local date (`explorer/ops.rs`).
+                    checked_item(
+                        lab("new_folder_date", t!("menu.new_folder_date")),
+                        None,
+                        C::ToggleNewFolderDate,
+                        new_folder_date,
                     ),
                     item(
                         lab("new_text", t!("menu.new_text_file")),

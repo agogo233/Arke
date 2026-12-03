@@ -4706,6 +4706,14 @@ menu.new_folder:
   es: Nueva carpeta
   pt-BR: Nova pasta
   ja: 新しいフォルダー
+menu.new_folder_date:
+  en: Use today's date as name
+  zh-TW: 以今天日期命名
+  zh-CN: 使用今天日期命名
+  de: Nach dem heutigen Datum benennen
+  es: Nombrar con la fecha de hoy
+  pt-BR: Usar a data de hoje como nome
+  ja: 日付で命名
 menu.new_file_in:
   en: "New file…"
   zh-TW: "新增檔案…"
@@ -11428,6 +11436,14 @@ access.new_folder:
   es: "T"
   pt-BR: "T"
   ja: "N"
+access.new_folder_date:
+  en: "D"
+  zh-TW: "D"
+  zh-CN: "D"
+  de: "D"
+  es: "H"
+  pt-BR: "D"
+  ja: "D"
 access.new_text:
   en: "T"
   zh-TW: "T"
