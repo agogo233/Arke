@@ -18,7 +18,8 @@
 //! far enough the press is replayed to GPUI as a left press and move (see
 //! [`Explorer::right_press_moved`]); from there it is the same drag, with the same targets, card and
 //! spring-loaded folders. The real right-button release drops it (GPUI's drop handlers don't look at
-//! which button was released), and [`RightDrag`] tells the drop to ask.
+//! which button was released), and [`RightDrag`] tells the drop to ask. A right drag from another
+//! program asks the same way: Windows reports its button with the drag (#667).
 //!
 //! The image shown when dragging into other apps is built in the background as soon as the drag
 //! starts. If it isn't ready when the cursor leaves the window, the drag proceeds without it.
@@ -66,6 +67,9 @@ pub(crate) struct DraggedFiles {
     pub(crate) ix: usize,
     /// Dragged from the shelf: these paths, with `source` (the active tab) running the drop.
     pub(crate) shelf: Option<ShelfDrag>,
+    /// Dragged from the column view's parent column (#525): `ix` is its row there, and the drag
+    /// carries that one item.
+    pub(crate) parent_column: bool,
 }
 
 /// Shelf items being dragged.
@@ -83,6 +87,27 @@ impl DraggedFiles {
             source,
             ix,
             shelf: None,
+            parent_column: false,
+        }
+    }
+
+    /// A drag from row `ix` of the column view's parent column in `source` (#525).
+    pub(crate) const fn from_parent_column(source: WeakEntity<Explorer>, ix: usize) -> Self {
+        Self {
+            source,
+            ix,
+            shelf: None,
+            parent_column: true,
+        }
+    }
+
+    /// The shelf's `items` dragged, with `source` (the active tab) running the drop.
+    pub(crate) const fn from_shelf(source: WeakEntity<Explorer>, items: ShelfDrag) -> Self {
+        Self {
+            source,
+            ix: 0,
+            shelf: Some(items),
+            parent_column: false,
         }
     }
 
@@ -96,7 +121,7 @@ impl DraggedFiles {
         }
         self.source
             .upgrade()
-            .map_or_default(|e| e.read(cx).drag_paths(self.ix))
+            .map_or_default(|e| e.read(cx).dragged(self.ix, self.parent_column).paths)
     }
 
     /// The dragged paths if they are all folders (they can go on the sidebar), else `None`.
@@ -107,7 +132,8 @@ impl DraggedFiles {
         if let Some(start) = self.start(cx) {
             return start.folders.clone();
         }
-        self.source.upgrade()?.read(cx).drag_folders(self.ix)
+        let list = self.source.upgrade()?;
+        list.read(cx).dragged(self.ix, self.parent_column).folders
     }
 
     /// The dragged paths, each with whether it is a folder (for the shelf).
@@ -117,7 +143,7 @@ impl DraggedFiles {
         }
         self.source
             .upgrade()
-            .map_or_default(|e| e.read(cx).drag_items(self.ix))
+            .map_or_default(|e| e.read(cx).dragged(self.ix, self.parent_column).items)
     }
 
     /// What this list drag carried when it started, if it is the drag in progress.
@@ -125,9 +151,22 @@ impl DraggedFiles {
         if self.shelf.is_some() {
             return None;
         }
-        cx.try_global::<ListDragStart>()
-            .filter(|start| start.source == self.source.entity_id() && start.ix == self.ix)
+        cx.try_global::<ListDragStart>().filter(|start| {
+            start.source == self.source.entity_id()
+                && start.ix == self.ix
+                && start.parent_column == self.parent_column
+        })
     }
+}
+
+/// What a drag from a list carries, read from the list.
+#[derive(Default)]
+pub(crate) struct Dragged {
+    pub(crate) paths: Vec<PathBuf>,
+    /// The paths if they are all folders.
+    pub(crate) folders: Option<Vec<PathBuf>>,
+    /// The paths with whether each is a folder.
+    pub(crate) items: Vec<(PathBuf, bool)>,
 }
 
 /// Files in the current drag, kept so they can be handed to Windows if the cursor leaves the
@@ -187,6 +226,8 @@ pub(crate) struct ListDragStart {
     source: gpui::EntityId,
     /// The item it started on.
     ix: usize,
+    /// It started in the column view's parent column ([`DraggedFiles::parent_column`]).
+    parent_column: bool,
     paths: Arc<Vec<PathBuf>>,
     /// The volume they are all on, if one ([`common_volume`]).
     volume: Option<String>,
@@ -204,15 +245,19 @@ impl ListDragStart {
         let Some(list) = dragged.source.upgrade() else {
             return;
         };
-        let list = list.read(cx);
-        let paths = list.drag_paths(dragged.ix);
+        let Dragged {
+            paths,
+            folders,
+            items,
+        } = list.read(cx).dragged(dragged.ix, dragged.parent_column);
         let start = Self {
             source: dragged.source.entity_id(),
             ix: dragged.ix,
+            parent_column: dragged.parent_column,
             volume: common_volume(&paths),
             paths: Arc::new(paths),
-            folders: list.drag_folders(dragged.ix),
-            items: list.drag_items(dragged.ix),
+            folders,
+            items,
         };
         cx.set_global(start);
     }
@@ -233,6 +278,8 @@ pub(crate) fn list_drag_ended(cx: &App) -> bool {
 /// The drag has left the window and Windows OLE drag is running, so the in-app drag card is hidden.
 pub(crate) struct DraggingOutside;
 
+// Not observed: set and removed with a `window.refresh()` (`Workspace`'s hand-off to Windows),
+// which redraws the drag card that reads it.
 impl gpui::Global for DraggingOutside {}
 
 static DRAG_ID: AtomicU64 = AtomicU64::new(0);
@@ -240,6 +287,8 @@ static DRAG_ID: AtomicU64 = AtomicU64::new(0);
 /// The current drag was started with the right button: dropping asks what to do.
 pub(crate) struct RightDrag;
 
+// Not observed: read by the drag card and the drop, while a drag is active, and GPUI refreshes
+// the window on every mouse move then.
 impl gpui::Global for RightDrag {}
 
 /// Right button pressed on an item at `at`, not yet moved far enough to count as a drag.
@@ -317,8 +366,9 @@ impl DragPreview {
                 id,
             });
         }
-        if dragged.shelf.is_some() {
-            // Shelf items: Windows' own icon for the first one, nothing read from disk here.
+        if dragged.shelf.is_some() || dragged.parent_column {
+            // Shelf items and a parent column's row: Windows' own icon for the first one, nothing
+            // read from disk here.
             if let (Some(path), Some(source)) = (first, dragged.source.upgrade()) {
                 let is_dir = preview.kind == FileKind::Folder;
                 let job = shelf_image_job(path, is_dir, count);
@@ -415,7 +465,12 @@ impl DragPreview {
                 || (Vec::new(), FileKind::Other),
                 |e| {
                     let e = e.read(cx);
-                    (e.drag_paths(dragged.ix), e.drag_kind(dragged.ix))
+                    if dragged.parent_column {
+                        let kind = e.parent_column_kind(dragged.ix);
+                        (e.dragged(dragged.ix, true).paths, kind)
+                    } else {
+                        (e.drag_paths(dragged.ix), e.drag_kind(dragged.ix))
+                    }
                 },
             ),
         };
@@ -465,6 +520,9 @@ impl DragPreview {
         let key = label.key();
         let text = if label.takes_dest() {
             let name = dest.map_or_default(|dest| {
+                if label == Label::OpenWith {
+                    return program_name(dest);
+                }
                 dest.file_name().map_or_else(
                     || dest.display().to_string(),
                     |n| n.to_string_lossy().into_owned(),
@@ -513,6 +571,7 @@ const fn op_icon(op: Op) -> Icon {
         Op::Ask { .. } => Icon::Menu,
         Op::Recycle | Op::DeletePermanently => Icon::Trash,
         Op::AddToShelf => Icon::Shelf,
+        Op::OpenWith => Icon::OpenWith,
         Op::AddFavorite | Op::MoveFavorite => Icon::Pin,
         Op::Nothing | Op::KeepFavorite | Op::RemoveFavorite | Op::HandOut { .. } => Icon::Folder,
     }
@@ -541,6 +600,9 @@ pub(crate) struct HoveredPlace {
     pub(crate) decision: DropDecision,
 }
 
+// Not observed: rewritten on every move of a drag, and GPUI already refreshes the window on every
+// mouse move while a drag is active, which redraws the card and the highlighted place. Observers
+// would add work per move and show nothing new.
 impl gpui::Global for DropHover {}
 
 /// The drag is over, however it ended: forgets the place its card last named.
@@ -708,15 +770,58 @@ pub(crate) fn useful_drop(sources: &[PathBuf], dest: &Path) -> bool {
         && !sources.iter().any(|p| dest.starts_with(p))
 }
 
-/// What drags: the right button for a right drag ([`RightDrag`]), a finger for a touch drag.
-fn drag_button(cx: &App) -> Button {
-    if cx.has_global::<RightDrag>() {
+/// Whether an item named `name` (not a folder) opens files dropped on it, as File Explorer has
+/// a program, a batch script or a shortcut do (#458): the drop policy's [`Target::Program`]. Not
+/// a PowerShell script, which File Explorer doesn't run on a drop either.
+pub(crate) fn runs_dropped_files(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| {
+            ["exe", "bat", "cmd", "lnk"]
+                .iter()
+                .any(|p| e.eq_ignore_ascii_case(p))
+        })
+}
+
+/// The name the drag card gives the program at `path`: a shortcut's without `.lnk`, as File
+/// Explorer shows it.
+fn program_name(path: &Path) -> String {
+    let shortcut = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("lnk"));
+    let name = if shortcut {
+        path.file_stem()
+    } else {
+        path.file_name()
+    };
+    name.map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
+}
+
+/// What drags `source`: the right button for a right drag ([`RightDrag`], or one another program
+/// reports, #667), a finger for a touch drag.
+fn drag_button(source: Source, cx: &App) -> Button {
+    let from_another_program = matches!(source, Source::External | Source::Virtual | Source::Shell);
+    if cx.has_global::<RightDrag>()
+        || (from_another_program && crate::platform::sys::dropped_with_right_button())
+    {
         Button::Right
     } else if cx.has_global::<crate::touch_hold::TouchPress>() {
         Button::Touch
     } else {
         Button::Left
     }
+}
+
+/// What a drag with no key does: the setting (`drag_default`), File Explorer's rule before the
+/// settings are there.
+fn drag_default(cx: &App) -> DragDefault {
+    crate::settings::SettingsStore::try_global(cx).map_or(DragDefault::Explorer, |store| {
+        store.read(cx).settings.drag_default
+    })
 }
 
 /// What a file drag carries, read for the drop policy each time it is asked (shared, not
@@ -818,7 +923,7 @@ impl FileDrag {
         let dest = dest.map(|path| Dest {
             kind: dest_kind(path),
             volume: dest_volume.as_deref(),
-            useful: self.useful(path),
+            useful: self.useful(target, path),
         });
         policy::decide(&DropInput {
             source: self.source,
@@ -832,8 +937,8 @@ impl FileDrag {
             zone,
             dest,
             keys: Keys::from(window.modifiers()),
-            button: drag_button(cx),
-            drag_default: DragDefault::Explorer,
+            button: drag_button(self.source, cx),
+            drag_default: drag_default(cx),
         })
     }
 
@@ -858,7 +963,14 @@ impl FileDrag {
         decision.op == Op::AddFavorite
     }
 
-    fn useful(&self, dest: &Path) -> bool {
+    /// Whether a drop on `target`, showing `dest`, would do anything ([`Dest::useful`]).
+    fn useful(&self, target: Target, dest: &Path) -> bool {
+        if target == Target::Program {
+            // A program opens files on disk, and not itself.
+            return !self.paths.is_empty()
+                && !self.paths.iter().any(|p| arke_core::remote::is_remote(p))
+                && !self.paths.iter().any(|p| dest.starts_with(p));
+        }
         // Virtual files and a drop for the shell aren't anywhere yet: any folder takes them.
         matches!(self.source, Source::Virtual | Source::Shell) || useful_drop(&self.paths, dest)
     }
@@ -921,7 +1033,7 @@ type AddFn = Rc<dyn Fn(Added, &mut Window, &mut App)>;
 #[derive(Clone)]
 pub(crate) struct DropPlace {
     target: Target,
-    /// The folder it shows.
+    /// The folder it shows, or the program it is.
     dest: Option<Rc<Path>>,
     /// The tab that runs drops from other programs, and the one its countdown acts on. `None`
     /// for an area that only says nothing takes the drop there.
@@ -958,6 +1070,18 @@ impl DropPlace {
             dest: Some(dest),
             key,
             ..Self::new(Target::Folder(role), tab)
+        }
+    }
+
+    /// A program, batch script or shortcut at `program` in a list, which opens files dropped on
+    /// it ([`Target::Program`], #458); the drops run in `tab`.
+    pub(crate) fn program(program: impl Into<Rc<Path>>, tab: crate::spring::Target) -> Self {
+        let program: Rc<Path> = program.into();
+        let key = format!("Program:{}", program.display()).into();
+        Self {
+            dest: Some(program),
+            key,
+            ..Self::new(Target::Program, tab)
         }
     }
 
@@ -1739,7 +1863,7 @@ pub(crate) fn apply(
         drag.source,
         dest.as_deref()
             .map_or_else(|| "the Recycle Bin".to_owned(), |d| d.display().to_string()),
-        cx.has_global::<RightDrag>(),
+        drag_button(drag.source, cx) == Button::Right,
         modifiers.alt,
         modifiers.control,
         modifiers.shift,
@@ -1765,6 +1889,18 @@ pub(crate) fn apply(
         Op::Recycle | Op::DeletePermanently => {
             let recycle = decision.op == Op::Recycle;
             runner.update(cx, |e, cx| e.delete_dropped(paths, recycle, window, cx));
+        }
+        Op::OpenWith => {
+            if let Some(program) = dest {
+                // Files a program extracted to the temp folder for this drop are gone once it
+                // returns: Arke holds them for the program it starts.
+                let paths = if source == Source::External {
+                    hold_temp_drop(paths).0
+                } else {
+                    paths
+                };
+                runner.update(cx, |e, cx| e.run_with_dropped(program, paths, cx));
+            }
         }
         Op::Nothing
         | Op::AddToShelf
@@ -1910,6 +2046,26 @@ fn drop_for_shell_into(dest: &Path, transfer: Transfer, target: &Entity<Explorer
 }
 
 impl Explorer {
+    /// What a drag starting on item `ix` carries: from the list ([`Self::drag_paths`]), or for a
+    /// drag from the column view's parent column (`parent_column`, #525), that row's item.
+    pub(crate) fn dragged(&self, ix: usize, parent_column: bool) -> Dragged {
+        if parent_column {
+            let Some((path, is_dir)) = self.parent_column_item(ix) else {
+                return Dragged::default();
+            };
+            return Dragged {
+                paths: vec![path.clone()],
+                folders: is_dir.then(|| vec![path.clone()]),
+                items: vec![(path, is_dir)],
+            };
+        }
+        Dragged {
+            paths: self.drag_paths(ix),
+            folders: self.drag_folders(ix),
+            items: self.drag_items(ix),
+        }
+    }
+
     /// Paths dragged when starting from item `ix`: the whole selection if it's selected, else just
     /// that item.
     pub(crate) fn drag_paths(&self, ix: usize) -> Vec<PathBuf> {
@@ -2005,6 +2161,32 @@ impl Explorer {
         self.view()
             .and_then(|v| v.get(ix).map(arke_core::filetype::file_kind))
             .unwrap_or(FileKind::Other)
+    }
+
+    /// Starts `program` with the `files` dropped on it, in the background (#458); a failure is
+    /// told.
+    pub(crate) fn run_with_dropped(
+        &self,
+        program: PathBuf,
+        files: Vec<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        log::info!("{} files dropped on {}", files.len(), program.display());
+        let shell = Arc::clone(&self.services.shell);
+        let tx = self.events_tx.clone();
+        spawn_thread("drop-on-program", move || {
+            if let Err(error) = shell.run_with_files(&program, &files) {
+                log::warn!("starting {} with dropped files: {error}", program.display());
+                let name = program_name(&program);
+                let _ = tx.send(super::AppEvent::Notice(Err(t!(
+                    "error.open_failed",
+                    name = name,
+                    error = error
+                )
+                .into_owned())));
+            }
+        });
+        cx.notify();
     }
 
     /// Copies or moves to `dest`, skipping drops into the source folder or into the dragged folder
@@ -2112,6 +2294,24 @@ mod tests {
             dest_kind(Path::new("mtp://phone/Internal")),
             DestKind::Phone
         );
+    }
+
+    #[test]
+    fn programs_scripts_and_shortcuts_open_dropped_files() {
+        for name in [
+            "app.exe",
+            "Build.BAT",
+            "run.cmd",
+            "Editor.lnk",
+            r"sub\tool.EXE",
+        ] {
+            assert!(runs_dropped_files(name), "{name}");
+        }
+        for name in ["notes.txt", "script.ps1", "exe", "archive.zip"] {
+            assert!(!runs_dropped_files(name), "{name}");
+        }
+        assert_eq!(program_name(Path::new(r"C:\a\Editor.lnk")), "Editor");
+        assert_eq!(program_name(Path::new(r"C:\a\app.exe")), "app.exe");
     }
 
     #[test]

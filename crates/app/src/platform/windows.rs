@@ -46,8 +46,9 @@ pub(crate) use arke_platform::windows::{
 pub(crate) use arke_platform::windows::{
     app_id, cloud, devnotify, dragimage, e_hook, eject, elevation, external_pipe, fast_copy,
     fast_recycle, fileops, folder_visit, hotkey, http, icons, jumplist, long_path, menu,
-    menu_parts, net, openinfolder, optical, packaged, pdf, picker, process, quick_access, recycle,
-    redirection_guard, registry, shell_drop, takeover, text, tray, viewsite, virtual_drop,
+    menu_parts, net, openinfolder, optical, packaged, pdf, picker, process, program_drop,
+    quick_access, recycle, redirection_guard, registry, shell_drop, takeover, text, tray, viewsite,
+    virtual_drop,
 };
 #[cfg(test)]
 pub(crate) use arke_platform::windows::{long_tempdir, set_file_times};
@@ -415,6 +416,29 @@ pub(crate) fn show_drop_effect(effect: Option<crate::platform::DropEffect>) {
 /// such drag is under way.
 pub(crate) fn drop_allows(effect: crate::platform::DropEffect) -> bool {
     gpui_windows::drop_allows(gpui_drop_effect(effect))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: the drag from another program is made with the right button.
+    static RIGHT_BUTTON_DROP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Tests: the drags from other programs on this thread are made with the right button (`true`)
+/// or the left, until told otherwise.
+#[cfg(test)]
+pub(crate) fn set_right_button_drop(right: bool) {
+    RIGHT_BUTTON_DROP.with(|r| r.set(right));
+}
+
+/// Whether the drag from another program under way is made with the right button (#667): its
+/// drop asks what to do. False when no such drag is under way.
+pub(crate) fn dropped_with_right_button() -> bool {
+    #[cfg(test)]
+    if RIGHT_BUTTON_DROP.with(std::cell::Cell::get) {
+        return true;
+    }
+    gpui_windows::dragged_with_right_button()
 }
 
 /// Sets this thread up to read another program's dropped data and write out its files
@@ -1245,6 +1269,25 @@ impl Shell for WinShell {
         crate::shell_host::query_handler(paths, background, extended, handler, group)
     }
 
+    fn shell_drop_handlers(
+        &self,
+        folder: &Path,
+    ) -> Result<Vec<crate::shell::MenuHandler>, ShellError> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        crate::shell_host::drop_menu_handlers(folder)
+    }
+
+    fn shell_drop_handler(
+        &self,
+        paths: &[PathBuf],
+        folder: &Path,
+        handler: &crate::shell::MenuHandler,
+        group: u64,
+    ) -> Result<(crate::shell::ShellMenu, std::time::Duration), ShellError> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        crate::shell_host::query_drop_handler(paths, folder, handler, group)
+    }
+
     fn set_clipboard_text(&self, text: &str) -> Result<(), ShellError> {
         debug_assert!(!arke_core::fs::is_ui_thread());
         fileops::set_clipboard_text(text).map_err(ShellError::from)
@@ -1469,6 +1512,14 @@ impl Shell for WinShell {
         // such as `*"list"` exactly as written, which normal argument quoting would rewrite.
         std::process::Command::new(program).raw_arg(args).spawn()?;
         Ok(())
+    }
+
+    fn run_with_files(&self, program: &Path, files: &[PathBuf]) -> Result<(), ShellError> {
+        debug_assert!(
+            !arke_core::fs::is_ui_thread(),
+            "run_with_files must not run on the UI thread"
+        );
+        program_drop::run_with_files(program, files).map_err(ShellError::from)
     }
 
     fn write_pipe(&self, pipe: &str, line: &str) -> Result<(), ShellError> {
@@ -2303,14 +2354,13 @@ fn records_as_recent(path: &Path) -> bool {
 }
 
 /// Whether `path` is under Arke's folders in `temp`: `Arke` (holds the remote cache, see
-/// `paths::remote_cache_dir`) or `Arke drops`. Case-insensitive, as Windows paths are. Pure.
+/// `paths::remote_cache_dir`) or `Arke drops` ([`arke_core::path::key`]), not the folder itself.
+/// Pure.
 fn in_arke_temp(path: &Path, temp: &Path) -> bool {
-    let lower = |p: &Path| p.to_string_lossy().to_lowercase();
-    let path = lower(path);
+    let path = arke_core::path::key(path);
     [crate::paths::APP_DIR, "Arke drops"].iter().any(|name| {
-        let root = lower(&temp.join(name));
-        path.strip_prefix(&root)
-            .is_some_and(|rest| rest.starts_with(['\\', '/']))
+        let root = arke_core::path::key(&temp.join(name));
+        path != root && arke_core::path::key_within(&path, &root)
     })
 }
 

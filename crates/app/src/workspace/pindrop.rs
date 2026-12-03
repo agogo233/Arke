@@ -19,14 +19,13 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Context, DragMoveEvent, ExternalPaths, Global, IntoElement, Pixels, Point,
-    SharedString, Styled, Window, div, prelude::*, px, svg,
+    SharedString, Styled, Window, div, prelude::*, px,
 };
 use rust_i18n::t;
 
 use super::{DraggedTab, Workspace};
-use crate::assets::Icon;
 use crate::explorer::drop_policy::{Folders, Highlight, Insert, Op, Source, Target, Zone};
-use crate::explorer::{DraggedFiles, FileDrag, TakesDrops as _};
+use crate::explorer::{DraggedFiles, FileDrag};
 use crate::settings::{PinSlot, SettingsStore};
 use crate::theme;
 
@@ -102,6 +101,8 @@ pub(super) struct Mark {
     pub(super) before: bool,
 }
 
+// Not observed: drawn only while a drag is active, when GPUI refreshes the window on every mouse
+// move; the background answer about folders ([`check_folders`]) refreshes the windows itself.
 impl Global for PinDrop {}
 
 /// The two areas folders can be added to.
@@ -201,7 +202,7 @@ pub(super) fn clear(cx: &mut App) {
     }
 }
 
-fn over_tiles(cx: &App) -> bool {
+pub(super) fn over_tiles(cx: &App) -> bool {
     cx.try_global::<PinDrop>().is_some_and(|s| s.over_tiles)
 }
 
@@ -449,110 +450,6 @@ impl Workspace {
         self.pin_paths(&[folder], slot, cx);
         true
     }
-
-    /// The "Add to favorites" slot after the last tile while something that can be added is over
-    /// the tiles. `count` is the number of favorites (its slot), `drawn` the tiles in the grid.
-    /// It takes the rest of the last row, or a row of its own when its name doesn't fit there,
-    /// so the name is never cut (a single cell is too narrow for it in any language).
-    pub(super) fn render_add_favorite_slot(
-        &self,
-        count: usize,
-        drawn: usize,
-        layout: super::sidebar::TileLayout,
-        cx: &mut Context<Self>,
-    ) -> Option<(AnyElement, bool)> {
-        // One sign at a time: at a tile's edge the insertion mark says where it goes.
-        let marked = self.sidebar.pin_target.slot().is_some()
-            && self
-                .sidebar
-                .pin_target
-                .mark()
-                .is_some_and(|m| m.area == PinArea::Tiles);
-        // A favorite dragged from the list: the tiles show it can go up there from the start of
-        // the drag, not only once it is over them (it becomes a tile on entering one).
-        // Only one that started in the list: a tile dragged down into the list leaves the tiles
-        // just closing its gap, nothing to add there.
-        let from_list = self.sidebar.favorite_drag.pin_dragging
-            && cx.has_active_drag()
-            && self.sidebar.favorite_drag.pin_from_list()
-            && !self.sidebar.favorite_drag.started_on_tile();
-        if !(over_tiles(cx) || from_list) || marked {
-            return None;
-        }
-        let hot = self.sidebar.pin_target.slot() == Some(PinSlot::Tile(count));
-        let slot = PinSlot::Tile(count);
-        // A favorite from the list is one already: it moves up, not in.
-        let label = if from_list {
-            t!("sidebar.move_to_tiles")
-        } else {
-            t!("sidebar.add_favorite")
-        }
-        .into_owned();
-        let per_row = u16::try_from(layout.per_row()).unwrap_or(3);
-        let free = per_row - u16::try_from(drawn % usize::from(per_row)).unwrap_or(0);
-        let cells = f32::from(free);
-        let room = self.sidebar.tile_size(layout).width * cells + theme::s_4() * (cells - 1.)
-            - theme::s_4() * 3.
-            - theme::icon_sm();
-        let fits = cx
-            .text_system()
-            .line_wrapper(theme::ui_font_at(gpui::FontWeight::NORMAL), theme::fs_11())
-            .should_truncate_line(&label, room, "", gpui::TruncateFrom::End)
-            .is_none();
-        // A row of its own when it doesn't fit beside the last tiles.
-        let own_row = !fits || free == per_row;
-        // For a favorite taken from the list, a row of its own would push the list down under
-        // the pointer the moment it is taken: the tiles just wash over instead
-        // (`Workspace::list_invites_tiles`), and take it on any tile.
-        if from_list && own_row && !over_tiles(cx) {
-            return None;
-        }
-        Some((
-            div()
-                .id("tile-add-favorite")
-                .debug_selector(|| "tile-add-favorite".to_owned())
-                .col_span(if fits { free } else { per_row })
-                .h(super::sidebar::tile_height(layout.large()))
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap(theme::s_4())
-                .px(theme::s_4())
-                .rounded(theme::r_8())
-                .border_1()
-                .border_dashed()
-                .border_color(if hot {
-                    theme::signal()
-                } else {
-                    theme::signal_line()
-                })
-                .when(hot, |d| d.bg(theme::signal_wash()))
-                .text_size(theme::fs_11())
-                .text_color(theme::text())
-                .child(
-                    svg()
-                        .path(Icon::Plus.path())
-                        .flex_none()
-                        .size(theme::icon_sm())
-                        .text_color(theme::signal()),
-                )
-                .child(div().min_w_0().truncate().child(label))
-                .on_drag_move(
-                    cx.listener(move |this, e: &DragMoveEvent<DraggedTab>, _, cx| {
-                        this.pin_hover_at(slot, e, cx);
-                    }),
-                )
-                .on_drag_move(cx.listener(
-                    move |this, e: &DragMoveEvent<super::sidebar::DraggedPin>, _, cx| {
-                        this.pin_hover_at(slot, e, cx);
-                    },
-                ))
-                .drop_target(Self::favorites_gap_place(slot, "fav-add", cx))
-                .with_pin_drops(cx)
-                .into_any_element(),
-            own_row,
-        ))
-    }
 }
 
 /// The insertion mark: a short accent bar beside a tile (`vertical`) or a line over a row,
@@ -581,14 +478,16 @@ pub(super) fn insertion_mark(vertical: bool, before: bool) -> AnyElement {
 /// The drop handler for a tab, added where [`current`] says. (Files are the drop policy's:
 /// their places are `DropPlace`s.)
 pub(super) trait PinDrops: Sized {
-    fn with_pin_drops(self, cx: &mut Context<Workspace>) -> Self;
+    /// A tab let go here is pinned, in window `ws`.
+    fn with_pin_drops(self, ws: &gpui::WeakEntity<Workspace>) -> Self;
 }
 
 impl PinDrops for gpui::Stateful<gpui::Div> {
-    fn with_pin_drops(self, cx: &mut Context<Workspace>) -> Self {
-        self.on_drop(cx.listener(|this, _: &DraggedTab, window, cx| {
-            this.drop_tab_to_pin_area(window, cx);
-        }))
+    fn with_pin_drops(self, ws: &gpui::WeakEntity<Workspace>) -> Self {
+        let ws = ws.clone();
+        self.on_drop(move |_: &DraggedTab, window, cx| {
+            let _ = ws.update(cx, |this, cx| this.drop_tab_to_pin_area(window, cx));
+        })
     }
 }
 

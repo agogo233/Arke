@@ -213,18 +213,6 @@ impl Workspace {
         });
     }
 
-    /// Right click on a back or forward button outside the panes: lists the active pane's
-    /// folders.
-    pub(super) fn history_menu_listener(
-        back: bool,
-        cx: &mut Context<Self>,
-    ) -> impl Fn(&gpui::MouseDownEvent, &mut Window, &mut App) + 'static {
-        cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
-            let view = this.active_view().clone();
-            this.open_history_menu(&view, back, e.position, cx);
-        })
-    }
-
     /// Opens the back (or forward) history menu for `view`, as a right click on the button does.
     #[cfg(test)]
     pub(crate) fn open_history_menu_for_test(
@@ -268,7 +256,7 @@ impl Workspace {
                 }),
         );
         if items.is_empty() {
-            self.sidebar.menu = None;
+            self.menu = None;
             cx.notify();
         } else {
             self.open_sidebar_menu(position, items, cx);
@@ -307,12 +295,6 @@ impl Workspace {
             }
             .into_owned()
         })
-    }
-
-    /// Tooltip of the active pane's back (or forward) button, for tests.
-    #[cfg(test)]
-    pub(crate) fn nav_tip_for_test(&self, back: bool, cx: &mut App) -> String {
-        self.nav_tip(back, cx)
     }
 
     /// The step back (or forward) across tabs takes first, when it isn't one in `pane`'s own
@@ -423,8 +405,8 @@ impl Workspace {
             self.nav.timeline.shift(pane, steps, back);
             self.sync_nav_buttons(cx);
         }
-        if kind != NavKind::Refresh && self.sidebar.menu_lists_history_of(pane) {
-            self.sidebar.menu = None;
+        if kind != NavKind::Refresh && self.menu_lists_history_of(pane) {
+            self.menu = None;
             cx.notify();
         }
     }
@@ -444,19 +426,6 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.run_sidebar_action(row.0, window, cx);
-    }
-
-    /// Chooses row `ix` of the open menu.
-    #[cfg(test)]
-    pub(crate) fn pick_menu_row_for_test(
-        &mut self,
-        ix: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(action) = self.sidebar_menu_action_for_test(ix) {
-            self.run_sidebar_action(action, window, cx);
-        }
     }
 
     fn pane_can(view: &gpui::Entity<crate::explorer::Explorer>, back: bool, cx: &App) -> bool {

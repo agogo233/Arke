@@ -40,19 +40,16 @@ pub(super) struct Saved {
     closing: Option<crate::motion::Leaving<Entity<WorkspacesPanel>>>,
     /// The saved workspace this window was opened from or saved as last (#269).
     shown: Option<ShownWorkspace>,
-    /// Repaints the window when the saved workspaces change (`store`).
-    _store: Subscription,
 }
 
 impl Saved {
-    /// No panel open and no saved workspace shown; `store` repaints the window when the saved
-    /// workspaces change.
-    pub(super) const fn new(store: Subscription) -> Self {
+    /// No panel open and no saved workspace shown. The window follows the saved workspaces itself
+    /// (`redraw::Stores::WORKSPACES`).
+    pub(super) const fn new() -> Self {
         Self {
             panel: None,
             closing: None,
             shown: None,
-            _store: store,
         }
     }
 
@@ -484,7 +481,7 @@ impl ShownWorkspace {
 impl Workspace {
     /// The name of the saved workspace this window shows, while one of its tabs is open and it
     /// is still saved.
-    fn shown_workspace_name(&self, cx: &mut App) -> Option<String> {
+    pub(super) fn shown_workspace_name(&self, cx: &mut App) -> Option<String> {
         let shown = self.saved.shown.as_ref()?;
         if !self.tabs.iter().any(|t| shown.tabs.contains(&t.id)) {
             return None;
@@ -500,29 +497,16 @@ impl Workspace {
     /// The workspace's name, small and muted, after the Tabs heading or before the Workspaces
     /// button of the tab strip.
     pub(super) fn workspace_label(&self, cx: &mut App) -> Option<gpui::Div> {
-        let name = self.shown_workspace_name(cx)?;
-        Some(
-            div()
-                .debug_selector(|| "tabs-workspace".to_owned())
-                .min_w_0()
-                .truncate()
-                .text_size(theme::fs_12())
-                .text_color(theme::text_subtle())
-                .child(name),
-        )
+        workspace_label_of(self.shown_workspace_name(cx))
     }
 
     /// The tab list's name for screen readers: "Tabs", then the workspace's name.
     pub(super) fn tabs_label(&self, cx: &mut App) -> String {
-        let tabs = t!("sidebar.tabs");
-        match self.shown_workspace_name(cx) {
-            Some(name) => crate::a11y::item_label(&tabs, &[name]),
-            None => tabs.into_owned(),
-        }
+        tabs_label_of(self.shown_workspace_name(cx))
     }
 
-    /// Tabs header and tab strip button that opens the Workspaces panel.
-    pub(super) fn workspaces_button(cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// Tabs header and tab strip button that opens the Workspaces panel of window `ws`.
+    pub(super) fn workspaces_button(ws: gpui::WeakEntity<Self>) -> gpui::Stateful<gpui::Div> {
         crate::components::IconButton::new(
             "open-workspaces",
             Icon::Workspaces,
@@ -531,15 +515,34 @@ impl Workspace {
         .size(crate::components::IconButtonSize::Compact)
         .icon_color(theme::text_subtle())
         .into_div()
-        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-            this.open_workspaces(window, cx);
-        }))
+        .on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+            let _ = ws.update(cx, |this, cx| this.open_workspaces(window, cx));
+        })
         .tooltip_below(t!("workspaces.title").into_owned())
     }
+}
 
-    #[cfg(test)]
-    pub(crate) fn workspaces_panel_for_test(&self) -> Option<Entity<WorkspacesPanel>> {
-        self.saved.panel()
+/// The name of the saved workspace a window shows (`name`), small and muted, after the Tabs
+/// heading or before the Workspaces button of the tab strip.
+pub(super) fn workspace_label_of(name: Option<String>) -> Option<gpui::Div> {
+    let name = name?;
+    Some(
+        div()
+            .debug_selector(|| "tabs-workspace".to_owned())
+            .min_w_0()
+            .truncate()
+            .text_size(theme::fs_12())
+            .text_color(theme::text_subtle())
+            .child(name),
+    )
+}
+
+/// The tab list's name for screen readers: "Tabs", then the name of the saved workspace shown.
+pub(super) fn tabs_label_of(name: Option<String>) -> String {
+    let tabs = t!("sidebar.tabs");
+    match name {
+        Some(name) => crate::a11y::item_label(&tabs, &[name]),
+        None => tabs.into_owned(),
     }
 }
 
@@ -609,8 +612,8 @@ impl WorkspacesPanel {
                 cx.notify();
             }
         });
-        let store = WorkspaceStore::global(cx);
-        let store = cx.observe(&store, |_, _, cx| cx.notify());
+        let mut subscriptions = crate::redraw::follow(crate::redraw::Stores::WORKSPACES, cx);
+        subscriptions.push(events);
         Self {
             tabs,
             active,
@@ -619,7 +622,7 @@ impl WorkspacesPanel {
             renaming: None,
             rename_error: None,
             leaving: false,
-            _subscriptions: vec![events, store],
+            _subscriptions: subscriptions,
         }
     }
 
@@ -704,33 +707,6 @@ impl WorkspacesPanel {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn type_name_for_test(&mut self, name: &str, cx: &mut Context<Self>) {
-        self.name
-            .update(cx, |input, cx| input.set_text(name.to_owned(), cx));
-        self.save(cx);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn rename_for_test(
-        &mut self,
-        from: &str,
-        to: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.start_rename(from.to_owned(), window, cx);
-        if let Some((_, input, _)) = &self.renaming {
-            input.update(cx, |input, cx| input.set_text(to.to_owned(), cx));
-        }
-        self.finish_rename(window, cx);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn error_for_test(&self) -> Option<String> {
-        self.error.as_ref().map(ToString::to_string)
-    }
-
     fn render_row(
         &self,
         ix: usize,
@@ -765,6 +741,7 @@ impl WorkspacesPanel {
         let spoken = (saved.name.clone(), detail.clone());
         div()
             .id(("ws-row", ix))
+            .debug_selector(move || format!("ws-row-{ix}"))
             .a11y_lazy(gpui::Role::ListItem, move || {
                 crate::a11y::item_label(&spoken.0, &[&spoken.1])
             })
@@ -849,6 +826,7 @@ fn row_button(
 
 impl Render for WorkspacesPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::redraw::drawing(cx.entity_id());
         let list: Vec<SavedWorkspace> = WorkspaceStore::global(cx)
             .read(cx)
             .workspaces()
@@ -891,7 +869,13 @@ impl Render for WorkspacesPanel {
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save(cx))),
                     ),
             )
-            .children(self.error.clone().map(crate::components::error_line))
+            // Read out as it appears: a screen reader hears why the name was refused.
+            .children(self.error.clone().map(|error| {
+                div()
+                    .id("workspaces-error")
+                    .a11y_live(gpui::Role::Alert, error.clone())
+                    .child(crate::components::error_line(error))
+            }))
             .child(
                 theme::type_panel_label(div().pt(theme::s_4()))
                     .child(t!("workspaces.saved").into_owned()),
@@ -928,34 +912,7 @@ impl Focusable for WorkspacesPanel {
 
 #[cfg(test)]
 impl Workspace {
-    /// Pinned flag of each tab, in order.
-    pub(crate) fn pinned_for_test(&self) -> Vec<bool> {
-        self.tabs.iter().map(|t| t.pinned).collect()
-    }
-
-    /// Synchronized browsing flag of each tab, in order.
-    pub(crate) fn synced_for_test(&self) -> Vec<bool> {
-        self.tabs.iter().map(|t| t.synced).collect()
-    }
-
-    /// Folders of every pane of every tab.
-    pub(crate) fn all_paths_for_test(&self, cx: &App) -> Vec<Vec<PathBuf>> {
-        self.tabs.iter().map(|t| tab_paths(t, cx)).collect()
-    }
-
     pub(crate) fn move_tab_for_test(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
         self.move_tab(from, to, cx);
-    }
-
-    /// The saved workspace's name shown beside the tabs.
-    pub(crate) fn shown_workspace_for_test(&self, cx: &mut App) -> Option<String> {
-        self.shown_workspace_name(cx)
-    }
-
-    /// The Workspaces panel's Delete on the row of `name`, while the panel is open.
-    pub(crate) fn delete_saved_workspace_for_test(&self, name: &str, cx: &mut Context<Self>) {
-        if let Some(panel) = self.saved.panel() {
-            panel.update(cx, |_, cx| WorkspacesPanel::delete(name, cx));
-        }
     }
 }
