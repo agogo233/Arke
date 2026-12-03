@@ -1284,7 +1284,9 @@ impl Render for SettingsPanel {
                     .children(uninstall_dialog),
             )
     }
+}
 
+impl SettingsPanel {
     fn on_rule_name_input(
         &mut self,
         input: &Entity<TextInput>,
