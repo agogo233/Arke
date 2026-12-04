@@ -117,6 +117,11 @@ pub fn route_argument(arg: &str) -> Route {
         // Git Bash and friends pass `E:/notes`; the rest of Arke (and Explorer) want backslashes.
         // UNC paths are left alone.
         let drive = !parsing.starts_with(r"\\");
+        // A bare `\\server` (Win+R `\\192.168.1.5`): Arke lists its shares (#676). Only here: an
+        // Explorer window showing one is still left to Explorer ([`classify`]).
+        if let Some(server) = bare_server(parsing) {
+            return Route::Arke(Target::Folder(PathBuf::from(format!(r"\\{server}"))));
+        }
         let parsing = if drive && parsing.contains('/') {
             std::borrow::Cow::Owned(parsing.replace('/', "\\"))
         } else {
@@ -133,6 +138,14 @@ pub fn route_argument(arg: &str) -> Route {
         return Route::Explorer(parsing.to_owned());
     }
     Route::Arke(Target::Folder(PathBuf::from(parsing)))
+}
+
+/// The server's name in a bare `\\server` (or `\\server\`); `None` for anything else, device paths
+/// (`\\?\`, `\\.\`) included.
+fn bare_server(name: &str) -> Option<&str> {
+    let server = name.strip_prefix(r"\\")?.trim_end_matches('\\');
+    (!server.is_empty() && !server.contains(['\\', '/']) && !matches!(server, "?" | "."))
+        .then_some(server)
 }
 
 /// `X:\...` or `\\server\share\...`; not device paths (`\\?\`, `\\.\`) or a bare `\\server`.
@@ -604,9 +617,72 @@ impl Bypass {
     }
 }
 
+/// How long a drive Arke handed to File Explorer stays with it after the last request for a folder
+/// on it (#470).
+pub const HANDOFF_TTL: Duration = Duration::from_mins(10);
+
+/// Drives Arke handed to File Explorer, a blank disc to burn (#470): every request for a folder on
+/// one is left to File Explorer while the mark lasts, so the windows Explorer opens on it while
+/// it burns (after preparing the disc, say) aren't taken back. Each request seen keeps the drive
+/// handed over for another [`HANDOFF_TTL`].
+#[derive(Debug, Default)]
+pub struct DriveHandoff {
+    roots: Vec<(PathBuf, Instant)>,
+}
+
+impl DriveHandoff {
+    /// Hands the drive at `root` to File Explorer.
+    pub fn add(&mut self, root: &Path, now: Instant) {
+        self.prune(now);
+        self.roots.retain(|(r, _)| !crate::path::same(r, root));
+        self.roots.push((root.to_path_buf(), now + HANDOFF_TTL));
+    }
+
+    /// Whether `location` is on a drive handed to File Explorer; if so, the drive stays handed
+    /// over for another [`HANDOFF_TTL`].
+    pub fn covers(&mut self, location: &Path, now: Instant) -> bool {
+        self.prune(now);
+        let at = crate::path::key(location);
+        let Some(entry) = self
+            .roots
+            .iter_mut()
+            .find(|(root, _)| at.starts_with(&crate::path::key(root)))
+        else {
+            return false;
+        };
+        entry.1 = now + HANDOFF_TTL;
+        true
+    }
+
+    fn prune(&mut self, now: Instant) {
+        self.roots.retain(|(_, until)| *until > now);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #470: a drive handed to File Explorer covers its root and every folder on it, not other
+    /// drives; each request keeps it handed over, and it lapses after [`HANDOFF_TTL`] without one.
+    #[test]
+    fn a_drive_handed_to_explorer_covers_its_folders_while_used() {
+        let mut handoff = DriveHandoff::default();
+        let t0 = Instant::now();
+        handoff.add(Path::new(r"E:\"), t0);
+        assert!(handoff.covers(Path::new(r"E:\"), t0));
+        assert!(handoff.covers(Path::new(r"e:\Staging\a"), t0));
+        assert!(!handoff.covers(Path::new(r"D:\"), t0));
+        assert!(!handoff.covers(Path::new(r"C:\E"), t0));
+        // A request near the end keeps it handed over.
+        let almost = HANDOFF_TTL.saturating_sub(Duration::from_secs(1));
+        let late = t0 + almost;
+        assert!(handoff.covers(Path::new(r"E:\"), late));
+        assert!(handoff.covers(Path::new(r"E:\"), late + almost));
+        // Without one for that long, it lapses.
+        let gone = late + HANDOFF_TTL * 2;
+        assert!(!handoff.covers(Path::new(r"E:\"), gone));
+    }
 
     const FS: ShellAttrs = ShellAttrs {
         filesystem: true,
@@ -728,6 +804,15 @@ mod tests {
             arke(folder("docs")),
             "relative stays"
         );
+        // A bare server (Win+R `\\192.168.1.5`, #676): Arke lists its shares.
+        assert_eq!(route_argument(r"\\nas"), arke(folder(r"\\nas")));
+        assert_eq!(
+            route_argument(r"\\192.168.1.5\"),
+            arke(folder(r"\\192.168.1.5"))
+        );
+        for not_a_server in [r"\\?\", r"\\.\", r"\\", r"\\nas\share", r"C:\"] {
+            assert_eq!(bare_server(not_a_server), None, "{not_a_server}");
+        }
         for home in [
             "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
             "shell:::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}",
@@ -769,7 +854,6 @@ mod tests {
         );
         assert_eq!(route_argument("ftp://host/x"), explorer("ftp://host/x"));
         assert_eq!(route_argument(r"\\?\C:\x"), explorer(r"\\?\C:\x"));
-        assert_eq!(route_argument(r"\\server"), explorer(r"\\server"));
         assert_eq!(
             route_argument(r"C:\Temp\a.zip\inner"),
             explorer(r"C:\Temp\a.zip\inner")
@@ -803,7 +887,6 @@ mod tests {
             "::{26EE0668-A00A-44D7-9371-BEB064C98683}",
             "shell:NetworkPlacesFolder",
             r"C:\Temp\a.zip\inner",
-            r"\\server",
         ] {
             let Route::Explorer(target) = route_argument(arg) else {
                 panic!("{arg} should go to Explorer");

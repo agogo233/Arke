@@ -423,7 +423,12 @@ impl Explorer {
             .map(|(name, path)| PopupItem::folder(name, path))
             .collect();
         let at = window.mouse_position().x;
+        // The keyboard stays where the drag started: the list is for the pointer (#795).
+        let keys = window.focused(cx);
         self.open_path_popup(Some(items), None, Menu::Levels, at, false, window, cx);
+        if let Some(keys) = keys {
+            window.focus(&keys, cx);
+        }
         if let Some(popup) = self.path_bar.popup.as_mut() {
             popup.drag = true;
         }
@@ -889,16 +894,6 @@ impl Explorer {
             }
         }
         (shown, total, hidden)
-    }
-
-    /// Tests: the labels of the breadcrumbs as drawn.
-    #[cfg(test)]
-    pub(crate) fn crumb_labels_for_test(&self, window: &Window) -> Vec<String> {
-        let (shown, ..) = self.shown_crumbs(false, window);
-        shown
-            .into_iter()
-            .filter_map(|(_, crumb)| crumb.map(|(label, _)| label))
-            .collect()
     }
 
     /// Levels to collapse so the breadcrumbs fit the path bar as laid out on the last frame
@@ -1440,6 +1435,7 @@ impl Explorer {
                 .snap_to_window_with_margin(theme::s_8())
                 .child(
                     menu_panel("path-suggest-panel")
+                        .aria_label(t!("a11y.subfolders"))
                         .w(bar.size.width.max(popup_w()))
                         .children(rows)
                         .child(note(t!("path.suggest_hint").into_owned())),
@@ -1801,6 +1797,9 @@ fn folder_row(
         .highlighted(highlighted)
         .bold(current)
         .into_div()
+        // The keys stay in the path bar (or with what opened the menu), which isn't around the
+        // menu: a screen reader reads the row the arrows are on (#795).
+        .when(highlighted, gpui::StatefulInteractiveElement::a11y_focus_override)
 }
 
 /// The row of `current` in `items`, if it is there.

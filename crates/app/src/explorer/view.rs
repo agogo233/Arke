@@ -29,7 +29,7 @@ use crate::theme::{self, UiFont as _};
 pub(super) mod buttons;
 pub(super) mod cells;
 mod context_bar;
-mod list;
+pub(super) mod list;
 pub(super) mod toasts;
 
 /// Above this many selected items their totals aren't computed (total size, the preview's
@@ -211,6 +211,8 @@ impl Explorer {
         }
         self.track_notice_exit(cx);
         self.track_progress_toasts(cx);
+        self.sync_error_keys(window, cx);
+        self.sync_failed_keys(window, cx);
         self.measured.screen = (window.viewport_size(), window.scale_factor());
         let window_w = window.viewport_size().width;
         // A split tab's shared preview takes its room first; the panes share the rest.
@@ -242,6 +244,7 @@ impl Explorer {
         self.poll_pending_create(cx);
         self.poll_pending_rename(window, cx);
         self.poll_too_big_ask(window, cx);
+        self.poll_admin_ask(window, cx);
         self.poll_properties_ask(window, cx);
         self.poll_conflict_ask(window, cx);
         self.schedule_notice_dismiss(cx);

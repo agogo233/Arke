@@ -31,6 +31,9 @@ pub(super) struct Peek {
     hover: u64,
     /// A close is pending (the pointer left the open sidebar).
     closing: bool,
+    /// Opened for a favorite's rename box from the keyboard (Home's menu): the pointer doesn't
+    /// close it, the rename's end does (#795).
+    held: bool,
     /// The open-over-the-content sidebar just closed and fades out (serial, for the animation id).
     ghost: Option<u64>,
     ghost_task: Option<gpui::Task<()>>,
@@ -143,17 +146,50 @@ impl Workspace {
     pub(super) fn toggle_sidebar(
         &mut self,
         _: &ToggleSidebar,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let peeking = self
-            .sidebar
-            .update(cx, |s, _| std::mem::take(&mut s.peek.open));
+        let peeking = self.sidebar.update(cx, |s, _| {
+            s.peek.held = false;
+            std::mem::take(&mut s.peek.open)
+        });
         let collapsing = !theme::sidebar_collapsed();
+        // The keyboard in the sidebar would go with it: it moves to the folder (#795).
+        let had_keys = collapsing && self.sidebar.read(cx).focus.contains_focused(window, cx);
         SettingsStore::global(cx).update(cx, |s, cx| {
             s.update(|st| st.sidebar_collapsed = collapsing, cx);
         });
         self.slide_sidebar(collapsing, peeking, cx);
+        if had_keys {
+            self.focus_active(window, cx);
+        }
+    }
+
+    /// Opens the full sidebar over the collapsed one for a favorite's rename box, which is drawn
+    /// there: Rename in Home's menu works with the sidebar collapsed too (#795). It stays open
+    /// until [`Self::end_rename_peek`].
+    pub(super) fn rename_peek(&mut self, cx: &mut Context<Self>) {
+        self.sidebar.update(cx, |s, _| {
+            s.peek.bump();
+            s.peek.open = true;
+            s.peek.held = true;
+        });
+        cx.notify();
+    }
+
+    /// The rename ended: the full sidebar opened for it goes back into the column.
+    pub(super) fn end_rename_peek(&mut self, cx: &mut Context<Self>) {
+        let held = self
+            .sidebar
+            .update(cx, |s, _| std::mem::take(&mut s.peek.held));
+        if held && self.sidebar.read(cx).peek.open {
+            self.sidebar.update(cx, |s, _| {
+                s.peek.bump();
+                s.peek.open = false;
+            });
+            self.fade_out_peek(cx);
+            cx.notify();
+        }
     }
 
     /// The column takes its new width at once, so the panes beside it are laid out once, in their
@@ -235,7 +271,8 @@ impl Workspace {
     /// The pointer moved anywhere in the window: past the open sidebar's edge it closes after a
     /// moment; back over it, it stays.
     pub(super) fn peek_pointer_moved(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
-        if !self.sidebar.read(cx).peek.open {
+        let peek = &self.sidebar.read(cx).peek;
+        if !peek.open || peek.held {
             return;
         }
         // A favorite being dragged out of it to be removed: it stays until the drag ends.
@@ -520,7 +557,7 @@ impl Sidebar {
             .child(self.rail_settings(settings_open, cx))
     }
 
-    /// Home: open (Ctrl: in a new tab); while it is shown it stays, closing no tab (#581).
+    /// Home: open (Ctrl: in a new tab behind); while it is shown it stays, closing no tab (#581).
     fn rail_home(&self, home_open: bool) -> AnyElement {
         rail_button(
             "rail-home",
@@ -529,12 +566,19 @@ impl Sidebar {
             home_open,
         )
         .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
-            this.open_home(e.modifiers().control, window, cx);
+            if !this.ctrl_clicked_page(super::pages::PageKind::Home, e.modifiers(), window, cx) {
+                this.open_home(false, window, cx);
+            }
         }))
         .on_mouse_down(
             MouseButton::Middle,
-            self.on_window(|this, _: &MouseDownEvent, window, cx| {
-                this.open_page_in_background(super::pages::PageKind::Home, window, cx);
+            self.on_window(|this, e: &MouseDownEvent, window, cx| {
+                this.open_page_in_background(
+                    super::pages::PageKind::Home,
+                    e.modifiers.control,
+                    window,
+                    cx,
+                );
             }),
         )
         .into_any_element()
@@ -549,7 +593,10 @@ impl Sidebar {
             settings_open,
         )
         .children(update_dot(cx))
-        .on_click(self.on_window(move |this, _: &ClickEvent, window, cx| {
+        .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
+            if this.ctrl_clicked_page(super::pages::PageKind::Settings, e.modifiers(), window, cx) {
+                return;
+            }
             if settings_open {
                 this.close_settings(&super::settings_panel::CloseSettings, window, cx);
             } else {
@@ -558,8 +605,13 @@ impl Sidebar {
         }))
         .on_mouse_down(
             MouseButton::Middle,
-            self.on_window(|this, _: &MouseDownEvent, window, cx| {
-                this.open_page_in_background(super::pages::PageKind::Settings, window, cx);
+            self.on_window(|this, e: &MouseDownEvent, window, cx| {
+                this.open_page_in_background(
+                    super::pages::PageKind::Settings,
+                    e.modifiers.control,
+                    window,
+                    cx,
+                );
             }),
         )
         .into_any_element()
@@ -612,28 +664,32 @@ impl Sidebar {
         } else {
             self.favorites(cx)
         };
+        // A folder's own icon (#274) here too, as on its tile (#808).
+        let custom = self.favorite_icons(&favorites, theme::icon(), cx);
         favorites
             .into_iter()
+            .zip(custom)
             .enumerate()
-            .map(|(ix, (path, label, kf_icon))| {
+            .map(|(ix, ((path, label, kf_icon), custom))| {
                 let here = current.as_deref() == Some(path.as_path());
-                let tint = crate::assets::tinted(
-                    kf_icon,
-                    theme::icon(),
-                    if here {
-                        theme::signal()
-                    } else {
-                        theme::text_muted()
-                    },
-                );
-                self.rail_folder(
-                    ("rail-tile", ix),
-                    tint.into_any_element(),
-                    &label,
-                    path,
-                    here,
-                    cx,
-                )
+                let glyph = match custom {
+                    Some(image) => gpui::img(image)
+                        .size(theme::icon())
+                        .flex_none()
+                        .object_fit(gpui::ObjectFit::Contain)
+                        .into_any_element(),
+                    None => crate::assets::tinted(
+                        kf_icon,
+                        theme::icon(),
+                        if here {
+                            theme::signal()
+                        } else {
+                            theme::text_muted()
+                        },
+                    )
+                    .into_any_element(),
+                };
+                self.rail_folder(("rail-tile", ix), glyph, &label, path, here, cx)
             })
             .collect()
     }
@@ -730,12 +786,14 @@ impl Sidebar {
                     Workspace::tab_target(&self.workspace),
                 ))
                 .on_click(self.on_window(|this, e: &ClickEvent, window, cx| {
-                    this.open_recycle(e.modifiers().control, window, cx);
+                    if !this.ctrl_clicked_page(super::pages::PageKind::Recycle, e.modifiers(), window, cx) {
+                        this.open_recycle(false, window, cx);
+                    }
                 }))
                 .on_mouse_down(
                     MouseButton::Middle,
-                    self.on_window(|this, _: &MouseDownEvent, window, cx| {
-                        this.open_page_in_background(super::pages::PageKind::Recycle, window, cx);
+                    self.on_window(|this, e: &MouseDownEvent, window, cx| {
+                        this.open_page_in_background(super::pages::PageKind::Recycle, e.modifiers.control, window, cx);
                     }),
                 )
                 .into_any_element(),

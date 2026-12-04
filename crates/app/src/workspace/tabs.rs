@@ -244,6 +244,21 @@ impl Workspace {
     /// Focuses what the active tab shows: its page (Home, Settings, the Recycle Bin) when one
     /// covers the list, otherwise the list. A hidden list can't take keys, so with the list focused
     /// under a page, shortcuts such as Ctrl+W did nothing.
+    /// The active tab's content changed (Back or Forward between a folder and Home, a folder
+    /// opened from the Recycle Bin) with the keyboard on what was there: the keyboard goes to
+    /// what is shown now, or it would be left on something no longer drawn (#795).
+    pub(super) fn keys_follow_content(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self
+            .page_focus(cx)
+            .unwrap_or_else(|| self.active_view().read(cx).focus_handle(cx));
+        if let Some(before) = self.content_keys.replace(now.clone())
+            && before != now
+            && before.is_focused(window)
+        {
+            window.focus(&now, cx);
+        }
+    }
+
     pub(super) fn focus_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.note_active(cx);
         let focus = self
@@ -546,6 +561,22 @@ impl Workspace {
             return;
         }
         let side = tab.active_pane.min(1);
+        self.close_pane(tab_ix, side, window, cx);
+    }
+
+    /// Closes side `side` of split tab `tab_ix`, remembered for Ctrl+Shift+T, which brings it
+    /// back as a tab of its own. The other side is left as the tab's only pane.
+    pub(super) fn close_pane(
+        &mut self,
+        tab_ix: usize,
+        side: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.tabs.get(tab_ix).filter(|t| t.is_split()) else {
+            return;
+        };
+        let side = side.min(1);
         if let Some(path) = tab.panes[side]
             .view
             .read(cx)

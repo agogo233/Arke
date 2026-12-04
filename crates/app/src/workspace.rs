@@ -29,6 +29,7 @@ use crate::theme::{self, UiFont as _};
 mod dialogs;
 mod drag_watch;
 mod events;
+mod follow_rename;
 mod home_page;
 mod look;
 pub(crate) mod menuprefs;
@@ -63,6 +64,7 @@ mod uninstall_page;
 pub(crate) mod update_page;
 mod welcome;
 pub(crate) mod whats_new_page;
+pub(crate) use follow_rename::follow_rename_everywhere;
 pub(crate) use look::{apply_theme, chosen_accent};
 pub(crate) use report_page::{ReportDraft, ReportNote};
 // Tests read the Settings page's own state.
@@ -301,8 +303,9 @@ enum Startup {
     Done,
     /// Opened without a path: go where "New windows open to" says.
     Default,
-    /// The first window, opened on a folder before the settings were read: with "Last tabs" the
-    /// last session comes back around it.
+    /// The first window, opened on a folder before the settings were read, or a window opened for
+    /// a search: with "Last tabs" the last session comes back around it, otherwise only the pinned
+    /// tabs.
     AroundAsked,
 }
 
@@ -325,6 +328,39 @@ pub(crate) struct PaletteOverlay {
     closing: Option<crate::motion::Leaving<Entity<LocationPalette>>>,
 }
 
+/// The keys an open sidebar, tab or history menu takes while it has the keyboard; any other key
+/// closes it first.
+/// Nothing in `window` has the keyboard any more, after something had it. In tests that is a
+/// failure: whatever took the keyboard away should have put it somewhere (#795). A test that
+/// means it (closing what had the keys on purpose) says so with [`allow_focus_loss`].
+#[cfg(test)]
+pub(crate) fn focus_lost(window: &Window) {
+    assert!(
+        FOCUS_LOSS_ALLOWED.get(),
+        "the keyboard went nowhere in window {:?}: the last step left nothing focused",
+        window.window_handle().window_id()
+    );
+}
+
+/// See the test build's: outside tests the caller puts the keyboard back.
+#[cfg(not(test))]
+pub(crate) const fn focus_lost(_: &Window) {}
+
+#[cfg(test)]
+thread_local! {
+    static FOCUS_LOSS_ALLOWED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// For the rest of this test, a window losing the keyboard is not a failure.
+#[cfg(test)]
+pub(crate) fn allow_focus_loss() {
+    FOCUS_LOSS_ALLOWED.set(true);
+}
+
+const MENU_KEYS: &[&str] = &[
+    "up", "down", "home", "end", "left", "right", "enter", "escape",
+];
+
 pub(crate) struct Workspace {
     services: Services,
     tabs: Vec<Tab>,
@@ -336,6 +372,9 @@ pub(crate) struct Workspace {
     /// The window's small menu while open: a place's or heading's in the sidebar, a tab's, or the
     /// back or forward history. Drawn in a window of its own, which finds it here (`popup.rs`).
     menu: Option<sidebar::SidebarMenu>,
+    /// Where the keyboard was when that menu took it, given back once it closes (#795), and the
+    /// menu's own focus, which the keyboard may still be on then.
+    menu_return: Option<(gpui::FocusHandle, gpui::FocusHandle)>,
     /// A tab was just split: the new right pane (its view) slides in from the right as it fades in.
     split_cue: (Option<gpui::EntityId>, crate::motion::Cue),
     /// The window a settings dropdown's list was drawn in last frame, drawn again after this one.
@@ -387,11 +426,17 @@ pub(crate) struct Workspace {
     window_title: String,
     /// The active tab's shared preview at the last render (split view with the preview on).
     shared_preview: Option<crate::explorer::SharedPreview>,
+    /// What the active tab showed last frame, as the place that takes the keyboard there (the
+    /// page's, or the list's): when it gives way to another with the keyboard on it, the
+    /// keyboard follows ([`Self::keys_follow_content`]).
+    content_keys: Option<gpui::FocusHandle>,
     _appearance: Subscription,
     /// Rechecks network folders when Arke regains focus.
     _activation: Subscription,
     /// Any key in this window closes the sidebar, tab or history menu, wherever the focus is.
     _menu_keys: Subscription,
+    /// Nothing left with the keyboard: it goes back where it can (`focus_lost`).
+    _focus_lost: Subscription,
     _settings: Subscription,
     /// What the sidebar asks of the window.
     _sidebar_events: Subscription,
@@ -467,12 +512,48 @@ impl Workspace {
                 cx.stop_propagation();
                 return;
             }
-            // The window may be closing; then there is no menu to close.
+            // Ctrl, Shift or Alt pressed and let go on its own runs nothing, so the menu stays, as
+            // the file list's does: a screen reader user presses Ctrl to quiet the speech (#795).
+            if event.keystroke.is_modifier_key() {
+                return;
+            }
+            // The window may be closing; then there is no menu to close. A menu with the keys
+            // keeps its own (#795): the arrows, Enter and Esc walk, run and close it, and a
+            // letter or digit runs the row it is the access key of.
+            let key = event.keystroke.key.as_str();
+            let mut chars = key.chars();
+            let letter =
+                matches!((chars.next(), chars.next()), (Some(c), None) if c.is_alphanumeric());
+            let own_key =
+                (MENU_KEYS.contains(&key) || letter) && !event.keystroke.modifiers.modified();
             let _ = weak.update(cx, |this, cx| {
+                if own_key && this.menu_has_keys(window) {
+                    return;
+                }
                 if this.menu.take().is_some() {
                     cx.notify();
                 }
             });
+        });
+        // The control with the keyboard went away (replaced, closed, collapsed) and left nothing
+        // focused: Tab and the shortcuts would have nowhere to start, and a screen reader says
+        // nothing. The keyboard goes to the nearest place that is still there, else the folder
+        // (#795). Tests fail instead (`focus_lost`), so each case gets its proper place.
+        let focus_lost = cx.on_focus_lost(window, |this: &mut Self, window, cx| {
+            let near = window.focus_lost_restore_target(cx);
+            // A control that went away inside the page shown (a status line's Fix once fixed)
+            // leaves the keyboard on the page, as a dialog keeps it: Tab goes on from there.
+            if let Some(near) = near.as_ref()
+                && this.page_focus(cx).as_ref() == Some(near)
+            {
+                window.focus(near, cx);
+                return;
+            }
+            focus_lost(window);
+            match near {
+                Some(near) => window.focus(&near, cx),
+                None => this.focus_active(window, cx),
+            }
         });
         // On window activation, recheck visible network folders once. No polling; watchers cover the rest.
         let activation = cx.observe_window_activation(window, |this: &mut Self, window, cx| {
@@ -512,7 +593,11 @@ impl Workspace {
             cx.notify();
         });
         let redraw = crate::redraw::follow(
-            Stores::SHELF | Stores::WORKSPACES | Stores::PREFS | Stores::UPDATE,
+            Stores::SHELF
+                | Stores::WORKSPACES
+                | Stores::PREFS
+                | Stores::UPDATE
+                | Stores::ADMIN_PROGRAMS,
             cx,
         );
         // Remember window position and size once moving or resizing settles.
@@ -530,6 +615,7 @@ impl Workspace {
             active: 0,
             sidebar,
             menu: None,
+            menu_return: None,
             split_cue: (None, crate::motion::Cue::default()),
             dropdown_window: Rc::default(),
             tab_flash: None,
@@ -555,9 +641,11 @@ impl Workspace {
             last_viewport_width: crate::theme::scaled_px(1200.),
             window_title: String::new(),
             shared_preview: None,
+            content_keys: None,
             _appearance: appearance,
             _activation: activation,
             _menu_keys: menu_keys,
+            _focus_lost: focus_lost,
             _settings: settings,
             _sidebar_events: sidebar_events,
             nav: nav::NavState::default(),

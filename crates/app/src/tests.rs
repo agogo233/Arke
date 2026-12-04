@@ -31,9 +31,11 @@ use crate::workspace::{CloseTab, NewTab, Workspace};
 mod a11y_tree;
 mod archive_password;
 mod blank_disc;
+mod check_over_thumbnail;
 mod click_parity;
 mod column_view;
 mod compress;
+mod confirm_keys;
 mod conflicts;
 mod dialog_keys;
 mod dividers;
@@ -42,9 +44,13 @@ mod elevate;
 mod external_programs;
 mod extract_queue;
 mod favorites;
+mod focus_back_by_size;
+mod folder_merge;
 mod folder_views;
+mod follow_rename;
 mod idle;
 mod integration_api;
+mod keyboard_reach;
 mod lazy_submenus;
 mod list_inset;
 #[cfg(windows)]
@@ -54,6 +60,7 @@ mod live_recycle;
 mod menu_customize;
 mod menu_parts;
 mod motion;
+mod open_many;
 mod ops_panel;
 mod page_filter;
 mod place_names;
@@ -117,6 +124,7 @@ mod preview_pane;
 mod recycle_bin;
 mod redraw;
 mod rename;
+mod rename_then_open;
 mod search;
 mod settings_page;
 mod sidebar_home;
@@ -268,6 +276,8 @@ struct FakeShell {
     opened: Mutex<Vec<PathBuf>>,
     /// The view order each `opened` file was opened in.
     opened_sorts: Mutex<Vec<Option<SortSpec>>>,
+    /// The files of each `open_many` call (they are in `opened` too).
+    opened_batches: Mutex<Vec<Vec<PathBuf>>>,
     ops: Mutex<Vec<FileOp>>,
     clipboard: Mutex<Option<(ClipboardFiles, u32)>>,
     /// Remote items Arke put on the clipboard as virtual files, and the sequence number then.
@@ -407,6 +417,9 @@ struct FakeShell {
     net_probe: Mutex<Option<Arc<dyn arke_core::net::NetProbe>>>,
     /// Items deletes fail on: why, and the programs holding them.
     fail_delete: Mutex<Vec<(PathBuf, FailReason, Vec<crate::shell::Holder>)>>,
+    /// Items a copy or move refuses for lack of permission, as into a folder only administrators
+    /// may change: the operation stops with them, nothing done.
+    deny_settled: Mutex<Vec<PathBuf>>,
     /// Drives (or folders) without a Recycle Bin: nothing under them has one.
     no_bin: Mutex<Vec<PathBuf>>,
     /// Programs started (program, command line after it), for the external copy and preview
@@ -433,6 +446,8 @@ struct FakeShell {
     native_properties: Mutex<Vec<Vec<PathBuf>>>,
     /// Drives holding a blank disc.
     blank_discs: Mutex<Vec<PathBuf>>,
+    /// Drives handed to File Explorer (`hand_drive_to_explorer`).
+    pub(crate) handed_drives: Mutex<Vec<PathBuf>>,
     /// Operations run as administrator ("Continue as administrator", #586).
     elevated: Mutex<Vec<crate::shell::SettledOp>>,
     /// Copies and moves run as settled with the user (`Shell::file_op_settled`).
@@ -449,9 +464,28 @@ struct FakeShell {
     /// While set, an operation run as administrator reports its first item done and waits for a
     /// message on it, or for its cancel.
     elevate_gate: Mutex<Option<flume::Receiver<()>>>,
+    /// The system's permission prompt is answered no: nothing runs as administrator.
+    refuse_elevation: std::sync::atomic::AtomicBool,
 }
 
 impl FakeShell {
+    /// A rename refused like a delete is (`fail_delete` names the item): nothing changes.
+    fn refused_rename(&self, op: &FileOp) -> Option<ShellError> {
+        let FileOp::Rename { path, .. } = op else {
+            return None;
+        };
+        let failing = self.fail_delete.lock().clone();
+        let (_, reason, holders) = failing.into_iter().find(|(f, _, _)| f == path)?;
+        self.ops.lock().push(op.clone());
+        let failed = vec![crate::shell::ItemFailure {
+            path: path.clone(),
+            reason,
+            detail: String::new(),
+            holders,
+        }];
+        Some(ShellError::Items { failed })
+    }
+
     fn ops(&self) -> Vec<FileOp> {
         self.ops.lock().clone()
     }
@@ -508,6 +542,17 @@ impl Shell for FakeShell {
         Ok(())
     }
 
+    fn open_many(&self, paths: &[PathBuf], sort: Option<SortSpec>) -> Vec<(PathBuf, ShellError)> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "open_many called on the UI thread"
+        );
+        self.opened_sorts.lock().extend(paths.iter().map(|_| sort));
+        self.opened.lock().extend(paths.iter().cloned());
+        self.opened_batches.lock().push(paths.to_vec());
+        Vec::new()
+    }
+
     fn expand_env(&self, input: &str) -> String {
         input
             .replace("%HOME%", r"C:\home")
@@ -541,6 +586,23 @@ impl Shell for FakeShell {
             "file_op_settled called on the UI thread"
         );
         self.settled.lock().push(op.clone());
+        let denied: Vec<_> = {
+            let denying = self.deny_settled.lock();
+            op.items
+                .iter()
+                .filter(|item| denying.contains(&item.source))
+                .map(|item| {
+                    crate::shell::ItemFailure::new(
+                        item.source.clone(),
+                        FailReason::AccessDenied,
+                        String::new(),
+                    )
+                })
+                .collect()
+        };
+        if !denied.is_empty() {
+            return (Err(ShellError::Items { failed: denied }), None);
+        }
         let losing = self.lose_properties.lock().clone();
         let (lost, kept): (Vec<_>, Vec<_>) = op
             .items
@@ -599,6 +661,11 @@ impl Shell for FakeShell {
             FileOp::Delete { paths, .. } => paths.len(),
             _ => 1,
         } as u64;
+        if self.refuse_elevation.load(Ordering::Relaxed) {
+            progress.refused.store(true, Ordering::Relaxed);
+            return Ok(OpOutcome::Cancelled);
+        }
+        progress.approved.store(true, Ordering::Relaxed);
         let gate = self.elevate_gate.lock().clone();
         if gate.is_some() {
             // What the copy engine's progress sink reports: its own units, and items as they
@@ -653,6 +720,9 @@ impl Shell for FakeShell {
                     .collect(),
             )
         };
+        if let Some(refused) = self.refused_rename(op) {
+            return (Err(refused), None);
+        }
         // Deletes that fail on some items: the rest go, and only they can be undone. Too big for
         // the Recycle Bin only stops recycling them; deleting them permanently works.
         if let FileOp::Delete { paths, recycle } = op {
@@ -1349,6 +1419,10 @@ impl Shell for FakeShell {
         Ok(())
     }
 
+    fn hand_drive_to_explorer(&self, root: &Path) {
+        self.handed_drives.lock().push(root.to_path_buf());
+    }
+
     fn is_optical(&self, root: &Path) -> bool {
         self.blank_discs.lock().iter().any(|d| d == root)
     }
@@ -1692,9 +1766,13 @@ fn setup<'a>(
     let (host, cx) = cx.add_window_view(move |window, cx| {
         use gpui::AppContext as _;
         let view = cx.new(|cx| Explorer::new(services, start, None, Instant::now(), window, cx));
+        // As in the window's own (`Workspace::new`): losing the keyboard fails the test.
+        let focus_lost =
+            cx.on_focus_lost(window, |_, window, _| crate::workspace::focus_lost(window));
         PaneHost {
             view,
             title: crate::explorer::TitleLayout::default(),
+            _focus_lost: focus_lost,
         }
     });
     let view = host.read_with(cx, |host, _| host.view.clone());
@@ -1705,6 +1783,7 @@ fn setup<'a>(
 struct PaneHost {
     view: Entity<Explorer>,
     title: crate::explorer::TitleLayout,
+    _focus_lost: gpui::Subscription,
 }
 
 impl gpui::Render for PaneHost {
@@ -2019,17 +2098,33 @@ fn middle_click_drawn(cx: &mut VisualTestContext, selector: &'static str) {
 
 /// Opens Home from the sidebar's Home row; `new_tab`: with Ctrl held, in a new tab.
 fn open_home(cx: &mut VisualTestContext, new_tab: bool) {
+    // Ctrl alone opens it behind (#591): Ctrl+Shift opens it in front.
     let modifiers = if new_tab {
-        gpui::Modifiers::control()
+        gpui::Modifiers::control_shift()
     } else {
         gpui::Modifiers::none()
     };
+    cx.run_until_parked();
+    // The sidebar collapsed to its column of icons has Home as a button there.
+    if cx.debug_bounds("open-home").is_none() {
+        assert!(
+            !new_tab,
+            "a new tab from the column of icons isn't needed yet"
+        );
+        press_as(cx, "Button", &t!("home.title"));
+        return;
+    }
     click_drawn_with(cx, "open-home", modifiers);
 }
 
-/// Opens the Recycle Bin from its row in the sidebar.
+/// Opens the Recycle Bin from its row in the sidebar (its button in the collapsed one).
 fn open_recycle(cx: &mut VisualTestContext) {
-    press_as(cx, "TreeItem", &t!("recycle.title"));
+    let title = t!("recycle.title");
+    screen::connect(cx);
+    let in_tree = screen::Screen::read(cx)
+        .with_role("TreeItem")
+        .any(|n| n.label() == title);
+    press_as(cx, if in_tree { "TreeItem" } else { "Button" }, &title);
 }
 
 /// Closes Settings from the sidebar's Settings row, which closes it while it is shown.

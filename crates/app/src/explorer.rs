@@ -36,7 +36,7 @@ mod details;
 mod dnd;
 // The shared drop policy: every place that takes drops asks it (through `dnd.rs`).
 pub(crate) mod drop_policy;
-mod elevate;
+pub(crate) mod elevate;
 mod events;
 mod filters;
 mod fold;
@@ -88,6 +88,12 @@ pub(crate) use dnd::{ListDragStart, decide_for_test, drop_for_test, drop_hover_f
 pub(crate) use icons::IconSize;
 pub(crate) use layout::{SharedPreview, shared_preview};
 pub(crate) use menu::{app_name, open_with_list, pin_is_submenu};
+// The keys of a menu, which the window's own menus (`workspace/sidebar/menu.rs`) answer too.
+pub(crate) use menu::{
+    MenuConfirm, MenuDismiss, MenuDown, MenuEnd, MenuHome, MenuLeft, MenuRight, MenuUp,
+};
+// The access keys of those menus, drawn and told as the file list's menu does.
+pub(crate) use menu::{Cues, access_key_text, access_text, assign_access};
 #[cfg(test)]
 pub(crate) use preview::VideoShown;
 #[cfg(test)]
@@ -96,6 +102,7 @@ pub(crate) use preview::{PreviewBody, PreviewData};
 pub(crate) use preview::{Saved, saved_since, take_built_rows_for_test};
 pub(crate) use top_bar::TitleLayout;
 
+pub(crate) use conflicts::Answers;
 #[cfg(test)]
 pub(crate) use conflicts::Choice;
 pub(crate) use ops::commit_problem;
@@ -109,7 +116,7 @@ pub(crate) use view::buttons::{caption_buttons, ghost_button, ghost_button_signa
 pub(crate) use view::cells::kind_icon;
 #[cfg(test)]
 pub(crate) use view::cells::{date_cell, location_box};
-pub(crate) use view::toasts::error_toast;
+pub(crate) use view::toasts::error_toast_keyed;
 
 use crate::bench::Bench;
 use crate::media::MediaStore;
@@ -179,6 +186,8 @@ actions!(
         LookZoomIn,
         LookZoomOut,
         LookZoomReset,
+        /// Ctrl+Shift+Enter in Quick Look: choose the app to open the item with.
+        LookOpenWith,
     ]
 );
 
@@ -186,6 +195,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
     // The confirmation and conflict dialogs' Tab and Enter (the window binds them too).
     crate::components::dialog::bind_keys(cx);
     path_bar::bind_keys(cx);
+    view::toasts::bind_keys(cx);
+    view::list::bind_failed_keys(cx);
     crate::properties::bind_keys(cx);
     let list = Some("FileList");
     let root = Some("Explorer");
@@ -227,6 +238,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-=", LookZoomIn, list),
         KeyBinding::new("ctrl--", LookZoomOut, list),
         KeyBinding::new("ctrl-0", LookZoomReset, list),
+        KeyBinding::new("ctrl-shift-enter", LookOpenWith, list),
         // Down in the filter box moves focus to the list.
         KeyBinding::new("down", SelectNext, filter),
         KeyBinding::new("alt-up", GoUp, root),
@@ -291,9 +303,6 @@ pub(crate) enum ErrorAction {
     /// Open this archive with the app Windows has for it: Arke can't read how it is compressed
     /// (#341).
     OpenDefault(PathBuf),
-    /// Run this file operation again as administrator: the items of a failed one that were
-    /// refused for lack of permission (#586).
-    Elevate(Box<crate::shell::FileOp>),
 }
 
 #[derive(Clone)]
@@ -788,6 +797,9 @@ pub(crate) struct Explorer {
     /// Scroll to the cursor once it resolves (a folder opened with an item to select, an operation
     /// that names its result), and how.
     scroll_to_cursor: Option<ScrollStrategy>,
+    /// The item a navigation selected (the folder we came from) while folder sizes may still
+    /// re-sort the list under it: each re-sort scrolls it back into view (#161).
+    arrival_focus: Option<Arc<str>>,
     scroll: UniformListScrollHandle,
     list_focus: FocusHandle,
     /// The path bar: its text box, folder menus and autocomplete (`path_bar.rs` keeps it).
@@ -838,6 +850,9 @@ pub(crate) struct Explorer {
     /// Parent window (HWND) for file operation dialogs.
     owner: Option<WindowRef>,
     pub(crate) renaming: Option<ops::Renaming>,
+    /// A rename sent and not finished yet, and whether the item was opened meanwhile
+    /// (`ops.rs`).
+    rename_in_flight: Option<ops::RenameInFlight>,
     /// The context menu: open, made on a right press and waiting for the release, or fading
     /// out (`menu.rs` keeps it).
     pub(crate) context_menu: menu::Menus,
@@ -879,6 +894,9 @@ pub(crate) struct Explorer {
     /// Items a recycle left because they are too big for the Recycle Bin, waiting to be asked
     /// about (the dialog needs a Window; asked during render, once no other dialog is open).
     pub(crate) too_big_ask: Option<(Vec<PathBuf>, ops::OpFollowUp)>,
+    /// A rename or new item refused for lack of permission, waiting to ask in its dialog whether
+    /// to run it as administrator (#586).
+    pub(crate) admin_ask: Option<crate::shell::FileOp>,
     /// Items copies and moves kept back because the destination can't keep some of their
     /// properties, waiting to be asked about, one operation at a time (asked like `too_big_ask`).
     pub(crate) properties_ask: Vec<ops::PropertiesAsk>,
@@ -918,6 +936,11 @@ pub(crate) struct Explorer {
     /// The full list of failed items behind an operation's error toast, with the toast's text it
     /// belongs to (it only shows while that text does, #575).
     pub(crate) error_failures: Option<(String, crate::shell::FailureList)>,
+    /// The error toast's buttons for the keyboard (`view/toasts.rs`, #795).
+    error_keys: view::toasts::ErrorKeys,
+    /// The buttons of the page shown when a folder can't be opened, for the keyboard
+    /// (`view/list.rs`, #795): Retry or Sign in, Up, Edit path.
+    failed_keys: [FocusHandle; 3],
     /// Showing the last cached contents of a network folder (fresh listing pending, or the server
     /// is unreachable).
     pub(crate) showing_cached: bool,
@@ -1140,6 +1163,7 @@ impl Explorer {
             selection: Selection::default(),
             cursor: None,
             scroll_to_cursor: None,
+            arrival_focus: None,
             scroll: UniformListScrollHandle::new(),
             list_focus,
             path_bar: path_bar::PathBar::new(path_input),
@@ -1172,6 +1196,7 @@ impl Explorer {
             media,
             owner: Self::owner_from(window),
             renaming: None,
+            rename_in_flight: None,
             context_menu: menu::Menus::default(),
             archives: menu::Archives::new(),
             awaited: ops::Awaited::new(),
@@ -1190,6 +1215,7 @@ impl Explorer {
             renders: 0,
             confirm_dialog: confirm::ConfirmDialog::new(),
             too_big_ask: None,
+            admin_ask: None,
             properties_ask: Vec::new(),
             folder_sizes: sizes::FolderSizes::default(),
             sel_totals: selection_totals::TotalsCache::default(),
@@ -1207,6 +1233,8 @@ impl Explorer {
             ring: std::rc::Rc::default(),
             error_action: None,
             error_failures: None,
+            error_keys: view::toasts::ErrorKeys::new(cx),
+            failed_keys: [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()],
             showing_cached: false,
             retry_token: 0,
             last_timing: None,

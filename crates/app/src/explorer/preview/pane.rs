@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use arke_core::Entry;
 use arke_core::archive::{ArchiveListing, archive_kind};
-use arke_core::filetype::{FileKind, file_kind};
+use arke_core::filetype::{FileKind, file_kind, known_kind};
 use arke_core::format::{format_size, type_label};
 use arke_core::text::TextEncoding;
 use gpui::{
@@ -26,6 +26,7 @@ use super::load::{PdfCache, gzip_summary, shows_pixel_size};
 use super::quick_look::media_loading;
 use super::zoom::{DOC_ZOOM_NORMAL, Zoom, fit_rect};
 use super::{LOADING_GRACE, PdfPage, Preview, PreviewBody, SKELETON_PULSE};
+use crate::a11y::A11yExt as _;
 use crate::scrollbar::ScrollbarDrag;
 use crate::splitter::{DragEnd, Splitter};
 use crate::theme;
@@ -412,11 +413,10 @@ impl PreviewPane {
                     .flex()
                     .items_start()
                     .gap(theme::s_12())
-                    .child(
-                        div()
-                            .flex_none()
-                            .child(kind_icon(file_kind(&preview.entry), theme::icon_lg())),
-                    )
+                    .child(div().flex_none().child(kind_icon(
+                        known_kind(&preview.path, &preview.entry),
+                        theme::icon_lg(),
+                    )))
                     .child(
                         div()
                             .debug_selector(|| "pane-name".into())
@@ -540,6 +540,8 @@ impl PreviewPane {
                     .child(t!("preview.info").into_owned()),
             )
             .children(rows.into_iter().enumerate().map(|(ix, (key, value))| {
+                // A screen reader reads each row as one line, label and value.
+                let spoken = crate::a11y::active().then(|| format!("{key}: {value}"));
                 let icon = detail_icon(&key);
                 let link = reveal && key == location;
                 let date = dates
@@ -564,6 +566,8 @@ impl PreviewPane {
                 // A label column of fixed width with the value right after it, so the eye doesn't
                 // cross the pane to pair them.
                 div()
+                    .id(("pane-info-row", ix))
+                    .when_some(spoken, |d, spoken| d.a11y_text(move || spoken))
                     .flex()
                     .items_start()
                     .gap(theme::s_12())
@@ -624,7 +628,7 @@ impl PreviewPane {
             info,
             ..
         } = &preview.body
-            && shows_pixel_size(&preview.entry)
+            && shows_pixel_size(&preview.path, &preview.entry)
         {
             rows.push((
                 t!("preview.dimensions").to_string(),
@@ -796,7 +800,7 @@ impl PreviewPane {
                 .text_size(theme::fs_12())
                 .text_color(theme::text_subtle())
                 .child(kind_icon(
-                    file_kind(&preview.entry),
+                    known_kind(&preview.path, &preview.entry),
                     crate::theme::scaled_px(64.),
                 ))
                 .child(div().text_center().child(gzip_summary(inner)))
@@ -824,8 +828,8 @@ impl PreviewPane {
                 super::office::sheet_grid(view, false, scroll, Some(bars))
             }
             PreviewBody::Slides(view) => super::office::slides_pane(view),
-            PreviewBody::Loading(since) if media_loading(&preview.entry) => {
-                media_placeholder(*since, &preview.entry)
+            PreviewBody::Loading(since) if media_loading(&preview.path, &preview.entry) => {
+                media_placeholder(*since, &preview.path, &preview.entry)
             }
             PreviewBody::Loading(since) => loading_skeleton(*since),
             PreviewBody::Cloud => div()
@@ -856,7 +860,7 @@ impl PreviewPane {
                 .text_size(theme::fs_12())
                 .text_color(theme::text_subtle())
                 .child(kind_icon(
-                    file_kind(&preview.entry),
+                    known_kind(&preview.path, &preview.entry),
                     crate::theme::scaled_px(32.),
                 ))
                 .child(div().text_center().child(reason.clone()))
@@ -867,7 +871,7 @@ impl PreviewPane {
                 .items_center()
                 .justify_center()
                 .child(kind_icon(
-                    file_kind(&preview.entry),
+                    known_kind(&preview.path, &preview.entry),
                     crate::theme::scaled_px(64.),
                 ))
                 .into_any_element(),
@@ -1283,7 +1287,7 @@ impl PreviewPane {
                         .items_start()
                         .gap(theme::s_8())
                         .child(div().flex_none().child(kind_icon(
-                            file_kind(&preview.entry),
+                            known_kind(&preview.path, &preview.entry),
                             crate::theme::scaled_px(20.),
                         )))
                         .child(
@@ -1318,7 +1322,7 @@ impl PreviewPane {
         // name).
         let frame_w = self.pane_frame_w();
         // PDFs get a page-shaped frame from the start, so the layout doesn't jump once it renders.
-        let paged = file_kind(&preview.entry) == FileKind::Pdf
+        let paged = known_kind(&preview.path, &preview.entry) == FileKind::Pdf
             || super::office::page_shaped(&preview.entry);
         let auto_h = if paged && !matches!(preview.body, PreviewBody::Cloud) {
             self.pdf_frame_h(frame_w)
@@ -1631,11 +1635,15 @@ pub(super) fn loading_skeleton(since: std::time::Instant) -> AnyElement {
 /// Loading a picture or a video frame: draw nothing for the first moment, then a blank pulsing
 /// frame that fills the media area, so the picture replaces it in place. A faint icon of the
 /// kind sits in the middle. No text.
-pub(super) fn media_placeholder(since: std::time::Instant, entry: &Entry) -> AnyElement {
+pub(super) fn media_placeholder(
+    since: std::time::Instant,
+    path: &std::path::Path,
+    entry: &Entry,
+) -> AnyElement {
     if since.elapsed() < LOADING_GRACE {
         return div().size_full().into_any_element();
     }
-    let kind = match file_kind(entry) {
+    let kind = match known_kind(path, entry) {
         FileKind::Video => FileKind::Video,
         FileKind::Image => FileKind::Image,
         _ => FileKind::Pdf,

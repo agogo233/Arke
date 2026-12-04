@@ -57,8 +57,8 @@ pub(crate) use rows::flyout_switch;
 #[cfg(windows)]
 pub(in crate::workspace) use rows::card;
 pub(in crate::workspace) use rows::{
-    Ui, card_min_h, choice_with, expander, group, group_with, row, row_icon, row_text, set, switch,
-    text_button,
+    Ui, card_min_h, choice_with, expander, expander_spoken, group, group_with, row, row_icon,
+    row_text, set, switch, text_button,
 };
 pub(in crate::workspace) use tiles::{
     Held, OnPick, TileLook, radio_group_with, theme_tiles, tile_with,
@@ -377,7 +377,9 @@ impl super::sidebar::Sidebar {
             .relative()
             .flex_none()
             .h(theme::h_row_side())
-            .mx(theme::s_8())
+            // The places and tabs' left edge, so its icon and text line up with theirs (#686).
+            .ml(theme::s_12())
+            .mr(theme::s_8())
             // Its bottom lines up with the paper's.
             .mb(theme::paper_gap())
             .pl(theme::s_8())
@@ -407,7 +409,11 @@ impl super::sidebar::Sidebar {
             .child(t!("settings.title").into_owned())
             // Update badge when a new version is available.
             .children(super::update_page::sidebar_badge(cx))
-            .on_click(self.on_window(move |this, _: &ClickEvent, window, cx| {
+            .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
+                // Ctrl: a new tab behind, as for a folder (#591), and never closes it.
+                if this.ctrl_clicked_page(super::pages::PageKind::Settings, e.modifiers(), window, cx) {
+                    return;
+                }
                 if open {
                     this.close_settings(&CloseSettings, window, cx);
                 } else {
@@ -417,8 +423,8 @@ impl super::sidebar::Sidebar {
             // Middle click opens it in a new tab behind (#599).
             .on_mouse_down(
                 gpui::MouseButton::Middle,
-                self.on_window(|this, _: &gpui::MouseDownEvent, window, cx| {
-                    this.open_page_in_background(super::pages::PageKind::Settings, window, cx);
+                self.on_window(|this, e: &gpui::MouseDownEvent, window, cx| {
+                    this.open_page_in_background(super::pages::PageKind::Settings, e.modifiers.control, window, cx);
                 }),
             )
     }

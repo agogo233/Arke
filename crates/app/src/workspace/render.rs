@@ -25,10 +25,6 @@ impl Render for Workspace {
         crate::redraw::drawing(cx.entity_id());
         crate::frame_probe::frame_started();
         crate::a11y::sync(window);
-        {
-            let sidebar = self.sidebar.read(cx);
-            sidebar.keys.focused.set(sidebar.focus.is_focused(window));
-        }
         // Only the first frame times the start.
         let start_clock = std::mem::take(&mut self.start_clock);
         self.last_viewport_width = window.viewport_size().width;
@@ -37,6 +33,12 @@ impl Render for Workspace {
         self.drop_stale_menu();
         note_menu_open(window, self.menu.is_some());
         let sidebar_menu = self.render_sidebar_menu(window, cx);
+        // After the menu: one that just closed gives the keyboard back to the sidebar this frame,
+        // which has to hold it now, or nothing does (#795).
+        {
+            let sidebar = self.sidebar.read(cx);
+            sidebar.keys.focused.set(sidebar.focus.is_focused(window));
+        }
         // The settings dropdown's list shown last frame draws again after this one: with the rows
         // the page draws now, or not at all once its dropdown (or the page) closed, and its window
         // goes.
@@ -57,8 +59,11 @@ impl Render for Workspace {
         self.settings_follow_navigation(cx);
         self.recycle_follow_navigation(cx);
         self.home_follow_navigation(cx);
+        self.home_sync_favorite_images(window, cx);
         self.sync_history_pages(cx);
         self.whats_new_follow_navigation(cx);
+        // Once the pages followed the navigation: what the tab shows now is settled.
+        self.keys_follow_content(window, cx);
         Self::whats_new_on_startup(window, cx);
         self.save_session_if_changed(window, cx);
         self.refresh_compare(cx);
@@ -334,6 +339,40 @@ impl Render for Workspace {
                     }),
             )
             .children(crate::frame_probe::marker())
+            // Last, so it is what a screen reader finds at the window's bottom edge.
+            .children(self.render_status_line(cx))
+    }
+}
+
+/// How far the window's status bar reaches past the window's left, right and bottom edges, into
+/// the invisible resize border Windows counts as part of the window.
+const STATUS_REACH: f32 = 24.;
+
+impl Workspace {
+    /// The window's status bar for screen readers (#795): the active pane's status row, as one
+    /// status bar along the window's bottom edge. NVDA's "read status bar" (NVDA+End) takes the
+    /// element at the window's bottom-left corner and looks for a status bar among it and its
+    /// parents; the panes' own rows start right of the sidebar, so it never found one. It reaches
+    /// past the edges (the corner NVDA uses may be the window's outer one) and is 2 px tall
+    /// inside, takes no pointer and draws nothing. Only while a screen reader is attached, and
+    /// none while a page (Home, Settings, the Recycle Bin) is shown.
+    fn render_status_line(&self, cx: &App) -> Option<AnyElement> {
+        if !crate::a11y::active() || self.page_focus(cx).is_some() {
+            return None;
+        }
+        let text = self.active_view().read(cx).status_line(cx)?;
+        Some(
+            div()
+                .id("window-status")
+                .debug_selector(|| "window-status".to_owned())
+                .a11y(gpui::Role::Status, text)
+                .absolute()
+                .left(px(-STATUS_REACH))
+                .right(px(-STATUS_REACH))
+                .bottom(px(-STATUS_REACH))
+                .h(px(STATUS_REACH + 2.))
+                .into_any_element(),
+        )
     }
 }
 

@@ -371,21 +371,21 @@ scope.search_in_hint:
   pt-BR: "%{name} e tudo dentro dela"
   ja: "%{name} とその下のすべて"
 scope.chip_tip:
-  en: Search options (Tab)
-  zh-TW: 搜尋選項（Tab）
-  zh-CN: 搜索选项（Tab）
-  de: Suchoptionen (Tab)
-  es: Opciones de búsqueda (Tab)
-  pt-BR: Opções de pesquisa (Tab)
-  ja: 検索オプション (Tab)
-scope.tab_hint:
-  en: Tab for options
-  zh-TW: 按 Tab 調整選項
-  zh-CN: 按 Tab 调整选项
-  de: Tab für Optionen
-  es: Tab para ver opciones
-  pt-BR: Tab para opções
-  ja: Tab でオプション
+  en: Search options (Alt+↓)
+  zh-TW: 搜尋選項（Alt+↓）
+  zh-CN: 搜索选项（Alt+↓）
+  de: Suchoptionen (Alt+↓)
+  es: Opciones de búsqueda (Alt+↓)
+  pt-BR: Opções de pesquisa (Alt+↓)
+  ja: 検索オプション (Alt+↓)
+scope.open_hint:
+  en: Alt+↓ for options
+  zh-TW: 按 Alt+↓ 調整選項
+  zh-CN: 按 Alt+↓ 调整选项
+  de: Alt+↓ für Optionen
+  es: Alt+↓ para ver opciones
+  pt-BR: Alt+↓ para opções
+  ja: Alt+↓ でオプション
 scope.keys_hint:
   en: "Arrows to move · Enter to choose · Esc to close"
   zh-TW: "方向鍵移動 · Enter 選擇 · Esc 關閉"
@@ -2621,13 +2621,13 @@ update.auto:
   pt-BR: Atualizar automaticamente
   ja: 自動的に更新
 update.auto_desc:
-  en: "Checks once a day and downloads in the background; installs the next time Arke restarts"
-  zh-TW: "一天檢查一次並在背景下載，下次 Arke 重新啟動時安裝"
-  zh-CN: "每天检查一次并在后台下载，下次 Arke 重启时安装"
-  de: Sucht einmal täglich und lädt im Hintergrund herunter; installiert beim nächsten Neustart von Arke
-  es: Comprueba una vez al día y descarga en segundo plano; se instala al reiniciar Arke
-  pt-BR: Verifica uma vez por dia e baixa em segundo plano; instala na próxima vez que o Arke reiniciar
-  ja: 1 日 1 回確認してバックグラウンドでダウンロードし、次回 Arke の再起動時にインストールします
+  en: "Checks about once an hour and downloads in the background; installs the next time Arke restarts"
+  zh-TW: "大約每小時檢查一次並在背景下載，下次 Arke 重新啟動時安裝"
+  zh-CN: "大约每小时检查一次并在后台下载，下次 Arke 重启时安装"
+  de: Sucht etwa einmal pro Stunde und lädt im Hintergrund herunter; installiert beim nächsten Neustart von Arke
+  es: Comprueba aproximadamente una vez por hora y descarga en segundo plano; se instala al reiniciar Arke
+  pt-BR: Verifica cerca de uma vez por hora e baixa em segundo plano; instala na próxima vez que o Arke reiniciar
+  ja: 約 1 時間ごとに確認してバックグラウンドでダウンロードし、次回 Arke の再起動時にインストールします
 update.check:
   en: Check now
   zh-TW: "立即檢查"
@@ -3948,6 +3948,22 @@ settings.takeover_desc:
   es: Registra Arke como controlador de carpetas de esta cuenta de Windows, de modo que «Mostrar en carpeta» en otras aplicaciones también abra Arke. Desactívelo para deshacerlo
   pt-BR: "Registra o Arke como manipulador de pastas desta conta do Windows, para que \"Mostrar na pasta\" em outros aplicativos também abra o Arke. Desative para desfazer"
   ja: この Windows アカウントのフォルダー ハンドラーとして Arke を登録し、他のアプリの「フォルダーを開く」でも Arke を開きます。オフにすると元に戻ります
+settings.takeover_admin:
+  en: "Programs run as administrator, like Task Manager, still open File Explorer"
+  zh-TW: "工作管理員等以系統管理員執行的程式還會用檔案總管開"
+  zh-CN: "任务管理器等以管理员身份运行的程序仍会用文件资源管理器打开"
+  de: "Als Administrator ausgeführte Programme wie der Task-Manager öffnen weiterhin den Datei-Explorer"
+  es: "Los programas que se ejecutan como administrador, como el Administrador de tareas, siguen abriendo el Explorador de archivos"
+  pt-BR: "Programas executados como administrador, como o Gerenciador de Tarefas, ainda abrem o Explorador de Arquivos"
+  ja: "タスク マネージャーなど管理者として実行されるプログラムでは、まだエクスプローラーが開きます"
+settings.takeover_admin_fix:
+  en: "Fix"
+  zh-TW: "修正"
+  zh-CN: "修复"
+  de: "Beheben"
+  es: "Corregir"
+  pt-BR: "Corrigir"
+  ja: "修正"
 settings.single_window:
   en: "Single window"
   zh-TW: "單一視窗"
@@ -5570,6 +5586,14 @@ net.folder:
   es: Carpeta
   pt-BR: Pasta
   ja: フォルダー
+net.protocol:
+  en: Connection type
+  zh-TW: 連線類型
+  zh-CN: 连接类型
+  de: Verbindungstyp
+  es: Tipo de conexión
+  pt-BR: Tipo de conexão
+  ja: 接続の種類
 net.letter:
   en: Drive letter
   zh-TW: 磁碟機代號
@@ -8393,14 +8417,6 @@ toast.login:
   es: Iniciar sesión…
   pt-BR: Entrar…
   ja: サインイン…
-error.login_failed:
-  en: "Not signed in to %{name}"
-  zh-TW: 沒有登入 %{name}
-  zh-CN: 未登录 %{name}
-  de: Nicht bei %{name} angemeldet
-  es: No ha iniciado sesión en %{name}
-  pt-BR: Sem login em %{name}
-  ja: "%{name} にサインインしていません"
 info.cached_refreshing:
   en: Showing last contents, refreshing…
   zh-TW: 先顯示上次的內容，更新中…
@@ -11940,6 +11956,182 @@ access.compare:
   es: "-"
   pt-BR: "-"
   ja: "M"
+access.move_list:
+  en: "L"
+  zh-TW: "L"
+  zh-CN: "L"
+  de: "D"
+  es: "M"
+  pt-BR: "M"
+  ja: "L"
+access.move_tiles:
+  en: "V"
+  zh-TW: "V"
+  zh-CN: "V"
+  de: "K"
+  es: "A"
+  pt-BR: "O"
+  ja: "V"
+access.disconnect:
+  en: "D"
+  zh-TW: "D"
+  zh-CN: "D"
+  de: "N"
+  es: "U"
+  pt-BR: "D"
+  ja: "D"
+access.eject:
+  en: "E"
+  zh-TW: "E"
+  zh-CN: "E"
+  de: "U"
+  es: "E"
+  pt-BR: "E"
+  ja: "E"
+access.format:
+  en: "O"
+  zh-TW: "O"
+  zh-CN: "O"
+  de: "F"
+  es: "O"
+  pt-BR: "T"
+  ja: "O"
+access.cleanup:
+  en: "C"
+  zh-TW: "C"
+  zh-CN: "C"
+  de: "R"
+  es: "L"
+  pt-BR: "L"
+  ja: "C"
+access.search_net:
+  en: "P"
+  zh-TW: "P"
+  zh-CN: "P"
+  de: "C"
+  es: "B"
+  pt-BR: "I"
+  ja: "P"
+access.forget:
+  en: "H"
+  zh-TW: "H"
+  zh-CN: "H"
+  de: "L"
+  es: "I"
+  pt-BR: "V"
+  ja: "H"
+access.secure:
+  en: "S"
+  zh-TW: "S"
+  zh-CN: "S"
+  de: "S"
+  es: "N"
+  pt-BR: "S"
+  ja: "S"
+access.pin_tab:
+  en: "P"
+  zh-TW: "P"
+  zh-CN: "P"
+  de: "R"
+  es: "A"
+  pt-BR: "G"
+  ja: "P"
+access.dup_tab:
+  en: "D"
+  zh-TW: "D"
+  zh-CN: "D"
+  de: "D"
+  es: "D"
+  pt-BR: "D"
+  ja: "D"
+access.close_tab:
+  en: "C"
+  zh-TW: "C"
+  zh-CN: "C"
+  de: "S"
+  es: "C"
+  pt-BR: "E"
+  ja: "C"
+access.close_others:
+  en: "O"
+  zh-TW: "O"
+  zh-CN: "O"
+  de: "N"
+  es: "O"
+  pt-BR: "O"
+  ja: "O"
+access.close_all:
+  en: "T"
+  zh-TW: "T"
+  zh-CN: "T"
+  de: "L"
+  es: "T"
+  pt-BR: "T"
+  ja: "T"
+access.reopen_tab:
+  en: "R"
+  zh-TW: "R"
+  zh-CN: "R"
+  de: "G"
+  es: "R"
+  pt-BR: "R"
+  ja: "R"
+access.unsplit:
+  en: "B"
+  zh-TW: "B"
+  zh-CN: "B"
+  de: "Z"
+  es: "V"
+  pt-BR: "V"
+  ja: "B"
+access.close_side:
+  en: "S"
+  zh-TW: "S"
+  zh-CN: "S"
+  de: "K"
+  es: "E"
+  pt-BR: "L"
+  ja: "S"
+access.win_min:
+  en: "M"
+  zh-TW: "M"
+  zh-CN: "M"
+  de: "M"
+  es: "M"
+  pt-BR: "M"
+  ja: "M"
+access.win_max:
+  en: "A"
+  zh-TW: "A"
+  zh-CN: "A"
+  de: "A"
+  es: "A"
+  pt-BR: "A"
+  ja: "A"
+access.win_restore:
+  en: "E"
+  zh-TW: "E"
+  zh-CN: "E"
+  de: "W"
+  es: "E"
+  pt-BR: "E"
+  ja: "E"
+access.win_close:
+  en: "C"
+  zh-TW: "C"
+  zh-CN: "C"
+  de: "F"
+  es: "C"
+  pt-BR: "F"
+  ja: "C"
+access.settings:
+  en: "S"
+  zh-TW: "S"
+  zh-CN: "S"
+  de: "E"
+  es: "O"
+  pt-BR: "C"
+  ja: "S"
 conflict.title:
   en: "Some names are already taken"
   zh-TW: "有些名稱已被使用"
@@ -12076,19 +12268,123 @@ conflict.newer:
   es: "Más reciente"
   pt-BR: "Mais recente"
   ja: "新しい"
-elevate.needed:
-  en: "Administrator permission is needed."
-  zh-TW: "需要系統管理員權限。"
-  zh-CN: "需要管理员权限。"
-  de: "Dafür sind Administratorrechte nötig."
-  es: "Se necesita permiso de administrador."
-  pt-BR: "É necessária permissão de administrador."
-  ja: "管理者の許可が必要です。"
+elevate.title_copy:
+  en: "Copying to “%{place}” needs administrator permission"
+  zh-TW: "複製到「%{place}」需要系統管理員權限"
+  zh-CN: "复制到“%{place}”需要管理员权限"
+  de: "Kopieren nach „%{place}“ erfordert Administratorrechte"
+  es: "Copiar a “%{place}” requiere permiso de administrador"
+  pt-BR: "Copiar para “%{place}” requer permissão de administrador"
+  ja: "「%{place}」へのコピーには管理者の許可が必要です"
+elevate.title_move:
+  en: "Moving to “%{place}” needs administrator permission"
+  zh-TW: "移動到「%{place}」需要系統管理員權限"
+  zh-CN: "移动到“%{place}”需要管理员权限"
+  de: "Verschieben nach „%{place}“ erfordert Administratorrechte"
+  es: "Mover a “%{place}” requiere permiso de administrador"
+  pt-BR: "Mover para “%{place}” requer permissão de administrador"
+  ja: "「%{place}」への移動には管理者の許可が必要です"
+elevate.title_delete:
+  en: "Deleting “%{name}” needs administrator permission"
+  zh-TW: "刪除「%{name}」需要系統管理員權限"
+  zh-CN: "删除“%{name}”需要管理员权限"
+  de: "Löschen von „%{name}“ erfordert Administratorrechte"
+  es: "Eliminar “%{name}” requiere permiso de administrador"
+  pt-BR: "Excluir “%{name}” requer permissão de administrador"
+  ja: "「%{name}」の削除には管理者の許可が必要です"
+elevate.title_delete_many:
+  en: "Deleting %{count} items needs administrator permission"
+  zh-TW: "刪除 %{count} 個項目需要系統管理員權限"
+  zh-CN: "删除 %{count} 个项目需要管理员权限"
+  de: "Löschen von %{count} Elementen erfordert Administratorrechte"
+  es: "Eliminar %{count} elementos requiere permiso de administrador"
+  pt-BR: "Excluir %{count} itens requer permissão de administrador"
+  ja: "%{count} 個の項目の削除には管理者の許可が必要です"
+elevate.title_rename:
+  en: "Renaming “%{name}” needs administrator permission"
+  zh-TW: "重新命名「%{name}」需要系統管理員權限"
+  zh-CN: "重命名“%{name}”需要管理员权限"
+  de: "Umbenennen von „%{name}“ erfordert Administratorrechte"
+  es: "Cambiar el nombre de “%{name}” requiere permiso de administrador"
+  pt-BR: "Renomear “%{name}” requer permissão de administrador"
+  ja: "「%{name}」の名前の変更には管理者の許可が必要です"
+elevate.title_rename_many:
+  en: "Renaming %{count} items needs administrator permission"
+  zh-TW: "重新命名 %{count} 個項目需要系統管理員權限"
+  zh-CN: "重命名 %{count} 个项目需要管理员权限"
+  de: "Umbenennen von %{count} Elementen erfordert Administratorrechte"
+  es: "Cambiar el nombre de %{count} elementos requiere permiso de administrador"
+  pt-BR: "Renomear %{count} itens requer permissão de administrador"
+  ja: "%{count} 個の項目の名前の変更には管理者の許可が必要です"
+elevate.title_new_folder:
+  en: "Creating a folder in “%{place}” needs administrator permission"
+  zh-TW: "在「%{place}」中新增資料夾需要系統管理員權限"
+  zh-CN: "在“%{place}”中新建文件夹需要管理员权限"
+  de: "Einen Ordner in „%{place}“ zu erstellen, erfordert Administratorrechte"
+  es: "Crear una carpeta en “%{place}” requiere permiso de administrador"
+  pt-BR: "Criar uma pasta em “%{place}” requer permissão de administrador"
+  ja: "「%{place}」でのフォルダーの作成には管理者の許可が必要です"
+elevate.title_new_file:
+  en: "Creating a file in “%{place}” needs administrator permission"
+  zh-TW: "在「%{place}」中新增檔案需要系統管理員權限"
+  zh-CN: "在“%{place}”中新建文件需要管理员权限"
+  de: "Eine Datei in „%{place}“ zu erstellen, erfordert Administratorrechte"
+  es: "Crear un archivo en “%{place}” requiere permiso de administrador"
+  pt-BR: "Criar um arquivo em “%{place}” requer permissão de administrador"
+  ja: "「%{place}」でのファイルの作成には管理者の許可が必要です"
+elevate.waiting_one:
+  en: "1 item waiting · %{done} done"
+  zh-TW: "%{count} 個項目等待中 · 已完成 %{done} 個"
+  zh-CN: "%{count} 项等待中 · 已完成 %{done} 项"
+  de: "1 Element wartet · %{done} erledigt"
+  es: "1 elemento en espera · %{done} completados"
+  pt-BR: "1 item aguardando · %{done} concluídos"
+  ja: "%{count} 個の項目が待機中 · %{done} 個完了"
+elevate.waiting_other:
+  en: "%{count} items waiting · %{done} done"
+  zh-TW: "%{count} 個項目等待中 · 已完成 %{done} 個"
+  zh-CN: "%{count} 项等待中 · 已完成 %{done} 项"
+  de: "%{count} Elemente warten · %{done} erledigt"
+  es: "%{count} elementos en espera · %{done} completados"
+  pt-BR: "%{count} itens aguardando · %{done} concluídos"
+  ja: "%{count} 個の項目が待機中 · %{done} 個完了"
+elevate.items_waiting_one:
+  en: "1 item waiting"
+  zh-TW: "%{count} 個項目等待中"
+  zh-CN: "%{count} 项等待中"
+  de: "1 Element wartet"
+  es: "1 elemento en espera"
+  pt-BR: "1 item aguardando"
+  ja: "%{count} 個の項目が待機中"
+elevate.items_waiting_other:
+  en: "%{count} items waiting"
+  zh-TW: "%{count} 個項目等待中"
+  zh-CN: "%{count} 项等待中"
+  de: "%{count} Elemente warten"
+  es: "%{count} elementos en espera"
+  pt-BR: "%{count} itens aguardando"
+  ja: "%{count} 個の項目が待機中"
+elevate.not_approved:
+  en: "Not approved. Nothing was changed."
+  zh-TW: "未獲同意，沒有做任何變更。"
+  zh-CN: "未获批准，未做任何更改。"
+  de: "Nicht genehmigt. Es wurde nichts geändert."
+  es: "No se aprobó. No se cambió nada."
+  pt-BR: "Não aprovado. Nada foi alterado."
+  ja: "承認されませんでした。何も変更されていません。"
+elevate.skip:
+  en: "Skip"
+  zh-TW: "略過"
+  zh-CN: "跳过"
+  de: "Überspringen"
+  es: "Omitir"
+  pt-BR: "Ignorar"
+  ja: "スキップ"
 elevate.continue:
-  en: "Continue as administrator"
-  zh-TW: "以系統管理員身分繼續"
-  zh-CN: "以管理员身份继续"
-  de: "Als Administrator fortfahren"
-  es: "Continuar como administrador"
-  pt-BR: "Continuar como administrador"
-  ja: "管理者として続行"
+  en: "Continue"
+  zh-TW: "繼續"
+  zh-CN: "继续"
+  de: "Fortsetzen"
+  es: "Continuar"
+  pt-BR: "Continuar"
+  ja: "続行"

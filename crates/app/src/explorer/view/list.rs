@@ -9,13 +9,14 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
-use arke_core::filetype::{FileKind, file_kind};
+use arke_core::filetype::{FileKind, file_kind, maybe_transport_stream};
 use arke_core::format::format_size;
 use arke_core::path::NameError;
 use arke_core::{Entry, NavKind};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, MouseButton, MouseDownEvent, Pixels, RenderImage,
-    SharedString, Window, div, prelude::*, px, svg, uniform_list,
+    AnyElement, App, ClickEvent, Context, Div, Entity, FocusHandle, KeyBinding, MouseButton,
+    MouseDownEvent, Pixels, RenderImage, SharedString, Window, div, prelude::*, px, svg,
+    uniform_list,
 };
 
 use super::super::drop_policy::Role;
@@ -61,8 +62,117 @@ fn scrollbar_gutter() -> gpui::Pixels {
     crate::theme::scaled_px(12.)
 }
 
+gpui::actions!(
+    explorer,
+    [
+        /// Tab or Right on the page of a folder that can't be opened: its next button.
+        FailedNext,
+        /// Shift+Tab or Left there: its previous button.
+        FailedPrev,
+        /// Enter or Space there: presses the button the keyboard is on (the list's own Enter
+        /// would open its selection instead).
+        FailedPress
+    ]
+);
+
+/// The key context of that page's buttons while the keyboard is on them.
+const FAILED_CONTEXT: &str = "FailedPage";
+
+pub(in crate::explorer) fn bind_failed_keys(cx: &mut App) {
+    let page = Some(FAILED_CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new("tab", FailedNext, page),
+        KeyBinding::new("right", FailedNext, page),
+        KeyBinding::new("shift-tab", FailedPrev, page),
+        KeyBinding::new("left", FailedPrev, page),
+        KeyBinding::new("enter", FailedPress, page),
+        KeyBinding::new("space", FailedPress, page),
+    ]);
+}
+
 impl Explorer {
-    /// Screen reader name of an item: name, type, size and date modified.
+    /// The buttons of the page of a folder that can't be opened, in the order drawn; none while
+    /// it isn't shown.
+    fn failed_buttons(&self) -> Vec<FocusHandle> {
+        let Some(failed) = &self.failed else {
+            return Vec::new();
+        };
+        let [action, up, edit] = &self.failed_keys;
+        let mut out = vec![action.clone()];
+        if arke_core::path::parent(&failed.path).is_some() {
+            out.push(up.clone());
+        }
+        out.push(edit.clone());
+        out
+    }
+
+    /// What that page's button `ix` does (0 Retry or Sign in, 1 Up, 2 Edit path), clicked or
+    /// pressed from the keyboard.
+    fn press_failed(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        match ix {
+            0 if self.error_action.is_some() => self.run_error_action(window, cx),
+            0 => {
+                if let Some(path) = self.failed.as_ref().map(|f| f.path.clone()) {
+                    self.navigate(path, NavKind::New, cx);
+                }
+            }
+            1 => self.go_up(&GoUp, window, cx),
+            _ => self.start_edit_path(window, cx),
+        }
+    }
+
+    /// Enter or Space on that page: the button the keyboard is on.
+    fn press_focused_failed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(ix) = self.failed_keys.iter().position(|h| h.is_focused(window)) {
+            self.press_failed(ix, window, cx);
+        }
+    }
+
+    /// Tab, Shift+Tab and the arrows on that page: round its buttons.
+    fn step_failed_page(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let buttons = self.failed_buttons();
+        let count = buttons.len();
+        if count == 0 {
+            return;
+        }
+        let next = match buttons.iter().position(|b| b.is_focused(window)) {
+            Some(at) if forward => (at + 1) % count,
+            Some(at) => (at + count - 1) % count,
+            None => 0,
+        };
+        window.focus(&buttons[next], cx);
+        cx.notify();
+    }
+
+    /// Each frame: the page of a folder that can't be opened takes the place of the list, so the
+    /// keyboard on the list goes to its first button (Retry, or Sign in), where a screen reader
+    /// reads it (#795); a button that is gone (the folder opened, another one is shown) gives the
+    /// keyboard back to the list.
+    pub(super) fn sync_failed_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let buttons = self.failed_buttons();
+        let held = self
+            .failed_keys
+            .iter()
+            .find(|h| h.is_focused(window))
+            .cloned();
+        if let Some(held) = held {
+            if !buttons.contains(&held) {
+                window.focus(&self.list_focus, cx);
+            }
+            return;
+        }
+        if let Some(first) = buttons.first()
+            && self.list_focus.is_focused(window)
+        {
+            window.focus(first, cx);
+            cx.notify();
+        }
+    }
+}
+
+impl Explorer {
+    /// Screen reader name of an item: name, type, size and date modified, and where a link
+    /// points while the Link target column shows it.
     fn item_a11y_label(&self, entry: &Entry) -> String {
         use super::super::sizes::FolderSize;
         let size = if entry.is_dir_like() {
@@ -82,9 +192,17 @@ impl Explorer {
             .shown
             .as_deref()
             .unwrap_or_else(|| arke_core::tree::leaf(&entry.name));
+        let target = self
+            .link_target_text(entry)
+            .map_or_default(|target| target.to_string());
         crate::a11y::item_label(
             name,
-            &[&arke_core::format::type_label(entry), &size, &modified],
+            &[
+                &arke_core::format::type_label(entry),
+                &size,
+                &modified,
+                &target,
+            ],
         )
     }
 
@@ -399,7 +517,14 @@ impl Explorer {
                             .child(self.tree_lead(
                                 ix,
                                 entry,
-                                listed_visual(shares, entry, image, theme::icon(), theme::icon()),
+                                listed_visual(
+                                    shares,
+                                    entry,
+                                    image,
+                                    theme::icon(),
+                                    theme::icon(),
+                                    self.measured.ui_scale,
+                                ),
                                 cx,
                             ))
                             .child(self.name_column(
@@ -536,6 +661,32 @@ impl Explorer {
         }
     }
 
+    /// The check box in a tile's top-left, when check boxes are on.
+    fn tile_check(&self, ix: usize, is_selected: bool, cx: &mut Context<Self>) -> Option<Div> {
+        self.display.show_checkboxes.then(|| {
+            div()
+                .absolute()
+                .top(theme::s_6())
+                .left(theme::s_6())
+                .child(self.item_checkbox(ix, is_selected, cx))
+        })
+    }
+
+    /// The play mark on a video's frame, so it isn't taken for a photo (#481).
+    fn play_mark(
+        &self,
+        entry: &Entry,
+        image: Option<&RenderImage>,
+        shares: bool,
+        tile: theme::Tile,
+    ) -> Option<AnyElement> {
+        // A `.ts` file has a frame only if it is a recording (D703).
+        let video = file_kind(entry) == FileKind::Video || maybe_transport_stream(entry);
+        image
+            .filter(|_| !shares && video)
+            .and_then(|frame| video_badge(frame, tile.image, tile.icon, self.measured.ui_scale))
+    }
+
     pub(in crate::explorer) fn render_tile_rows(
         &mut self,
         rows: Vec<Range<usize>>,
@@ -580,13 +731,9 @@ impl Explorer {
                             .filter(|(name, _)| *name == entry.name)
                             .map(|(_, rename)| rename.clone());
                         let image = images.get(k).cloned().flatten();
-                        // A video's frame wears a play mark, so it isn't taken for a photo (#481).
-                        let play = image
-                            .as_deref()
-                            .filter(|_| !shares && file_kind(entry) == FileKind::Video)
-                            .and_then(|frame| video_badge(frame, tile.image));
+                        let play = self.play_mark(entry, image.as_deref(), shares, tile);
                         let label = self.tile_label(ix, entry, rename_input, cx);
-                        // Folder compare badge in the tile's top-right
+                        // Folder compare badge (top-right) and check box (top-left)
                         let badge =
                             super::super::compare::compare_badge(self.compare_mark(&entry.name))
                                 .map(|badge| {
@@ -596,14 +743,7 @@ impl Explorer {
                                         .right(theme::s_4())
                                         .child(badge)
                                 });
-                        // Checkbox in the tile's top-left
-                        let check = self.display.show_checkboxes.then(|| {
-                            div()
-                                .absolute()
-                                .top(theme::s_6())
-                                .left(theme::s_6())
-                                .child(self.item_checkbox(ix, is_selected, cx))
-                        });
+                        let check = self.tile_check(ix, is_selected, cx);
                         let drops = (self.drop_dir(ix), self.drop_program(ix));
                         Self::item_shell(ix, is_selected, is_cursor, focused, drops, cx)
                             .a11y_item(ix, is_selected, cursor == Some(ix), || {
@@ -611,8 +751,6 @@ impl Explorer {
                             })
                             .relative()
                             .group(Self::check_group(ix))
-                            .children(check)
-                            .children(badge)
                             .w(tile.w)
                             .h(tile.h)
                             .flex_none()
@@ -632,6 +770,7 @@ impl Explorer {
                             .when(cut.get(k).copied().unwrap_or(false), |d| d.opacity(0.5))
                             .child(
                                 div()
+                                    .debug_selector(move || format!("tile-visual-{ix}"))
                                     .relative()
                                     .size(tile.image)
                                     .flex_none()
@@ -639,11 +778,19 @@ impl Explorer {
                                     .items_center()
                                     .justify_center()
                                     .child(listed_visual(
-                                        shares, entry, image, tile.image, tile.icon,
+                                        shares,
+                                        entry,
+                                        image,
+                                        tile.image,
+                                        tile.icon,
+                                        self.measured.ui_scale,
                                     ))
                                     .children(play),
                             )
                             .child(label)
+                            // Last: GPUI paints in order, so they cover the thumbnail (#746).
+                            .children(check)
+                            .children(badge)
                             .into_any_element()
                     })
                     .collect();
@@ -847,6 +994,7 @@ impl Explorer {
                     .mt(theme::s_8())
                     .child(outline_button(
                         "blank-disc-burn",
+                        None,
                         t!("list.burn_in_explorer"),
                         cx.listener(|this, _: &ClickEvent, _, _| this.burn_in_file_explorer()),
                     ))
@@ -908,34 +1056,42 @@ impl Explorer {
                     .flex()
                     .gap(theme::s_8())
                     .mt(theme::s_8())
+                    .key_context(FAILED_CONTEXT)
+                    .on_action(cx.listener(|this, _: &FailedNext, window, cx| {
+                        this.step_failed_page(true, window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &FailedPrev, window, cx| {
+                        this.step_failed_page(false, window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &FailedPress, window, cx| {
+                        this.press_focused_failed(window, cx);
+                    }))
                     .child(outline_button(
                         "failed-retry",
+                        Some(&self.failed_keys[0]),
                         if login {
                             t!("toast.login")
                         } else {
                             t!("toast.retry")
                         },
                         cx.listener(|this, _: &ClickEvent, window, cx| {
-                            if this.error_action.is_some() {
-                                this.run_error_action(window, cx);
-                            } else if let Some(path) = this.failed.as_ref().map(|f| f.path.clone())
-                            {
-                                this.navigate(path, NavKind::New, cx);
-                            }
+                            this.press_failed(0, window, cx);
                         }),
                     ))
                     .when(has_parent, |d| {
                         d.child(outline_button(
                             "failed-up",
+                            Some(&self.failed_keys[1]),
                             t!("nav.up"),
-                            cx.listener(|this, _: &ClickEvent, w, cx| this.go_up(&GoUp, w, cx)),
+                            cx.listener(|this, _: &ClickEvent, w, cx| this.press_failed(1, w, cx)),
                         ))
                     })
                     .child(outline_button(
                         "failed-edit",
+                        Some(&self.failed_keys[2]),
                         t!("list.failed_edit"),
                         cx.listener(|this, _: &ClickEvent, window, cx| {
-                            this.start_edit_path(window, cx);
+                            this.press_failed(2, window, cx);
                         }),
                     )),
             )
@@ -1034,7 +1190,13 @@ impl Explorer {
             // after the name.
             .child(
                 self.name_block()
-                    .child(entry_visual(entry, None, theme::icon(), theme::icon()))
+                    .child(entry_visual(
+                        entry,
+                        None,
+                        theme::icon(),
+                        theme::icon(),
+                        self.measured.ui_scale,
+                    ))
                     .child(
                         div()
                             .flex_1()
@@ -1300,6 +1462,9 @@ impl Explorer {
             .on_action(cx.listener(|this, _: &super::super::LookZoomReset, window, cx| {
                 this.look_zoom_key(None, window, cx);
             }))
+            .on_action(cx.listener(|this, _: &super::super::LookOpenWith, _, cx| {
+                this.look_open_with_key(cx);
+            }))
             .child(body)
             .children(self.render_marquee(cx))
             // A drag resting near the top or bottom scrolls the list.
@@ -1312,15 +1477,21 @@ impl Explorer {
     }
 }
 
-/// Outlined button ("Retry", "Up" on the error screen).
+/// Outlined button ("Retry", "Up" on the error screen). With `focus` the keyboard can be put on
+/// it; Space and Enter press it.
 fn outline_button(
     id: &'static str,
+    focus: Option<&FocusHandle>,
     label: impl std::fmt::Display,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    crate::components::Button::new(id, label.to_string())
-        .into_div()
-        .on_click(on_click)
+    let button = crate::components::Button::new(id, label.to_string());
+    match focus {
+        Some(focus) => button.track_focus(focus).key_stop(),
+        None => button,
+    }
+    .into_div()
+    .on_click(on_click)
 }
 
 /// Scrolls the list only along the axis of the gesture: a sideways swipe on a touchpad is back

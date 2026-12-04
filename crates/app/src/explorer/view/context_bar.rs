@@ -50,7 +50,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let focused = state == layout::SearchBox::Typing;
-        let active = !self.query.is_empty() || self.search.mode;
+        let active = !self.query.is_empty() || self.search.mode || self.search.waiting.is_some();
         let collapsed = width <= theme::h_ctl();
         // Not in use but holding text: it shows from its start and ends in "…"; the tooltip has
         // all of it.
@@ -142,8 +142,8 @@ impl Explorer {
             .min_w(theme::h_ctl())
             .child(filter_box)
             // While the box has focus, the scope strip shows below (this folder / subfolders / this
-            // PC). It collapses once typing starts so it doesn't cover the list (Tab or the scope
-            // chip reopens it).
+            // PC). It collapses once typing starts so it doesn't cover the list (Alt+Down or the
+            // scope chip reopens it).
             // Not while the box's edit menu is open (right-click on the empty box): the menu is
             // what was asked for.
             .when(

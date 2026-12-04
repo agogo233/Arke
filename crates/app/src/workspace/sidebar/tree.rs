@@ -389,6 +389,7 @@ impl Sidebar {
                 });
         // Only made while the keyboard is in the sidebar or a screen reader is attached.
         let at = shared;
+        let row_menu = Rc::clone(&at);
         let row = self.nav_row(
             row,
             key.clone(),
@@ -413,6 +414,16 @@ impl Sidebar {
                             }
                         })
                     }),
+                    menu: Some(Rc::new({
+                        let path = Rc::clone(&row_menu);
+                        move |this, cx| {
+                            if favorite && depth == 0 {
+                                this.favorite_menu(&path, cx)
+                            } else {
+                                this.tree_menu(&path, depth, cx)
+                            }
+                        }
+                    })),
                 }
             },
             self.workspace.clone(),
@@ -483,12 +494,14 @@ impl Sidebar {
                 .into_any_element(),
             None => glyph.with_transformation(turn(1.)).into_any_element(),
         };
+        let id = format!(
+            "{}chev-{depth}-{}",
+            if favorite { "f" } else { "" },
+            path.display()
+        );
         div()
-            .id(SharedString::from(format!(
-                "{}chev-{depth}-{}",
-                if favorite { "f" } else { "" },
-                path.display()
-            )))
+            .id(SharedString::from(id.clone()))
+            .debug_selector(move || id)
             .size(theme::s_20())
             .flex()
             .flex_none()
@@ -1029,28 +1042,10 @@ impl Sidebar {
     }
 }
 
-#[cfg(test)]
-impl Workspace {
-    pub(crate) fn toggle_expand_for_test(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.toggle_expand(path, false, cx);
-    }
-
-    /// A click on the chevron of a row under the favorites list.
-    pub(crate) fn toggle_favorite_expand_for_test(
-        &mut self,
-        path: PathBuf,
-        cx: &mut Context<Self>,
-    ) {
-        self.toggle_expand(path, true, cx);
-    }
-
-    pub(crate) fn sidebar_here_for_test(&self, cx: &App) -> Option<PathBuf> {
-        self.sidebar_here(cx)
-    }
-}
-
 /// Tree row label. Drives add their free space on the right and a usage bar under both, which
-/// starts at the label's left edge and fits inside the row (its height matches the other rows).
+/// starts at the label's left edge and fits inside the row (its height matches the other rows):
+/// a compact row is too short for a full line, the gap and the bar, so its line is tighter, or
+/// the bar of the last drive hung out of the places and was cut off (#673).
 fn tree_label(label: String, space: Option<DriveSpace>) -> impl IntoElement {
     let Some(space) = space else {
         // Most rows are folders: one text box, as before. A drive keeps its letter in view.
@@ -1076,6 +1071,9 @@ fn tree_label(label: String, space: Option<DriveSpace>) -> impl IntoElement {
         .flex()
         .flex_col()
         .gap(theme::s_2())
+        .when(theme::h_row_side() < theme::s_32(), |d| {
+            d.line_height(gpui::relative(theme::LH_TIGHT))
+        })
         .child(
             div()
                 .flex()
@@ -1092,6 +1090,7 @@ fn tree_label(label: String, space: Option<DriveSpace>) -> impl IntoElement {
         )
         .child(
             div()
+                .debug_selector(|| "drive usage bar".to_owned())
                 .h(usage_bar_h())
                 .rounded(theme::R_FULL)
                 .bg(theme::line())

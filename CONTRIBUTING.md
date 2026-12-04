@@ -10,6 +10,7 @@ I'm not accepting pull requests right now; they are closed automatically. Arke i
 project, and I want to be able to stand behind every line in it: understand it, test it on my own
 machine, and keep the same standard everywhere. Reviewing outside code properly takes me longer
 than writing it, and it's hard to tell whether a contributor understands the code they're sending.
+I plan to open them around 1.0.
 
 What helps most is an issue: a bug with the steps to reproduce it (Settings › About › Report a
 problem copies the version and the recent log for you), or an idea with what you are trying to do.
@@ -47,7 +48,10 @@ Ground rules for the code:
   threads and report back.
 - The registry is only written by the opt-in "Open folders in Arke" setting, only under
   `HKEY_CURRENT_USER\Software\Classes`, through `arke_core::folder_handler` (previous values
-  backed up and restored exactly when the setting is turned off). Tests use the in-memory
+  backed up and restored exactly when the setting is turned off). The one exception is Arke's
+  COM class for programs running as administrator, under `HKEY_LOCAL_MACHINE\Software\Classes`
+  (`arke_core::folder_handler::machine`), written and removed only by a short elevated run of the
+  exe the user approved (`--register-elevated`, `--unregister-elevated`). Tests use the in-memory
   registry, never the real one. The optional index service is installed only when the user asks,
   with administrator approval (the Service Control Manager then records it under
   `HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services`).

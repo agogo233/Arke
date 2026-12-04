@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use arke_core::Entry;
-use arke_core::filetype::{FileKind, file_kind};
+use arke_core::filetype::{FileKind, file_kind, known_kind};
 use arke_core::format::{format_size, type_label};
 use arke_core::text::TextEncoding;
 use gpui::{
@@ -65,9 +65,19 @@ impl PreviewPane {
             );
         }
         let size = look_card(viewport);
+        // What the title bar says (type, size, pages...), read after the name.
+        let meta = crate::a11y::active().then(|| self.look_meta(preview));
         let card = div()
             .id("quick-look")
             .a11y_lazy(gpui::Role::Dialog, || preview.entry.name.to_string())
+            .when_some(meta, gpui::StatefulInteractiveElement::aria_description)
+            // The keys stay with the list (the arrows move its cursor and the card follows), but
+            // a screen reader reads the card while it is open, and the item under the cursor
+            // again once it closes (#795).
+            .when(
+                leaving.is_none(),
+                gpui::StatefulInteractiveElement::a11y_focus_override,
+            )
             .w(size.width)
             .h(size.height)
             .flex()
@@ -402,7 +412,10 @@ impl PreviewPane {
             .gap(theme::s_12())
             .pl(theme::s_16())
             .pr(theme::s_8())
-            .child(kind_icon(file_kind(&preview.entry), theme::icon_lg()))
+            .child(kind_icon(
+                known_kind(&preview.path, &preview.entry),
+                theme::icon_lg(),
+            ))
             .child(
                 div()
                     .flex_1()
@@ -437,11 +450,12 @@ impl PreviewPane {
                         cx.listener(|this, _: &ClickEvent, _, cx| this.look_open(cx)),
                     ))
                     .when(!is_dir, |d| {
-                        d.child(super::super::ghost_button(
+                        d.child(super::super::view::buttons::ghost_button_keyed(
                             "ql-open-with",
                             crate::assets::Icon::OpenWith,
                             true,
-                            t!("menu.choose_app"),
+                            format!("{} (Ctrl+Shift+Enter)", t!("menu.choose_app")),
+                            "Ctrl+Shift+Enter",
                             cx.listener(|this, _: &ClickEvent, _, cx| {
                                 if let Some(path) = this.preview.as_ref().map(|p| p.path.clone()) {
                                     cx.emit(PreviewEvent::OpenWith(path));
@@ -472,11 +486,12 @@ impl PreviewPane {
                             .mx(theme::s_4())
                             .bg(theme::line()),
                     )
-                    .child(super::super::ghost_button(
+                    .child(super::super::view::buttons::ghost_button_keyed(
                         "quick-look-close",
                         crate::assets::Icon::Close,
                         true,
                         format!("{} (Esc)", t!("toast.close")),
+                        "Esc",
                         cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(PreviewEvent::CloseLook)),
                     )),
             )
@@ -508,7 +523,9 @@ impl PreviewPane {
                     }
                 }
                 match body {
-                    PreviewBody::Image { width, height, .. } if shows_pixel_size(entry) => {
+                    PreviewBody::Image { width, height, .. }
+                        if shows_pixel_size(&preview.path, entry) =>
+                    {
                         parts.push(format!("{width} × {height}"));
                     }
                     PreviewBody::Pdf(view) => {
@@ -632,6 +649,20 @@ impl PreviewPane {
             )
     }
 
+    /// Ctrl+Shift+Enter while Quick Look is open on a file: the app chooser, as its Open with
+    /// button gives (#795). Anywhere else the key passes on.
+    pub(in crate::explorer) fn look_open_with_key(&mut self, cx: &mut Context<Self>) {
+        let path = self
+            .preview
+            .as_ref()
+            .filter(|p| self.props.look_open && !p.entry.is_dir_like())
+            .map(|p| p.path.clone());
+        match path {
+            Some(path) => cx.emit(PreviewEvent::OpenWith(path)),
+            None => cx.propagate(),
+        }
+    }
+
     /// Quick Look's Open: enter a folder, or open a file with its default app; either way Quick
     /// Look closes.
     pub(super) fn look_open(&mut self, cx: &mut Context<Self>) {
@@ -717,7 +748,7 @@ impl PreviewPane {
             )
             .into_any_element()
         };
-        let kind = file_kind(&preview.entry);
+        let kind = known_kind(&preview.path, &preview.entry);
         let zoom = self.doc_zoom();
         let (width, height, image) = match &preview.body {
             PreviewBody::Image {
@@ -823,11 +854,11 @@ impl PreviewPane {
             PreviewBody::Slides(view) => return self.slides_look(view, cx),
             // Pictures, video frames, PDFs and slides wait on the stage with the same pulsing
             // frame as the side pane: bars would flash where the picture lands.
-            PreviewBody::Loading(since) if media_loading(&preview.entry) => {
+            PreviewBody::Loading(since) if media_loading(&preview.path, &preview.entry) => {
                 return div()
                     .size_full()
                     .p(theme::s_8())
-                    .child(media_placeholder(*since, &preview.entry))
+                    .child(media_placeholder(*since, &preview.path, &preview.entry))
                     .into_any_element();
             }
             PreviewBody::Loading(_) | PreviewBody::Folder { .. } | PreviewBody::Archive(_) => {
@@ -998,7 +1029,7 @@ pub(super) fn look_backdrop(preview: &Preview) -> gpui::Rgba {
         | PreviewBody::Slides(_)
         | PreviewBody::Markdown(_)
         | PreviewBody::Document(_) => theme::stage(),
-        PreviewBody::Loading(_) if media_loading(&preview.entry) => theme::stage(),
+        PreviewBody::Loading(_) if media_loading(&preview.path, &preview.entry) => theme::stage(),
         PreviewBody::Text { .. } => theme::surface(),
         _ => theme::overlay(),
     }
@@ -1013,8 +1044,8 @@ pub(super) fn on_stage(entry: &Entry) -> bool {
 
 /// Media that waits behind a picture-shaped placeholder: what lands on the stage as a picture
 /// (images, PDF pages, slides) and a video, which lands as its frame.
-pub(super) fn media_loading(entry: &Entry) -> bool {
-    on_stage(entry) || file_kind(entry) == FileKind::Video
+pub(super) fn media_loading(path: &std::path::Path, entry: &Entry) -> bool {
+    on_stage(entry) || known_kind(path, entry) == FileKind::Video
 }
 
 /// A pill floating at the bottom of Quick Look's stage (page control, zoom). It occludes, so
@@ -1062,7 +1093,11 @@ pub(super) fn open_button(
     } else {
         button
     };
-    button.into_div().on_click(on_click)
+    // Enter does the same (`look_open`'s key), which a screen reader is told with the button.
+    button
+        .into_div()
+        .aria_keyshortcuts("Enter")
+        .on_click(on_click)
 }
 
 /// Quick Look's empty states: the kind icon large, a title, an optional detail line, and an Open

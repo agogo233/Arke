@@ -138,7 +138,9 @@ impl ColumnView {
 }
 
 impl Explorer {
-    pub(super) fn columns_active(&self) -> bool {
+    /// In the column view (not showing search results). Its preview is its own last column, so
+    /// a split tab draws no shared preview for this side (#806).
+    pub(crate) fn columns_active(&self) -> bool {
         self.view_mode == ViewMode::Columns && !self.search.mode
     }
 
@@ -448,6 +450,7 @@ impl Explorer {
                         images.get(ix - start).cloned().flatten(),
                         theme::icon(),
                         theme::icon(),
+                        self.measured.ui_scale,
                     ))
                     .child(
                         div()
@@ -1017,11 +1020,5 @@ impl Explorer {
             .as_ref()
             .and_then(|c| c.listing.as_ref())
             .map(|l| l.model.path.clone())
-    }
-
-    /// Which of the current column's names are cut off (and get a tooltip).
-    pub(crate) fn current_name_tips_for_test(&self, window: &Window) -> Vec<bool> {
-        let len = self.view().map_or(0, |v| v.len());
-        self.column_name_tips(0..len, window)
     }
 }

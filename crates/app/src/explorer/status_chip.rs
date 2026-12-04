@@ -122,14 +122,11 @@ impl Explorer {
         )
     }
 
-    /// Tests: the row's text as drawn, or `None` where none is drawn.
-    #[cfg(test)]
-    pub(crate) fn status_chip_text_for_test(&self, cx: &App) -> Option<String> {
-        if !self.display.status_chip {
-            return None;
-        }
-        let (info, selection) = self.status_texts(cx)?;
-        Some(join(&info, selection.as_deref(), " · "))
+    /// The row's text as a screen reader reads it ("6 items, 1 selected · 12 B"), for the
+    /// window's status bar (`workspace/render.rs`), also while the row is hidden.
+    pub(crate) fn status_line(&self, cx: &App) -> Option<String> {
+        self.status_texts(cx)
+            .map(|(info, selection)| join(&info, selection.as_deref(), ", "))
     }
 }
 

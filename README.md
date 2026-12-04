@@ -249,7 +249,7 @@ Scoop then keeps it up to date (`scoop update arke`), and Arke leaves updating t
 Builds aren't code-signed yet, so SmartScreen may ask for confirmation the first time. Signing
 through SignPath Foundation is on the way, see [Code signing policy](#code-signing-policy).
 
-Arke checks GitHub for a new version at most once a day and only installs one when you say so
+Arke checks GitHub for a new version about once an hour and only installs one when you say so
 (Settings › About). Updates are signed: Arke installs only files signed with its own key. Where
 GitHub is slow, you can set a download route there (see [Privacy](#privacy)).
 
@@ -356,15 +356,21 @@ the shell opens, "Show in folder" of browsers and editors included, starts Arke 
 Explorer; whatever Arke can't show, such as Control Panel, is handed straight to Explorer) and, only
 with "Win+E and the File Explorer icon open Arke too", the Win+E handler. Whatever was there before
 is saved to `%APPDATA%\Arke\folder-handler-backup.json` and put back exactly when you turn the
-setting off or run `arke --restore-explorer`. Arke also keeps watching for new Explorer windows for
+setting off or run `arke --restore-explorer`. Programs running as administrator (Task Manager's
+"Open file location", for one) don't read per-user registrations, so turning the setting on also
+asks once for administrator approval to register Arke's folder-open COM class under
+`HKEY_LOCAL_MACHINE\Software\Classes` (`CLSID` and `AppID` `{8F3B6C21-4E7A-4D2B-9C5E-A1D04F7E3340}`,
+with "run as the signed-in user", so Arke never runs as administrator); the all-users installer
+writes it itself. Declined, only those programs keep using File Explorer; turning the setting off
+or removing Arke asks to remove it again. Arke also keeps watching for new Explorer windows for
 the cases the registration can't reach, such as `explorer.exe /select,...`. On PCs where Windows
 sends Win+E straight to File Explorer without asking the registration (a change Windows has been
 rolling out since late 2026), Arke takes Win+E with a keyboard hook while it runs in the background:
 it only reacts to E while a Windows key is held and records nothing. Settings live in `%APPDATA%\Arke`, the search index, log and
 downloaded updates in `%LOCALAPPDATA%\Arke`. "Start when I sign in to Windows" is a shortcut in your Startup
 folder, and "Show Arke in the Start menu" one in your Start menu folder. Passwords for SFTP and WebDAV locations go to Windows Credential Manager, and only when
-you tick "Remember". The optional search service is the only part that needs administrator
-approval. The installer, if you use it, adds the uninstall entry Windows lists in Settings › Apps
+you tick "Remember". The optional search service and the class for programs running as
+administrator above are the only parts that need administrator approval. The installer, if you use it, adds the uninstall entry Windows lists in Settings › Apps
 (for your account, or for all users when you install it there) and asks for approval only for an
 all-users install.
 
@@ -409,6 +415,77 @@ Windows (the MFT index, shell integration) are Windows-specific. Tell me in an i
 need.
 
 </details>
+
+## What Arke won't do
+
+Some requests come up again and again, and the answer to them is settled. Here is what Arke won't
+do, why, and what to use instead, so you don't have to open an issue and wait for the same reply.
+Issues that ask for these are closed with a link to this section.
+
+### Plugins or extensions that run inside Arke
+
+Arke replaces a program you open hundreds of times a day. When code inside it misbehaves, freezes
+or crashes, it's Arke that feels broken, and you can't tell whose code it was. A plugin API would
+also have to stay compatible for years, and with one maintainer it would hold back every change to
+Arke's own code. That's why even the context-menu extensions Windows itself loads run in a separate
+process, never in Arke. A sandbox doesn't change this: a plugin's commands, panels and settings
+still live in Arke's menus, sidebar and file operations.
+
+**Instead:** other programs work with Arke from the outside, through the
+[integration API](docs/integration.md) (read what Arke shows, open a folder, run a command), the
+way launchers and scripts work with Everything. Planned additions: a read-only search of Arke's
+index, notifications when the folder or selection changes, and custom commands that run a program
+of your choice on the selected files from the context menu or toolbar. Around 1.0 there will also
+be a place that collects community tools built on it.
+
+### Putting code into other programs
+
+Arke doesn't inject code into other processes and doesn't override Windows' own components. So it
+won't replace the Open and Save dialogs of other apps: those dialogs run inside each app, and
+Windows has no supported way to swap them for another program. Every tool that does it registers
+its own DLL in place of the system one, and security software treats that as hijacking.
+
+### Running as administrator on its own
+
+Arke doesn't elevate itself: it runs with normal rights, and even when something starts it as
+administrator it starts again with normal rights. A program running as administrator, and every
+shell extension it loads, can change anything on your PC, and a file manager is open all day. When
+an operation needs administrator rights (pasting into Program Files, say), Arke asks Windows (UAC)
+for that operation only, and it runs outside Arke.
+
+### Special support for a single program
+
+Arke has no code written for one particular app, launcher or sync client. Every tool gets the same
+integration API and the same Windows mechanisms, so one tool's update can't break Arke and every
+tool is treated the same.
+
+### Network access you didn't ask for
+
+Arke connects only to the places you add (network shares, SFTP, WebDAV) and to GitHub to check for
+updates, which you can turn off (see [Privacy](#privacy)). Downloads are checked against their signature. There's no
+telemetry, and anything that would send data to a third-party service is off until you turn it on.
+
+### A web browser
+
+No embedded browser: no web pages in the address bar, and no HTML previews that run the page. A
+browser engine would add a lot of size, memory and attack surface to every Arke window.
+
+### A setting for every preference
+
+Settings are added when people's habits clearly split and there's no other way, not to turn every
+detail into an option. How I weigh interface and design suggestions is in
+[About UI and design suggestions](https://github.com/Koimsurai/Arke/discussions/620).
+
+### Anything that makes Arke slower
+
+Speed is the reason Arke exists. A feature that costs time on every folder, every right-click or
+every startup doesn't go in, even behind a setting. Work that can wait runs in the background.
+
+### Pull requests (for now)
+
+Arke doesn't take pull requests yet (see [CONTRIBUTING](CONTRIBUTING.md)); I plan to open them
+around 1.0. Until then, an issue that describes the problem, or where in the code you found its
+cause, helps more.
 
 ## Reporting a problem
 
@@ -472,7 +549,7 @@ signed, and each release is approved by hand before it is signed.
 ## Privacy
 
 Arke doesn't collect or send any data about you or your files. It goes online only to
-check GitHub for a new version (at most once a day, can be turned off in Settings › About), to
+check GitHub for a new version (about once an hour, can be turned off in Settings › About), to
 download one when you choose to install it, and to reach the network shares, SFTP and WebDAV
 locations you open yourself.
 

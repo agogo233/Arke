@@ -15,6 +15,7 @@
 //! with Home giving way to the results (`page_filter.rs`).
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -59,8 +60,10 @@ actions!(
         HomeLast,
         /// Enter: opens the card.
         HomeOpen,
-        /// Shift+F10 or the Menu key: the card's menu.
-        HomeMenu
+        /// Shift+F10 or the Menu key (with or without Shift): the card's menu.
+        HomeMenu,
+        /// F2: renames the favorite the keyboard is on, as Rename in its menu does.
+        HomeRename
     ]
 );
 
@@ -80,6 +83,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", HomeOpen, ctx),
         KeyBinding::new("shift-f10", HomeMenu, ctx),
         KeyBinding::new("menu", HomeMenu, ctx),
+        KeyBinding::new("shift-menu", HomeMenu, ctx),
+        KeyBinding::new("f2", HomeRename, ctx),
     ]);
 }
 
@@ -252,7 +257,7 @@ fn place_h() -> gpui::Pixels {
     crate::theme::scaled_px(72.)
 }
 /// Large icons on the cards.
-fn card_icon() -> gpui::Pixels {
+pub(crate) fn card_icon() -> gpui::Pixels {
     crate::theme::scaled_px(32.)
 }
 /// Drive usage bar thickness.
@@ -336,6 +341,8 @@ pub(crate) enum HomeEvent {
         path: PathBuf,
         position: gpui::Point<gpui::Pixels>,
     },
+    /// F2 on a favorite: its rename box, as Rename in its menu opens (#795).
+    RenameFavorite(PathBuf),
     /// A favorite card dragged over another: the favorite goes to slot `to` of the favorites, as
     /// a tile dragged in the sidebar (Home shows the same favorites).
     MoveFavorite { path: PathBuf, to: usize },
@@ -432,6 +439,9 @@ pub(crate) struct HomePage {
     places: Arc<[Place]>,
     /// The sidebar's favorites, in its order with its names (edited there, not here).
     favorites: Vec<Favorite>,
+    /// The custom icons of the favorites that have one (#274), as the sidebar's tiles show them;
+    /// the other cards keep their glyph.
+    favorite_images: HashMap<PathBuf, Arc<gpui::RenderImage>>,
     /// Recently opened shares (`\\server\share`)
     shares: Vec<PathBuf>,
     /// Names given to mapped drives and network places (settings).
@@ -608,6 +618,7 @@ impl HomePage {
             show_recent: true,
             places,
             favorites,
+            favorite_images: HashMap::new(),
             shares,
             names: crate::place_names::Names::new(),
             rename: None,
@@ -720,6 +731,25 @@ impl HomePage {
         self.favorites = favorites;
     }
 
+    /// The custom icons the favorites have, by folder: asked of the media cache by the workspace
+    /// as the sidebar's tiles are, so a card shows the icon its tile does.
+    pub(crate) fn set_favorite_images(
+        &mut self,
+        images: HashMap<PathBuf, Arc<gpui::RenderImage>>,
+        cx: &mut Context<Self>,
+    ) {
+        let same = images.len() == self.favorite_images.len()
+            && images.iter().all(|(path, image)| {
+                self.favorite_images
+                    .get(path)
+                    .is_some_and(|old| Arc::ptr_eq(old, image))
+            });
+        if !same {
+            self.favorite_images = images;
+            cx.notify();
+        }
+    }
+
     /// The favorite card `path` while a card is dragged: whether its cell is left empty (it is
     /// the one dragged), and where it slides in from, if it slides (tests).
     #[cfg(test)]
@@ -728,15 +758,6 @@ impl HomePage {
             self.cards.is_lifted(path),
             self.cards.sliding_from(&path.to_path_buf()),
         )
-    }
-
-    /// The favorites the page lists, as `(path, name)` (tests).
-    #[cfg(test)]
-    pub(crate) fn favorites_for_test(&self) -> Vec<(PathBuf, String)> {
-        self.favorites
-            .iter()
-            .map(|(path, name, _)| (path.clone(), name.clone()))
-            .collect()
     }
 
     /// Custom place names changed, or a place is (no longer) being renamed.
@@ -775,19 +796,6 @@ impl HomePage {
         }
     }
 
-    /// Whether the recent files section is drawn.
-    #[cfg(test)]
-    pub(crate) const fn recent_shown_for_test(&self) -> bool {
-        self.show_recent
-    }
-
-    #[cfg(test)]
-    pub(crate) fn recent_for_test(&self) -> Option<Vec<PathBuf>> {
-        self.recent
-            .as_ref()
-            .map(|r| r.iter().map(|f| f.path.clone()).collect())
-    }
-
     fn open_file(&self, path: PathBuf, cx: &mut App) {
         crate::search_history::SearchHistory::record(&path, false, cx);
         let shell = Arc::clone(&self.shell);
@@ -798,15 +806,20 @@ impl HomePage {
         });
     }
 
-    /// Section heading, the same for every section.
+    /// Section heading, the same for every section: a heading screen readers can jump to, as
+    /// Settings' are.
     fn section(title: impl Into<SharedString>) -> impl IntoElement {
+        let title = title.into();
         div()
+            .id(SharedString::from(format!("home-section {title}")))
+            .a11y(gpui::Role::Heading, title.clone())
+            .aria_level(2)
             .pt(theme::s_24())
             .pb(theme::s_8())
             .px(theme::s_4())
             .text_size(theme::fs_15())
             .font_weight(theme::FW_STRONG)
-            .child(title.into())
+            .child(title)
     }
 
     fn time_label(&self, used: SystemTime) -> String {
@@ -1097,11 +1110,15 @@ impl HomePage {
             .border_color(theme::line())
             .cursor_pointer()
             .when(!selected, |d| d.hover(|s| s.bg(theme::wash())))
-            .child(crate::assets::tinted(
-                icon,
-                card_icon(),
-                theme::text_muted(),
-            ))
+            .child(match self.favorite_images.get(path) {
+                // The folder's own icon from its desktop.ini, in its own colors.
+                Some(image) => gpui::img(Arc::clone(image))
+                    .size(card_icon())
+                    .flex_none()
+                    .object_fit(gpui::ObjectFit::Contain)
+                    .into_any_element(),
+                None => crate::assets::tinted(icon, card_icon(), theme::text_muted()),
+            })
             .child(
                 div()
                     .max_w_full()
@@ -1566,14 +1583,16 @@ impl HomePage {
         });
     }
 
-    /// The spot under the keyboard's cursor (tests): a card's key, or a recent file's path.
-    #[cfg(test)]
-    pub(crate) fn cursor_for_test(&self) -> Option<String> {
-        let ix = self.acting_ix()?;
-        self.spots.borrow().get(ix).map(|s| match &s.spot {
-            Spot::Card(key) => key.clone(),
-            Spot::Recent(path) => path.display().to_string(),
-        })
+    /// F2: the favorite the keyboard is on gets its rename box; other cards have no name to
+    /// change here.
+    fn home_rename(&mut self, _: &HomeRename, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.acting_ix() else {
+            return;
+        };
+        let menu = self.spots.borrow().get(ix).and_then(|s| s.menu.clone());
+        if let Some((MenuOf::Favorite, path)) = menu {
+            cx.emit(HomeEvent::RenameFavorite(path));
+        }
     }
 }
 
@@ -1760,6 +1779,7 @@ impl Render for HomePage {
             .on_action(cx.listener(Self::home_last))
             .on_action(cx.listener(Self::home_open))
             .on_action(cx.listener(Self::home_menu))
+            .on_action(cx.listener(Self::home_rename))
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)

@@ -5,6 +5,8 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, Subscription, Window, div, prelude::*, px, svg,
 };
 use rust_i18n::t;
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::Workspace;
@@ -55,7 +57,9 @@ impl super::sidebar::Sidebar {
             .flex_none()
             .h(theme::h_row_side())
             .mt(lead)
-            .mx(theme::s_8())
+            // The places and tabs' left edge, so its icon and text line up with theirs (#686).
+            .ml(theme::s_12())
+            .mr(theme::s_8())
             .mb(theme::s_4())
             .pl(theme::s_8())
             .flex()
@@ -73,13 +77,15 @@ impl super::sidebar::Sidebar {
             .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
                 // Home while it is shown stays: closing it would close the tab that was
                 // opened for it (#581), and File Explorer's Home doesn't toggle either.
-                this.open_home(e.modifiers().control, window, cx);
+                if !this.ctrl_clicked_page(super::pages::PageKind::Home, e.modifiers(), window, cx) {
+                    this.open_home(false, window, cx);
+                }
             }))
             // Middle click opens it in a new tab behind.
             .on_mouse_down(
                 gpui::MouseButton::Middle,
-                self.on_window(|this, _: &gpui::MouseDownEvent, window, cx| {
-                    this.open_page_in_background(super::pages::PageKind::Home, window, cx);
+                self.on_window(|this, e: &gpui::MouseDownEvent, window, cx| {
+                    this.open_page_in_background(super::pages::PageKind::Home, e.modifiers.control, window, cx);
                 }),
             )
             .on_mouse_down(
@@ -305,6 +311,11 @@ impl Workspace {
                 self.open_sidebar_menu(*position, items, cx);
                 return;
             }
+            HomeEvent::RenameFavorite(path) => {
+                let action = super::sidebar::SidebarAction::RenameFavorite(path.clone());
+                self.run_sidebar_action(action, window, cx);
+                return;
+            }
             // Home's favorites are the sidebar's: reordering them on Home saves the same order.
             HomeEvent::MoveFavorite { path, to } => {
                 self.move_pin(path, crate::settings::PinSlot::Tile(*to), cx);
@@ -350,6 +361,7 @@ impl Workspace {
             | HomeEvent::PlaceMenu { .. }
             | HomeEvent::FavoriteMenu { .. }
             | HomeEvent::FileMenu { .. }
+            | HomeEvent::RenameFavorite(_)
             | HomeEvent::MoveFavorite { .. }
             | HomeEvent::Search { .. } => {}
             HomeEvent::Reveal(path) => {
@@ -404,6 +416,7 @@ impl Workspace {
             | HomeEvent::PlaceMenu { .. }
             | HomeEvent::FavoriteMenu { .. }
             | HomeEvent::FileMenu { .. }
+            | HomeEvent::RenameFavorite(_)
             | HomeEvent::MoveFavorite { .. }
             | HomeEvent::Search { .. } => {
                 return false;
@@ -472,26 +485,56 @@ impl Workspace {
         });
     }
 
+    /// Gives the Home page shown the custom icons of the favorites that have one (#274), at the
+    /// size its cards draw them, asked of the media cache each frame it is drawn (so it keeps
+    /// them) as the sidebar's tiles ask for theirs. None while the favorites are hidden.
+    pub(super) fn home_sync_favorite_images(&self, window: &Window, cx: &mut Context<Self>) {
+        let Some(page) = self.home_here() else {
+            return;
+        };
+        let places = Arc::clone(&self.active_view().read(cx).places);
+        let favorites = sidebar_favorites(&places, cx);
+        let images = self.home_favorite_images(&favorites, window.scale_factor(), cx);
+        page.view
+            .update(cx, |home, cx| home.set_favorite_images(images, cx));
+    }
+
+    fn home_favorite_images(
+        &self,
+        favorites: &[Favorite],
+        scale: f32,
+        cx: &mut Context<Self>,
+    ) -> HashMap<PathBuf, Arc<gpui::RenderImage>> {
+        use crate::media::MediaKey;
+        if favorites.is_empty()
+            || super::sidebar::section_hidden(crate::settings::SidebarSection::Favorites, cx)
+        {
+            return HashMap::new();
+        }
+        let media = self.active_view().read(cx).media.clone();
+        let px = crate::media::icon_source_px(f32::from(crate::home::card_icon()), scale);
+        let keys: Vec<(PathBuf, MediaKey)> = media.update(cx, |m, _| {
+            favorites
+                .iter()
+                // Drive roots have no desktop.ini of their own to show.
+                .filter(|(path, ..)| path.parent().is_some() && m.media_allowed(path))
+                .map(|(path, ..)| (path.clone(), MediaKey::favorite_icon(path.clone(), px)))
+                .collect()
+        });
+        let workspace = cx.entity_id();
+        let wanted: Vec<MediaKey> = keys.iter().map(|(_, key)| key.clone()).collect();
+        media.update(cx, |m, cx| m.want(workspace, wanted, cx));
+        let store = media.read(cx);
+        keys.into_iter()
+            .filter_map(|(path, key)| Some((path, store.get(&key)?)))
+            .collect()
+    }
+
     /// Reloads on window activation; recent files may have changed.
     pub(super) fn home_refresh(&self, cx: &mut App) {
         for page in &self.pages.homes {
             page.view.update(cx, HomePage::reload);
         }
-    }
-
-    /// Recent files the Home page lists (`None` while loading or closed).
-    #[cfg(test)]
-    pub(crate) fn home_recent_for_test(&self, cx: &App) -> Option<Vec<std::path::PathBuf>> {
-        self.home_here()?.view.read(cx).recent_for_test()
-    }
-
-    /// The favorites Home lists, as `(path, name)` (`None` while closed).
-    #[cfg(test)]
-    pub(crate) fn home_favorites_for_test(
-        &self,
-        cx: &App,
-    ) -> Option<Vec<(std::path::PathBuf, String)>> {
-        Some(self.home_here()?.view.read(cx).favorites_for_test())
     }
 
     /// Home's favorite card `path` during a drag: whether it is the one lifted, and where it
@@ -503,19 +546,6 @@ impl Workspace {
         cx: &App,
     ) -> Option<(bool, Option<(f32, f32)>)> {
         Some(self.home_here()?.view.read(cx).card_drag_for_test(path))
-    }
-
-    /// The card under Home's keyboard cursor (`None` while closed or with no ring and nothing
-    /// picked).
-    #[cfg(test)]
-    pub(crate) fn home_cursor_for_test(&self, cx: &App) -> Option<String> {
-        self.home_here()?.view.read(cx).cursor_for_test()
-    }
-
-    /// Whether Home draws its recent files section (tests).
-    #[cfg(test)]
-    pub(crate) fn home_recent_shown_for_test(&self, cx: &App) -> Option<bool> {
-        Some(self.home_here()?.view.read(cx).recent_shown_for_test())
     }
 
     /// Home page for the content area, or `None` when closed.

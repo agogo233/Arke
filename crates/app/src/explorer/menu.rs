@@ -49,12 +49,14 @@ mod lazy;
 mod parts;
 mod render;
 mod windows_menu;
-use access::{Cues, own_access};
+use access::own_access;
+pub(crate) use access::{Cues, assign_access};
 #[cfg(test)]
 use access::{button_key, button_text_access, drawn_text};
 pub(crate) use archive::Archives;
 pub(crate) use parts::ShellMenuEvent;
 use render::footer_start;
+pub(crate) use render::{access_key_text, access_text};
 #[cfg(test)]
 use windows_menu::entry_pin;
 pub(crate) use windows_menu::pin_is_submenu;
@@ -81,6 +83,9 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-f10", OpenContextMenu, Some("FileList")),
         // The Menu key, which is what most keyboard and screen reader users press (#322).
         KeyBinding::new("menu", OpenContextMenu, Some("FileList")),
+        // Shift+Menu, like a right click with Shift held: the extended menu, as Shift+F10 opens
+        // (`open_context_menu` reads Shift). Without it the key did nothing (#795).
+        KeyBinding::new("shift-menu", OpenContextMenu, Some("FileList")),
         KeyBinding::new("up", MenuUp, menu),
         KeyBinding::new("down", MenuDown, menu),
         KeyBinding::new("home", MenuHome, menu),
@@ -394,7 +399,8 @@ impl MenuEntry {
         match self {
             Self::Item(i) => i.enabled,
             Self::Submenu { enabled, .. } => *enabled,
-            // Icon buttons are mouse-only; the keyboard has Ctrl+X, Ctrl+C, F2, Delete and "New".
+            // Not a row Home, End or a submenu starts on: Up and Down reach its buttons one by
+            // one (`move_highlight`), and Left and Right move along it.
             Self::Actions(_) | Self::Separator => false,
         }
     }
@@ -660,6 +666,8 @@ pub(crate) struct ContextMenu {
     open: Vec<usize>,
     /// Keyboard-highlighted row in the innermost level.
     highlighted: Option<usize>,
+    /// While `highlighted` is the icon row: which of its buttons.
+    action: usize,
     focus: FocusHandle,
     /// Menu targets and whether each is a folder (empty means the folder background).
     targets: Vec<(PathBuf, bool)>,
@@ -780,6 +788,7 @@ impl ContextMenu {
             entries,
             open: Vec::new(),
             highlighted: None,
+            action: 0,
             focus,
             targets,
             shell_session: None,
@@ -833,6 +842,15 @@ impl ContextMenu {
         self.keyboard = true;
         self.cues.pressed();
         self.scroll_row_into_view(self.open.len(), ix);
+    }
+
+    /// The icon row's button highlighted from the keyboard: its command, when it can run.
+    fn highlighted_action(&self) -> Option<MenuCommand> {
+        match self.level(self.open.len()).get(self.highlighted?)? {
+            MenuEntry::Actions(items) => items.get(self.action).filter(|i| i.enabled),
+            _ => None,
+        }
+        .map(|i| i.command)
     }
 
     /// Entries at `level` (0 is the top level).
@@ -953,23 +971,6 @@ impl ContextMenu {
         })
     }
 
-    /// Test helper: the labels of the items right under "Show more options".
-    #[cfg(test)]
-    pub(crate) fn shell_items_for_test(&self) -> Vec<String> {
-        let Some(MenuEntry::Submenu { children, .. }) =
-            self.shell_slot.and_then(|ix| self.entries.get(ix))
-        else {
-            return Vec::new();
-        };
-        children
-            .iter()
-            .filter_map(|c| match c {
-                MenuEntry::Item(i) => Some(i.label.to_string()),
-                _ => None,
-            })
-            .collect()
-    }
-
     /// Test helper: labels at `level`.
     #[cfg(test)]
     pub(crate) fn labels_at(&self, level: usize) -> Vec<String> {
@@ -1067,12 +1068,6 @@ impl ContextMenu {
             .map(|(ix, _)| ix)
             .collect();
         (selectable, footer_start(entries))
-    }
-
-    /// Test helper: the highlighted row of the innermost level.
-    #[cfg(test)]
-    pub(crate) const fn highlighted_for_test(&self) -> Option<usize> {
-        self.highlighted
     }
 
     /// Test helper: where submenu row `ix` of `level` was drawn (in that level's window).

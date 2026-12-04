@@ -40,6 +40,66 @@ pub(crate) fn window_ref(window: &gpui::Window) -> Option<WindowRef> {
     }
 }
 
+/// `paths` split into the groups that are opened by one call (#747): files in the same folder
+/// with the same `key` (what decides the program they open with: the file type's handler). A
+/// file with no key opens alone. Groups, and the files in them, keep the order of `paths`. Pure.
+pub(crate) fn open_groups<K: Eq>(
+    paths: &[PathBuf],
+    mut key: impl FnMut(&Path) -> Option<K>,
+) -> Vec<Vec<PathBuf>> {
+    type Own<K> = (Option<PathBuf>, K);
+    let mut groups: Vec<(Option<Own<K>>, Vec<PathBuf>)> = Vec::new();
+    for path in paths {
+        let own = key(path).map(|k| (path.parent().map(Path::to_path_buf), k));
+        match own {
+            Some(own) => {
+                if let Some((_, files)) = groups
+                    .iter_mut()
+                    .find(|(group, _)| group.as_ref() == Some(&own))
+                {
+                    files.push(path.clone());
+                } else {
+                    groups.push((Some(own), vec![path.clone()]));
+                }
+            }
+            None => groups.push((None, vec![path.clone()])),
+        }
+    }
+    groups.into_iter().map(|(_, files)| files).collect()
+}
+
+/// Whether opening `path` runs it (a program, a script, an installer, a shortcut) rather than
+/// handing it to a viewer: these are never opened together with others (#747), each starts on its
+/// own as before. By extension, case-insensitive; no extension counts too. Pure.
+pub(crate) fn runs_itself(path: &Path) -> bool {
+    path.extension().is_none_or(|ext| {
+        [
+            "exe",
+            "com",
+            "bat",
+            "cmd",
+            "msi",
+            "msix",
+            "appx",
+            "scr",
+            "ps1",
+            "vbs",
+            "js",
+            "wsf",
+            "lnk",
+            "url",
+            "cpl",
+            "msc",
+            "jar",
+            "reg",
+            "inf",
+            "appref-ms",
+        ]
+        .iter()
+        .any(|e| ext.eq_ignore_ascii_case(e))
+    })
+}
+
 /// The localized reason a share could not be connected, disconnected or mapped, for Arke's dialog
 /// and notices.
 pub(crate) fn net_error_text(error: &NetError) -> String {
@@ -411,20 +471,6 @@ fn failures_summary_text(summary: &FailureSummary) -> String {
     tn!("fail.many", summary.count, list = list).into_owned()
 }
 
-/// Adds `sentence` after `text`, a failure report: after the gap between sentences, or only a
-/// space where `text` already ends with a sentence of its own (a hint like "Close it there, then
-/// try again.").
-pub(crate) fn add_sentence(text: &mut String, sentence: &str) {
-    let ended = text.ends_with(['.', '!', '?', '\u{3002}', '\u{ff01}', '\u{ff1f}']);
-    let gap = if ended {
-        t!("confirm.gap")
-    } else {
-        t!("fail.sentence_gap")
-    };
-    text.push_str(&gap);
-    text.push_str(sentence);
-}
-
 /// "Stopped before the end. “x” was only partly deleted; … 1 item failed: …".
 fn stopped(partial: Option<&str>, failed: &[ItemFailure]) -> String {
     let mut parts = vec![t!("fail.stopped").into_owned()];
@@ -725,6 +771,20 @@ pub(crate) trait Shell: Send + Sync + 'static {
     /// `sort` is the order of the folder view it is opened from: viewers that step through the folder (Photos'
     /// previous and next) follow it, as when opened from File Explorer. `None` outside a folder view.
     fn open(&self, path: &Path, sort: Option<arke_core::SortSpec>) -> Result<(), ShellError>;
+    /// Opens several files with their default programs, handing the files that share a program to
+    /// it in one call, as File Explorer does for Enter on a selection (#747): a player gets them
+    /// as one playlist in one window instead of one window each. Returns the files that failed,
+    /// each with why. `paths` are files (not folders). Background thread, like [`Self::open`].
+    fn open_many(
+        &self,
+        paths: &[PathBuf],
+        sort: Option<arke_core::SortSpec>,
+    ) -> Vec<(PathBuf, ShellError)> {
+        paths
+            .iter()
+            .filter_map(|path| Some((path.clone(), self.open(path, sort).err()?)))
+            .collect()
+    }
     /// Expands environment variables such as `%USERPROFILE%` and a leading `~`. Pure.
     fn expand_env(&self, input: &str) -> String;
     /// Local time for display. Pure.
@@ -1098,6 +1158,11 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn set_clipboard_text(&self, text: &str) -> Result<(), ShellError>;
     /// Opens in Windows Explorer, selecting the item when `select` is set. Background thread.
     fn reveal_in_explorer(&self, path: &Path, select: bool) -> Result<(), ShellError>;
+    /// Hands the drive at `root` to File Explorer (a blank disc to burn, #470): while File
+    /// Explorer keeps opening folders on it, "Open folders in Arke" leaves them to it.
+    fn hand_drive_to_explorer(&self, root: &Path) {
+        let _ = root;
+    }
     /// Shortcut (`.lnk`) target and whether it is a folder. Uses the data stored in the link (`IShellLink`) without
     /// touching the target, so disconnected network targets do not hang. `None` for non-file-system targets
     /// (Control Panel, URLs, ...). Background thread.

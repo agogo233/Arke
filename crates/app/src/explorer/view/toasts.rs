@@ -5,13 +5,15 @@ use rust_i18n::t;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{AnyElement, App, ClickEvent, Context, Window, div, prelude::*, svg};
+use gpui::{
+    AnyElement, App, ClickEvent, Context, FocusHandle, KeyBinding, Window, div, prelude::*, svg,
+};
 
 use super::super::{ErrorAction, Explorer};
 use super::Tone;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
-use crate::op_center::ToastDelays;
+use crate::op_center::{AdminAsk, AdminPhase, ToastDelays};
 use crate::theme;
 
 /// How long regular toasts stay before closing
@@ -21,6 +23,72 @@ const NOTICE_UNDO_TTL: Duration = Duration::from_secs(10);
 /// Delay keys of the progress toasts (see [`ToastDelays`]).
 const OPS_TOAST: &str = "ops";
 const EXTRACT_TOAST: &str = "extract";
+
+gpui::actions!(
+    explorer,
+    [
+        /// Tab or Right in the error toast: its next button.
+        ToastNext,
+        /// Shift+Tab or Left in the error toast: its previous button.
+        ToastPrev,
+        /// Escape in the error toast: back to the list; the toast stays.
+        ToastLeave
+    ]
+);
+
+/// The key context of the error toast while the keyboard is on its buttons.
+const TOAST_CONTEXT: &str = "Toast";
+
+pub(in crate::explorer) fn bind_keys(cx: &mut App) {
+    let toast = Some(TOAST_CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new("tab", ToastNext, toast),
+        KeyBinding::new("right", ToastNext, toast),
+        KeyBinding::new("shift-tab", ToastPrev, toast),
+        KeyBinding::new("left", ToastPrev, toast),
+        KeyBinding::new("escape", ToastLeave, toast),
+    ]);
+}
+
+/// The keyboard's way to the error toast (#795): its buttons' focus handles, and whether the
+/// error just shown takes the keyboard.
+///
+/// An operation that fails while the keyboard is in the file list (Delete on a file in use) puts
+/// the keyboard on the toast, on Retry (or Sign in) when it offers one and Close otherwise, as
+/// File Explorer's "File In Use" dialog takes it; Escape goes back to the list. The keyboard is
+/// left alone anywhere else (a text box, a menu, a dialog, another pane), so a failure never
+/// interrupts typing, and other errors (a folder that can't be listed) don't take it: F6 reaches
+/// any error toast.
+pub(crate) struct ErrorKeys {
+    details: FocusHandle,
+    action: FocusHandle,
+    close: FocusHandle,
+    /// A failed operation set the error: give it the keyboard when next drawn.
+    take: bool,
+}
+
+impl ErrorKeys {
+    pub(in crate::explorer) fn new(cx: &mut App) -> Self {
+        Self {
+            details: cx.focus_handle(),
+            action: cx.focus_handle(),
+            close: cx.focus_handle(),
+            take: false,
+        }
+    }
+
+    /// The error just shown should take the keyboard (see [`ErrorKeys`]).
+    pub(in crate::explorer) fn take(&mut self) {
+        self.take = true;
+    }
+}
+
+/// The error toast's buttons for the keyboard: their focus handles in the order drawn, and what
+/// a screen reader reads after a button's name (the error).
+struct ToastKeys {
+    handles: Vec<FocusHandle>,
+    about: String,
+}
 
 impl Explorer {
     /// Regular toasts close after a while; errors and progress don't.
@@ -229,8 +297,23 @@ impl Explorer {
                 )],
             ));
         }
+        // Operations of this pane whose card asks to run items as administrator (#586), or waits
+        // on the system's prompt after Continue.
+        let admin: Vec<(u64, AdminAsk, Arc<crate::shell::OpProgress>, &'static str)> =
+            crate::op_center::OpCenter::jobs(cx)
+                .iter()
+                .filter_map(|job| {
+                    let ask = job.admin.as_ref().filter(|a| a.pane == view)?;
+                    Some((job.id, ask.clone(), Arc::clone(&job.progress), job.verb))
+                })
+                .collect();
         if self.running.count() > 0 {
-            if ToastDelays::shown(cx, view, OPS_TOAST) {
+            // A card's own run shows on its card, and a dialog's in the dialog.
+            let own_card = self.admin_dialog_waiting()
+                || self.running.progress.as_ref().is_some_and(|(progress, _)| {
+                    admin.iter().any(|(_, _, p, _)| Arc::ptr_eq(p, progress))
+                });
+            if !own_card && ToastDelays::shown(cx, view, OPS_TOAST) {
                 if let Some((progress, verb)) = &self.running.progress {
                     toasts.push(Self::op_toast(progress, verb, cx));
                 } else {
@@ -247,13 +330,22 @@ impl Explorer {
         } else if let Some(notice) = &self.notice.text {
             toasts.push(self.notice_toast(notice, cx));
         }
+        for (id, ask, progress, verb) in admin {
+            // Approved: it runs, with the progress of any operation.
+            if ask.phase == AdminPhase::Approving
+                && progress.approved.load(std::sync::atomic::Ordering::Relaxed)
+            {
+                toasts.push(Self::op_toast(&progress, verb, cx));
+            } else {
+                toasts.push(admin_card(id, &ask, cx));
+            }
+        }
         if let Some(error) = &self.error {
             let action: Option<(_, Listener)> = self.error_action.as_ref().map(|a| {
                 let label = match a {
                     ErrorAction::Retry(_) | ErrorAction::RetryOp(_) => t!("toast.retry"),
                     ErrorAction::Login(_) => t!("toast.login"),
                     ErrorAction::OpenDefault(_) => t!("toast.open_default"),
-                    ErrorAction::Elevate(_) => t!("elevate.continue"),
                 };
                 let listener: Listener =
                     Box::new(cx.listener(|this, _: &ClickEvent, window, cx| {
@@ -290,18 +382,39 @@ impl Explorer {
                 this.error_action = None;
                 cx.notify();
             }));
-            toasts.push(toast(
-                "toast-error",
-                Icon::Close,
-                error.clone(),
-                Tone::Danger,
-                Progress::None,
-                details
-                    .into_iter()
-                    .chain(action)
-                    .chain(std::iter::once((t!("toast.close"), close)))
-                    .collect(),
-            ));
+            let keys = ToastKeys {
+                handles: self.error_buttons(),
+                about: error.clone(),
+            };
+            toasts.push(
+                // The keys of the toast's buttons (see `ErrorKeys`).
+                div()
+                    .key_context(TOAST_CONTEXT)
+                    .on_action(cx.listener(|this, _: &ToastNext, window, cx| {
+                        this.step_error_toast(true, window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &ToastPrev, window, cx| {
+                        this.step_error_toast(false, window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &ToastLeave, window, cx| {
+                        window.focus(&this.list_focus, cx);
+                        cx.notify();
+                    }))
+                    .child(toast_keyed(
+                        "toast-error",
+                        Icon::Close,
+                        error.clone(),
+                        Tone::Danger,
+                        Progress::None,
+                        details
+                            .into_iter()
+                            .chain(action)
+                            .chain(std::iter::once((t!("toast.close"), close)))
+                            .collect(),
+                        Some(&keys),
+                    ))
+                    .into_any_element(),
+            );
         }
         if toasts.is_empty() {
             return None;
@@ -360,6 +473,101 @@ impl Explorer {
         ToastDelays::track(cx, EXTRACT_TOAST, !self.archives.jobs.is_empty());
     }
 
+    /// The error toast's buttons as drawn, in order: the list of failed items, the action (Retry,
+    /// Sign in...), Close. None while there is no error.
+    fn error_buttons(&self) -> Vec<FocusHandle> {
+        let Some(error) = &self.error else {
+            return Vec::new();
+        };
+        let keys = &self.error_keys;
+        let mut buttons = Vec::with_capacity(3);
+        if self
+            .error_failures
+            .as_ref()
+            .is_some_and(|(text, _)| text == error)
+        {
+            buttons.push(keys.details.clone());
+        }
+        if self.error_action.is_some() {
+            buttons.push(keys.action.clone());
+        }
+        buttons.push(keys.close.clone());
+        buttons
+    }
+
+    /// Tab, Shift+Tab and the arrows in the error toast: the next or previous button, round.
+    fn step_error_toast(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let buttons = self.error_buttons();
+        let count = buttons.len();
+        if count == 0 {
+            return;
+        }
+        let next = match buttons.iter().position(|b| b.is_focused(window)) {
+            Some(at) if forward => (at + 1) % count,
+            Some(at) => (at + count - 1) % count,
+            None => 0,
+        };
+        window.focus(&buttons[next], cx);
+        cx.notify();
+    }
+
+    /// Puts the keyboard on the error toast: on its action (Retry, Sign in...) when it offers one,
+    /// else on Close. False when there is no error.
+    pub(crate) fn focus_error_toast(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.error.is_none() {
+            return false;
+        }
+        let keys = &self.error_keys;
+        let target = if self.error_action.is_some() {
+            keys.action.clone()
+        } else {
+            keys.close.clone()
+        };
+        window.focus(&target, cx);
+        cx.notify();
+        true
+    }
+
+    /// Whether the keyboard is on the error toast (F6, `workspace/sidebar_keys.rs`).
+    pub(crate) fn error_toast_held(&self, window: &Window) -> bool {
+        self.error_buttons().iter().any(|b| b.is_focused(window))
+    }
+
+    /// Whether an error toast is up (F6 goes there only then).
+    pub(crate) fn error_toast_shown(&self) -> bool {
+        self.error.is_some()
+    }
+
+    /// Each frame: an operation's failure takes the keyboard from the list (see [`ErrorKeys`]),
+    /// and the keyboard left on a button that is gone (the toast closed, Retry ran) goes back to
+    /// the list, or to Close while the toast is still up.
+    pub(super) fn sync_error_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let take = std::mem::take(&mut self.error_keys.take);
+        let keys = &self.error_keys;
+        let held = [&keys.details, &keys.action, &keys.close]
+            .into_iter()
+            .find(|h| h.is_focused(window))
+            .cloned();
+        if let Some(held) = held {
+            if !self.error_buttons().contains(&held) {
+                if self.error.is_some() {
+                    let close = self.error_keys.close.clone();
+                    window.focus(&close, cx);
+                } else {
+                    window.focus(&self.list_focus, cx);
+                }
+            }
+            return;
+        }
+        if take && self.error.is_some() && self.list_focus.is_focused(window) {
+            self.focus_error_toast(window, cx);
+        }
+    }
+
     /// The toasts up now, or else a notice that is fading out.
     pub(super) fn render_toast_stack(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.render_toasts(cx)
@@ -385,6 +593,7 @@ impl Explorer {
             Tone::Normal,
             Progress::None,
             actions,
+            None,
         );
         Some(
             div()
@@ -416,20 +625,167 @@ enum Progress {
     Fraction(f32),
 }
 
-/// An error toast with Close, for views outside the file list (the Recycle Bin page).
-pub(crate) fn error_toast(
+/// An error toast with Close, for views outside the file list (the Recycle Bin page). The
+/// keyboard can be put on Close with `close`, and a screen reader reads the message after its
+/// name (#795).
+pub(crate) fn error_toast_keyed(
     id: &'static str,
     text: String,
     on_close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    close: &FocusHandle,
 ) -> AnyElement {
-    toast(
+    let keys = ToastKeys {
+        handles: vec![close.clone()],
+        about: text.clone(),
+    };
+    toast_keyed(
         id,
         Icon::Close,
         text,
         Tone::Danger,
         Progress::None,
         vec![(t!("toast.close"), Box::new(on_close) as Listener)],
+        Some(&keys),
     )
+}
+
+/// An operation's card asking to run items as administrator (#586): what was its progress toast,
+/// on the card's own neutral surface (it asks, it isn't an error). The UAC shield, in its own
+/// colors; the sentence naming what and where ("Copying to “Program Files” needs administrator
+/// permission"); under it, fainter, how many items wait and how many are done (or the item's
+/// name, for one) with the answers beside it, the shield on Continue in the accent and Skip when
+/// there are several items; Cancel is the card's ✕. After Continue the line says that the system's
+/// prompt waits, and after a "no" there that nothing changed. It stays until answered.
+fn admin_card(id: u64, ask: &AdminAsk, cx: &mut Context<Explorer>) -> AnyElement {
+    use crate::components::{IconButton, IconButtonSize, uac_shield};
+    const ID: &str = "toast-admin";
+    let sentence = super::super::elevate::sentence(&ask.op);
+    let status = super::super::elevate::status(ask);
+    let asks = ask.asks();
+    // A lone item's name gives way to the answers (cut in the middle); counts and messages don't.
+    let names_item = ask.phase == AdminPhase::Asking && ask.of <= 1;
+    let ix = usize::try_from(id).unwrap_or(0);
+    let answers = if asks {
+        Some(admin_answers(id, ask.of > 1, cx))
+    } else {
+        None
+    };
+    let close = asks.then(|| {
+        IconButton::new(("toast-admin-cancel", ix), Icon::Close, t!("toast.cancel"))
+            .size(IconButtonSize::Small)
+            .quiet()
+            .into_div()
+            .debug_selector(move || format!("{ID}-cancel"))
+            .flex_none()
+            // Cancel: the items stay as they are, and the job is the failure it was.
+            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                crate::op_center::OpCenter::decline_admin(cx, id);
+                cx.notify();
+            }))
+    });
+    let body = div()
+        .id(("toast-admin", ix))
+        .debug_selector(move || ID.to_owned())
+        .a11y_live(gpui::Role::Status, format!("{sentence} {status}"))
+        .px(theme::s_16())
+        .py(theme::s_12())
+        .rounded(theme::r_12())
+        .bg(theme::overlay())
+        .shadow(theme::elev_float())
+        .flex()
+        .gap(theme::s_8())
+        .child(div().pt(theme::s_2()).child(uac_shield(theme::icon())))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(theme::s_4())
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(theme::s_8())
+                        .child(
+                            div()
+                                .debug_selector(|| format!("{ID}-text"))
+                                .flex_1()
+                                .min_w_0()
+                                .line_clamp(2)
+                                .text_ellipsis()
+                                .child(sentence),
+                        )
+                        .children(close),
+                )
+                .child(
+                    // The line under it, with the answers beside it; when the two don't fit side
+                    // by side, the answers go under it, at the right.
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_x(theme::s_8())
+                        .gap_y(theme::s_8())
+                        .child(
+                            div()
+                                .debug_selector(|| format!("{ID}-status"))
+                                .when(names_item, gpui::Styled::flex_1)
+                                .when(!names_item, gpui::Styled::flex_auto)
+                                .min_w_0()
+                                .text_size(theme::fs_12())
+                                .text_color(theme::text_muted())
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis_middle()
+                                .child(status),
+                        )
+                        .children(answers),
+                ),
+        );
+    crate::motion::appear(
+        div().child(body),
+        gpui::ElementId::Name(format!("{ID}-{id}-appear").into()),
+        0.,
+        crate::motion::NUDGE,
+    )
+}
+
+/// The card's answers: Continue, with the UAC shield, in the accent; Skip beside it when the card
+/// is about several items (`several`), which leaves them as they are.
+fn admin_answers(id: u64, several: bool, cx: &mut Context<Explorer>) -> AnyElement {
+    use crate::components::{Button, ButtonVariant};
+    let ix = usize::try_from(id).unwrap_or(0);
+    div()
+        .debug_selector(|| "toast-admin-actions".to_owned())
+        .ml_auto()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(theme::s_8())
+        .child(
+            Button::new(
+                ("toast-admin-continue", ix),
+                t!("elevate.continue").into_owned(),
+            )
+            .variant(ButtonVariant::Primary)
+            .uac_shield()
+            .selector("toast-admin-continue")
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.continue_admin(id, cx);
+            })),
+        )
+        .when(several, |d| {
+            d.child(
+                Button::new(("toast-admin-skip", ix), t!("elevate.skip").into_owned())
+                    .selector("toast-admin-skip")
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                        crate::op_center::OpCenter::decline_admin(cx, id);
+                        cx.notify();
+                    })),
+            )
+        })
+        .into_any_element()
 }
 
 /// A toast that rises in when it first shows up.
@@ -441,8 +797,21 @@ fn toast(
     progress: Progress,
     actions: Vec<(std::borrow::Cow<'static, str>, Listener)>,
 ) -> AnyElement {
+    toast_keyed(id, icon, text, tone, progress, actions, None)
+}
+
+/// [`toast`] whose buttons the keyboard can reach (`keys`, the error toast's).
+fn toast_keyed(
+    id: &'static str,
+    icon: Icon,
+    text: String,
+    tone: Tone,
+    progress: Progress,
+    actions: Vec<(std::borrow::Cow<'static, str>, Listener)>,
+    keys: Option<&ToastKeys>,
+) -> AnyElement {
     crate::motion::appear(
-        div().child(toast_body(id, icon, text, tone, progress, actions)),
+        div().child(toast_body(id, icon, text, tone, progress, actions, keys)),
         gpui::ElementId::Name(format!("{id}-appear").into()),
         0.,
         crate::motion::NUDGE,
@@ -477,6 +846,7 @@ fn toast_body(
     tone: Tone,
     progress: Progress,
     actions: Vec<(std::borrow::Cow<'static, str>, Listener)>,
+    keys: Option<&ToastKeys>,
 ) -> AnyElement {
     let danger = tone == Tone::Danger;
     let a11y_role = if danger {
@@ -526,6 +896,7 @@ fn toast_body(
             // Progress text changes as the job runs: its Cancel stays beside it rather than
             // jumping between lines whenever the text gets a little longer or shorter.
             matches!(progress, Progress::None),
+            keys,
         ))
         .children(
             match progress {
@@ -571,6 +942,7 @@ fn toast_row(
     text: String,
     actions: Vec<(std::borrow::Cow<'static, str>, Listener)>,
     wrap: bool,
+    keys: Option<&ToastKeys>,
 ) -> impl IntoElement {
     let buttons = (!actions.is_empty()).then(|| {
         div()
@@ -585,7 +957,8 @@ fn toast_row(
                     .into_iter()
                     .enumerate()
                     .map(|(ix, (label, on_click))| {
-                        toast_button(id, ix, label.into_owned(), on_click)
+                        let key = keys.and_then(|k| Some((k.handles.get(ix)?, k.about.as_str())));
+                        toast_button(id, ix, label.into_owned(), on_click, key)
                     }),
             )
     });
@@ -618,17 +991,29 @@ fn toast_row(
     .children(buttons)
 }
 
-/// One of a toast's buttons: quiet text that lights up on hover.
+/// One of a toast's buttons: quiet text that lights up on hover. With `key` (its focus handle and
+/// the toast's message) the keyboard can be put on it, Space and Enter press it, and a screen
+/// reader reads the message after its name. It is no Tab stop of the window: the toast's own keys
+/// move between its buttons.
 fn toast_button(
     id: &'static str,
     ix: usize,
     label: String,
     on_click: Listener,
-) -> impl IntoElement {
-    crate::components::Button::new(("toast-action", ix), label)
+    key: Option<(&FocusHandle, &str)>,
+) -> AnyElement {
+    let button = crate::components::Button::new(("toast-action", ix), label)
         .variant(crate::components::ButtonVariant::Subtle)
         .selector(format!("{id}-action-{ix}"))
-        .on_click(on_click)
+        .on_click(on_click);
+    match key {
+        Some((focus, about)) => button
+            .track_focus(focus)
+            .into_div()
+            .aria_description(about.to_owned())
+            .into_any_element(),
+        None => button.into_any_element(),
+    }
 }
 
 /// The pane's notice: its text, what it offers (Undo, another action) and the toast showing it.

@@ -53,7 +53,9 @@ actions!(
         /// Enter or Space: open the row.
         SidebarOpen,
         /// Escape: back to the list.
-        SidebarLeave
+        SidebarLeave,
+        /// Shift+F10 or the Menu key (with or without Shift): the row's menu, beside it.
+        SidebarMenu
     ]
 );
 
@@ -69,13 +71,27 @@ pub(crate) fn bind_keys(cx: &mut gpui::App) {
         gpui::KeyBinding::new("enter", SidebarOpen, sidebar),
         gpui::KeyBinding::new("space", SidebarOpen, sidebar),
         gpui::KeyBinding::new("escape", SidebarLeave, sidebar),
+        gpui::KeyBinding::new("shift-f10", SidebarMenu, sidebar),
+        gpui::KeyBinding::new("menu", SidebarMenu, sidebar),
+        gpui::KeyBinding::new("shift-menu", SidebarMenu, sidebar),
+        // A space typed in a rename box in the sidebar is text, not "open the row" (#807).
+        gpui::KeyBinding::new("space", gpui::NoAction, Some("Sidebar > TextInput")),
     ]);
     // Tab walks the stops from the places that are one (the list, the tree, the Home page, the
     // pane row). Anywhere else Tab keeps its own meaning: menus, dialogs, a rename box, the
     // settings pages. The path bar and the search box use Tab themselves (completing a path,
     // entering the search panel) and hand it on when they have nothing to do with it, so only
     // Shift+Tab is bound there.
-    for context in ["FileList", "Sidebar", "HomePage", "RecycleBin", "Toolbar"] {
+    // A page's own search box (Home, the Recycle Bin) too: it has no use for Tab, and it isn't
+    // always drawn inside one of the others (not with the sidebar collapsed, #795).
+    for context in [
+        "FileList",
+        "Sidebar",
+        "HomePage",
+        "RecycleBin",
+        "Toolbar",
+        "PageSearch",
+    ] {
         cx.bind_keys([
             gpui::KeyBinding::new("tab", FocusNextStop, Some(context)),
             gpui::KeyBinding::new("shift-tab", FocusPrevStop, Some(context)),
@@ -94,6 +110,9 @@ pub(crate) fn bind_keys(cx: &mut gpui::App) {
 pub(super) type Open = Rc<dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
 /// Expands (`true`) or collapses a row.
 pub(super) type Expand = Rc<dyn Fn(&mut Workspace, bool, &mut Context<Workspace>)>;
+/// A row's menu, as its right click lists it.
+pub(super) type RowMenu =
+    Rc<dyn Fn(&Workspace, &mut Context<Workspace>) -> Vec<super::sidebar::SidebarRow>>;
 
 /// Where a row was drawn, set while painting.
 type DrawnAt = Rc<Cell<Option<Bounds<Pixels>>>>;
@@ -108,6 +127,8 @@ pub(super) struct NavRow {
     pub(super) expanded: Option<bool>,
     pub(super) open: Open,
     pub(super) expand: Option<Expand>,
+    /// The rows of its right-click menu, which Shift+F10 and the Menu key open too (#795).
+    pub(super) menu: Option<RowMenu>,
 }
 
 /// The sidebar's keyboard state (in `sidebar::Sidebar`).
@@ -187,6 +208,11 @@ impl SidebarKeys {
     pub(super) fn row(&self, key: &SharedString) -> Option<NavRow> {
         self.rows.borrow().get(key).map(|(row, _)| row.clone())
     }
+
+    /// Where the row with `key` was last drawn.
+    fn drawn_at(&self, key: &SharedString) -> Option<Bounds<Pixels>> {
+        self.rows.borrow().get(key).and_then(|(_, at)| at.get())
+    }
 }
 
 impl Workspace {
@@ -209,6 +235,9 @@ impl Workspace {
         let view = self.active_view().read(cx);
         if view.toolbar_held(window) {
             return Region::Toolbar;
+        }
+        if view.error_toast_held(window) {
+            return Region::Notice;
         }
         match view.typing_in(window, cx) {
             Some(crate::explorer::TypingIn::PathBar) => Region::PathBar,
@@ -307,6 +336,10 @@ impl Workspace {
         // reached with Ctrl+F and F6, and isn't in the round either (see `step_stop`).
         if !page {
             ring.extend([Stop::PathBar, Stop::Toolbar, Stop::Search]);
+        } else if !Self::sidebar_takes_keys(cx) && self.shown_page_search(cx).is_some() {
+            // With the sidebar collapsed the page would be the only stop and Tab would go
+            // nowhere: its search box is in the round then (#795).
+            ring.push(Stop::Search);
         }
         ring
     }
@@ -335,7 +368,7 @@ impl Workspace {
         let ring = self.stops(cx);
         // From a page's own search box: Tab goes on into the page, Shift+Tab to the stop before
         // it, as from the folder's box.
-        if now == Stop::Search && self.page_focus(cx).is_some() {
+        if now == Stop::Search && self.page_focus(cx).is_some() && !ring.contains(&Stop::Search) {
             let next = if forward {
                 ring[0]
             } else {
@@ -402,6 +435,20 @@ impl Workspace {
         let now = self.region(window, cx);
         let at = order.iter().position(|r| *r == now).unwrap_or(0);
         let sidebar = Self::sidebar_takes_keys(cx);
+        // A page replaces the pane row, the search box and (but on Home, #479) the path bar
+        // with it: F6 skips them, as Tab does (`stops`), or the keyboard is left on something
+        // not drawn (#795). A page's own search box is an area of its own.
+        let page = self.page_focus(cx).is_some();
+        let error = self.active_view().read(cx).error_toast_shown();
+        let drawn = |region: Region| match region {
+            Region::Sidebar => sidebar,
+            Region::Toolbar => !page,
+            Region::PathBar => !page || self.home_open(),
+            Region::Search => !page || self.shown_page_search(cx).is_some(),
+            // Only while an error is up (#795).
+            Region::Notice => !page && error,
+            Region::List => true,
+        };
         let mut next = at;
         let next = loop {
             next = if forward {
@@ -409,7 +456,7 @@ impl Workspace {
             } else {
                 (next + order.len() - 1) % order.len()
             };
-            if order[next] != Region::Sidebar || sidebar {
+            if drawn(order[next]) {
                 break order[next];
             }
         };
@@ -453,6 +500,11 @@ impl Workspace {
                         e.focus_filter(&crate::explorer::FocusFilter, window, cx);
                     });
                 }
+            }
+            Region::Notice => {
+                view.update(cx, |e, cx| {
+                    e.focus_error_toast(window, cx);
+                });
             }
             Region::List => self.focus_active(window, cx),
         }
@@ -552,6 +604,27 @@ impl Workspace {
         }
     }
 
+    /// Opens the cursor's row's menu, as a right click on the row does: below its start.
+    pub(super) fn sidebar_menu(&mut self, _: &SidebarMenu, _: &mut Window, cx: &mut Context<Self>) {
+        let (row, at) = {
+            let sidebar = self.sidebar.read(cx);
+            let Some(key) = sidebar.keys.cursor.borrow().clone() else {
+                return;
+            };
+            (sidebar.keys.row(&key), sidebar.keys.drawn_at(&key))
+        };
+        let (Some(menu), Some(at)) = (row.and_then(|r| r.menu), at) else {
+            return;
+        };
+        let items = menu(self, cx);
+        if !items.is_empty() {
+            let position = gpui::point(at.left() + gpui::px(16.), at.bottom());
+            self.open_sidebar_menu(position, items, cx);
+            // From the keyboard: the access keys are underlined from the start.
+            self.show_menu_cues();
+        }
+    }
+
     pub(super) fn sidebar_leave(
         &mut self,
         _: &SidebarLeave,
@@ -601,46 +674,19 @@ enum Region {
     /// The pane row's buttons, beside the path bar.
     Toolbar,
     Search,
+    /// The error toast's buttons, while one is up (#795).
+    Notice,
 }
 
 impl Region {
-    const ORDER: [Self; 5] = [
+    const ORDER: [Self; 6] = [
         Self::List,
         Self::Sidebar,
         Self::PathBar,
         Self::Toolbar,
         Self::Search,
+        Self::Notice,
     ];
-}
-
-#[cfg(test)]
-impl Workspace {
-    /// Where the keyboard is, as Tab sees it ("none": on no stop, where Tab isn't ours), with the
-    /// pane row's button.
-    pub(crate) fn stop_for_test(&self, window: &Window, cx: &gpui::App) -> String {
-        match self.stop(window, cx) {
-            None => "none".to_owned(),
-            Some(Stop::List(pane)) => format!("list{pane}"),
-            Some(Stop::Sidebar) => "sidebar".to_owned(),
-            Some(Stop::PathBar) => "path".to_owned(),
-            Some(Stop::Toolbar) => {
-                let at = self.active_view().read(cx).toolbar_at_for_test();
-                format!("toolbar:{}", at.unwrap_or("?"))
-            }
-            Some(Stop::Search) => "search".to_owned(),
-        }
-    }
-
-    /// Where the keyboard is, as F6 sees it.
-    pub(crate) fn region_for_test(&self, window: &Window, cx: &gpui::App) -> &'static str {
-        match self.region(window, cx) {
-            Region::List => "list",
-            Region::Sidebar => "sidebar",
-            Region::PathBar => "path",
-            Region::Toolbar => "toolbar",
-            Region::Search => "search",
-        }
-    }
 }
 
 impl super::sidebar::Sidebar {
