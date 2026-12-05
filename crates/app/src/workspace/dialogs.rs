@@ -181,6 +181,7 @@ impl Workspace {
             archive,
             here: false,
             wrong: false,
+            overwrite: false,
         };
         self.ask_password(&view, &ask, window, cx);
     }

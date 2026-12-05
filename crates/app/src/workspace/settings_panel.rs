@@ -709,6 +709,7 @@ impl SettingsPanel {
         let store = SettingsStore::global(cx);
         subscriptions.push(cx.observe_in(&store, window, |this, _, window, cx| {
             this.sync_accent_input(window, cx);
+            this.sync_rule_edit(cx);
             cx.notify();
         }));
         // What the pages show of the rest of the app: the update and the problem report (About),
@@ -1366,6 +1367,23 @@ impl SettingsPanel {
                 }
             });
         }
+    }
+
+    /// The rules can change somewhere else (an import, a late settings load, another window): the
+    /// one-at-a-time pick follows. A pick out of range lands on the first rule; a pick that is
+    /// still valid is left alone, so the text being typed is not clobbered.
+    fn sync_rule_edit(&mut self, cx: &mut Context<Self>) {
+        let rules = SettingsStore::global(cx).read(cx).settings.color_rules.len();
+        let picked = self.rule_edit.target.get();
+        let target = match picked {
+            Some(ix) if ix < rules => Some(ix),
+            _ => (rules > 0).then_some(0),
+        };
+        if target == picked {
+            return;
+        }
+        self.rule_edit.target.set(target);
+        self.sync_rule_inputs(cx);
     }
 
     /// Add a rule (the palette cycles as new rules land) and show it in the editor.
