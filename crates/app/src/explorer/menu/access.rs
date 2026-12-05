@@ -288,7 +288,7 @@ mod access_tests {
         ),
         ("view_sub", "view_details view_icons view_columns"),
         ("new_bg", "new_folder new_folder_date new_text"),
-        ("new_in", "new_file_in new_folder_in"),
+        ("new_in", "new_file_in new_folder_in new_folder_date"),
         ("sort_sub", "asc desc"),
         (
             "path",

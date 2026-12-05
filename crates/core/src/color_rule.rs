@@ -233,11 +233,8 @@ pub fn exts_match(list: &str, entry: &Entry) -> bool {
         return false;
     }
     list.split(';').any(|item| {
-        let item = item.trim();
-        item.eq_ignore_ascii_case(ext)
-            || item
-                .strip_prefix('.')
-                .is_some_and(|it| it.eq_ignore_ascii_case(ext))
+        let item = item.trim().to_lowercase();
+        item == ext || item.strip_prefix('.').is_some_and(|it| it == ext)
     })
 }
 
@@ -276,7 +273,7 @@ pub fn date_matches(date: ColorRuleDate, modified: Option<SystemTime>, clock: Cl
         return false;
     };
     let (lo, hi) = calendar_span(date, clock);
-    secs >= lo && secs < hi
+    (lo..hi).contains(&secs)
 }
 
 /// The last-write time within a rolling window of `days` before "now". An
@@ -405,6 +402,15 @@ mod tests {
         assert!(exts_match("PNG", &f));
         assert!(!exts_match("jpg", &f));
         assert!(!exts_match("", &f));
+    }
+
+    #[test]
+    fn exts_match_is_unicode_case_insensitive() {
+        let f = file("Foto.Ä", 1, 0);
+        assert_eq!(f.extension(), "ä");
+        assert!(exts_match("Ä", &f), "uppercase in the list matches");
+        assert!(exts_match("ä", &f));
+        assert!(!exts_match("a", &f));
     }
 
     #[test]
@@ -679,12 +685,14 @@ mod tests {
         assert_eq!(u, ColorRule::default());
         assert!(serde_json::from_str::<ColorRule>(r#"{"scope":"nope"}"#).is_err());
         // New calendar/size variants serialize in snake_case and round-trip.
-        let mut s = ColorRule::default();
-        s.date = ColorRuleDate::ThisWeek;
-        s.size = ColorRuleSize::M10To100Mb;
+        let s = ColorRule {
+            date: ColorRuleDate::ThisWeek,
+            size: ColorRuleSize::M10To100Mb,
+            ..ColorRule::default()
+        };
         let j = serde_json::to_string(&s).unwrap();
         assert!(j.contains("\"date\":\"this_week\""));
-        assert!(j.contains("\"size\":\"m10_to_100mb\""));
+        assert!(j.contains("\"size\":\"m10_to100_mb\""));
         assert_eq!(serde_json::from_str::<ColorRule>(&j).unwrap(), s);
     }
 }

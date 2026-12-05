@@ -768,7 +768,7 @@ impl PreviewPane {
         scroll: &gpui::ScrollHandle,
         bars: super::office::SheetBars,
         frame_ratio: f32,
-        color_rules: &Vec<arke_core::color_rule::ColorRule>,
+        color_rules: &[arke_core::color_rule::ColorRule],
         rules_on: bool,
     ) -> AnyElement {
         match &preview.body {
@@ -886,7 +886,7 @@ impl PreviewPane {
         total: usize,
         scroll: &gpui::ScrollHandle,
         cx: Option<&mut Context<Self>>,
-        color_rules: &Vec<arke_core::color_rule::ColorRule>,
+        color_rules: &[arke_core::color_rule::ColorRule],
         rules_on: bool,
     ) -> AnyElement {
         Self::folder_list_at(dir, entries, total, None, scroll, cx, color_rules, rules_on)
@@ -901,7 +901,7 @@ impl PreviewPane {
         zoom: Option<f32>,
         scroll: &gpui::ScrollHandle,
         mut cx: Option<&mut Context<Self>>,
-        color_rules: &Vec<arke_core::color_rule::ColorRule>,
+        color_rules: &[arke_core::color_rule::ColorRule],
         rules_on: bool,
     ) -> AnyElement {
         let scale = zoom.unwrap_or(1.);

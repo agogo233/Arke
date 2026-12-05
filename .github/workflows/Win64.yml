@@ -2,7 +2,7 @@
 # the four dist files as one artifact (GitHub zips them flat: one unzip gives the bundle, no
 # nested zip). Portable is Arke's headline distribution (README "Install": a single exe, no
 # runtime), so this build skips the Inno Setup installer.
-name: portable
+name: Win64
 
 on:
   push:

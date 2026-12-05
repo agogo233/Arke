@@ -584,6 +584,13 @@ impl Explorer {
                         None,
                         C::NewFolderIn,
                     ),
+                    // Same switch as the background menu: on, the folder is named after the date.
+                    checked_item(
+                        lab("new_folder_date", t!("menu.new_folder_date")),
+                        None,
+                        C::ToggleNewFolderDate,
+                        new_folder_date,
+                    ),
                 ]));
             }
             entries.push(item(

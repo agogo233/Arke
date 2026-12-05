@@ -1081,10 +1081,13 @@ fn color_rules_section(
     cx: &mut Context<SettingsPanel>,
 ) -> AnyElement {
     let n = s.color_rules.len();
+    // The summary counts the rules that tint now; the pick below walks the whole list, where
+    // disabled rules can still be edited and re-enabled.
+    let active = s.color_rules.iter().filter(|rule| rule.enabled).count();
     let summary = text_summary(if !s.color_rules_enabled {
         t!("settings.color_rules_off").into_owned()
     } else {
-        t!("settings.color_rules_count", n = n).into_owned()
+        t!("settings.color_rules_count", n = active).into_owned()
     });
     let add = text_button(
         "color-rule-add",
