@@ -36,7 +36,7 @@ use crate::keynav::KeyStop as _;
 use crate::redraw::Stores;
 use crate::scrollbar::ScrollbarDrag;
 use crate::settings::{Accent, Settings, SettingsStore};
-use crate::text_input::TextInput;
+use crate::text_input::{InputEvent, TextInput};
 use crate::theme;
 
 mod about;
@@ -196,6 +196,21 @@ pub(crate) struct SettingsPanel {
     search: search::Search,
     /// The text boxes' events, and the settings, which the page redraws for.
     _subscriptions: Vec<Subscription>,
+    /// The color-rule editor: the rule its name/extension inputs show, and the
+    /// draft inputs themselves, committed on Enter or Escape.
+    rule_edit: RuleEdit,
+}
+
+/// The color-rule editor's state: which rule the inputs show and the two draft
+/// inputs (name and extensions), which commit on Enter or Escape like the
+/// other setting inputs.
+struct RuleEdit {
+    /// The rule the inputs show; `None` while there are no rules.
+    target: std::cell::Cell<Option<usize>>,
+    name: Entity<TextInput>,
+    _name_sub: Subscription,
+    exts: Entity<TextInput>,
+    _exts_sub: Subscription,
 }
 
 /// What a Browse button picks.
@@ -321,6 +336,27 @@ const PAGES: [PageDef; 8] = [
 
 /// Index of the About category; the "Import Arke settings" context menu opens it directly.
 pub(super) const ABOUT: usize = 7;
+
+/// As many color rules as the editor offers; the add button stays closed past this.
+const MAX_COLOR_RULES: usize = 100;
+/// The rule tints, Pulse's palette: red, orange, yellow, green, blue, purple, gray.
+const RULE_COLORS: [u32; 7] = [
+    0xef4444, 0xf59e0b, 0xeab308, 0x22c55e, 0x3b82f6, 0xa855f7, 0x94a3b8,
+];
+/// The `FILE_ATTRIBUTE_*` bits the rule attribute switches toggle, like the engine's mask.
+const RULE_ATTR_READONLY: u32 = 0x1;
+const RULE_ATTR_HIDDEN: u32 = 0x2;
+const RULE_ATTR_SYSTEM: u32 = 0x4;
+const RULE_ATTR_ARCHIVE: u32 = 0x20;
+const RULE_ATTR_COMPRESSED: u32 = 0x800;
+const RULE_ATTR_ENCRYPTED: u32 = 0x4000;
+
+/// Which of the two rule inputs a commit lands in.
+#[derive(Copy, Clone)]
+enum RuleText {
+    Name,
+    Exts,
+}
 
 /// A category's name in the UI language.
 fn page_title(def: &PageDef) -> SharedString {
@@ -673,6 +709,7 @@ impl SettingsPanel {
         let store = SettingsStore::global(cx);
         subscriptions.push(cx.observe_in(&store, window, |this, _, window, cx| {
             this.sync_accent_input(window, cx);
+            this.sync_rule_edit(cx);
             cx.notify();
         }));
         // What the pages show of the rest of the app: the update and the problem report (About),
@@ -687,6 +724,35 @@ impl SettingsPanel {
                 | Stores::FOLDER_VIEWS,
             cx,
         ));
+        // The color-rule editor: one rule at a time, name and extensions as drafts.
+        let rule_edit = {
+            let rules = SettingsStore::global(cx)
+                .read(cx)
+                .settings
+                .color_rules
+                .clone();
+            let target = (!rules.is_empty()).then_some(0);
+            let name = cx.new(|cx| {
+                TextInput::new(t!("settings.color_rules_name_ph").to_string(), cx).key_stop()
+            });
+            let name_sub = cx.subscribe_in(&name, window, Self::on_rule_name_input);
+            let exts = cx.new(|cx| {
+                TextInput::new(t!("settings.color_rules_exts_ph").to_string(), cx).key_stop()
+            });
+            let exts_sub = cx.subscribe_in(&exts, window, Self::on_rule_exts_input);
+            if let Some(ix) = target {
+                let rule = &rules[ix];
+                name.update(cx, |i, cx| i.replace_text(rule.name.clone(), cx));
+                exts.update(cx, |i, cx| i.replace_text(rule.exts.clone(), cx));
+            }
+            RuleEdit {
+                target: std::cell::Cell::new(target),
+                name,
+                _name_sub: name_sub,
+                exts,
+                _exts_sub: exts_sub,
+            }
+        };
         let shortcuts = shortcuts::Page::new(window, cx);
         let search = search::Search::new(window, cx);
         // List fonts in the background; there can be hundreds.
@@ -732,6 +798,7 @@ impl SettingsPanel {
             preview_input,
             shortcuts,
             backup: None,
+            rule_edit,
             dropdown: None,
             list_scroll: UniformListScrollHandle::new(),
             dropdown_panel: Rc::default(),
@@ -1223,6 +1290,179 @@ impl Render for SettingsPanel {
                     ))
                     .children(uninstall_dialog),
             )
+    }
+}
+
+impl SettingsPanel {
+    fn on_rule_name_input(
+        &mut self,
+        input: &Entity<TextInput>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.commit_rule_text(input, event, RuleText::Name, window, cx);
+    }
+
+    fn on_rule_exts_input(
+        &mut self,
+        input: &Entity<TextInput>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.commit_rule_text(input, event, RuleText::Exts, window, cx);
+    }
+
+    /// Rule name/extensions: typing keeps the draft in the box; Enter or Escape
+    /// commits it to the rule being edited.
+    fn commit_rule_text(
+        &mut self,
+        input: &Entity<TextInput>,
+        event: &InputEvent,
+        field: RuleText,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(event, InputEvent::Confirm | InputEvent::Cancel) {
+            return;
+        }
+        let text = input.read(cx).committed_text();
+        let target = self.rule_edit.target.get();
+        set(cx, move |s| {
+            if let Some(ix) = target.and_then(|i| (i < s.color_rules.len()).then_some(i))
+                && let Some(rule) = s.color_rules.get_mut(ix)
+            {
+                match field {
+                    RuleText::Name => rule.name = text.to_string(),
+                    RuleText::Exts => rule.exts = text.to_string(),
+                }
+            }
+        });
+        window.focus(&self.focus, cx);
+    }
+
+    /// Reload the rule's name/extensions into the inputs after the pick moved or the
+    /// rule list changed; the pick is deliberate, so the boxes are overwritten.
+    fn sync_rule_inputs(&mut self, cx: &mut Context<Self>) {
+        let settings = SettingsStore::global(cx).read(cx).settings.clone();
+        let target = self
+            .rule_edit
+            .target
+            .get()
+            .and_then(|i| (i < settings.color_rules.len()).then_some(i));
+        self.rule_edit.target.set(target);
+        let (name, exts) = match target {
+            Some(ix) => (
+                settings.color_rules[ix].name.clone(),
+                settings.color_rules[ix].exts.clone(),
+            ),
+            None => (String::new(), String::new()),
+        };
+        for (input, text) in [(&self.rule_edit.name, &name), (&self.rule_edit.exts, &exts)] {
+            let text = text.clone();
+            input.update(cx, |i, cx| {
+                if i.text() != text {
+                    i.replace_text(text, cx);
+                }
+            });
+        }
+    }
+
+    /// The rules can change somewhere else (an import, a late settings load, another window): the
+    /// one-at-a-time pick follows. A pick out of range lands on the first rule; a pick that is
+    /// still valid is left alone, so the text being typed is not clobbered.
+    fn sync_rule_edit(&mut self, cx: &mut Context<Self>) {
+        let rules = SettingsStore::global(cx).read(cx).settings.color_rules.len();
+        let picked = self.rule_edit.target.get();
+        let target = match picked {
+            Some(ix) if ix < rules => Some(ix),
+            _ => (rules > 0).then_some(0),
+        };
+        if target == picked {
+            return;
+        }
+        self.rule_edit.target.set(target);
+        self.sync_rule_inputs(cx);
+    }
+
+    /// Add a rule (the palette cycles as new rules land) and show it in the editor.
+    fn rule_add(&mut self, cx: &mut Context<Self>) {
+        let n = SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .color_rules
+            .len();
+        if n >= MAX_COLOR_RULES {
+            return;
+        }
+        let color = RULE_COLORS[n % RULE_COLORS.len()];
+        set(cx, move |s| {
+            s.color_rules.push(arke_core::color_rule::ColorRule {
+                color,
+                ..Default::default()
+            });
+        });
+        self.rule_edit.target.set(Some(n));
+        self.sync_rule_inputs(cx);
+        cx.notify();
+    }
+
+    /// Remove the rule in the editor; the last one moves in.
+    fn rule_remove(&mut self, cx: &mut Context<Self>) {
+        let target = self.rule_edit.target.get();
+        set(cx, move |s| {
+            if let Some(ix) = target.and_then(|i| (i < s.color_rules.len()).then_some(i)) {
+                s.color_rules.remove(ix);
+            }
+        });
+        let n = SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .color_rules
+            .len();
+        self.rule_edit.target.set(n.checked_sub(1));
+        self.sync_rule_inputs(cx);
+        cx.notify();
+    }
+
+    /// Move the rule in the editor up or down; the list order is the priority order.
+    fn rule_move(&mut self, up: bool, cx: &mut Context<Self>) {
+        let n = SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .color_rules
+            .len();
+        let from = self
+            .rule_edit
+            .target
+            .get()
+            .and_then(|i| (i < n).then_some(i));
+        let to = from.and_then(|ix| {
+            let to = if up {
+                ix.saturating_sub(1)
+            } else {
+                (ix + 1).min(n - 1)
+            };
+            (to != ix).then_some(to)
+        });
+        if let Some(to) = to {
+            let from = from.unwrap();
+            set(cx, move |s| s.color_rules.swap(from, to));
+            self.rule_edit.target.set(Some(to));
+            self.sync_rule_inputs(cx);
+            cx.notify();
+        }
+    }
+
+    /// Paint the rule in the editor with one of the palette colors.
+    fn rule_set_color(&mut self, color: u32, cx: &mut Context<Self>) {
+        let target = self.rule_edit.target.get();
+        set(cx, move |s| {
+            if let Some(ix) = target.and_then(|i| (i < s.color_rules.len()).then_some(i)) {
+                s.color_rules[ix].color = color;
+            }
+        });
     }
 }
 

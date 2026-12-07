@@ -768,6 +768,8 @@ impl PreviewPane {
         scroll: &gpui::ScrollHandle,
         bars: super::office::SheetBars,
         frame_ratio: f32,
+        color_rules: &[arke_core::color_rule::ColorRule],
+        rules_on: bool,
     ) -> AnyElement {
         match &preview.body {
             // Give the element the frame's aspect ratio; otherwise GPUI sizes by the image's own
@@ -812,9 +814,15 @@ impl PreviewPane {
                 .map(theme::preview_sheet)
                 .child(super::super::markdown_view::markdown(text, false))
                 .into_any_element(),
-            PreviewBody::Folder { entries, total } => {
-                Self::folder_list(&preview.path, entries, *total, scroll, None)
-            }
+            PreviewBody::Folder { entries, total } => Self::folder_list(
+                &preview.path,
+                entries,
+                *total,
+                scroll,
+                None,
+                color_rules,
+                rules_on,
+            ),
             PreviewBody::Document(doc) => super::office::document_body(doc, false, scroll),
             PreviewBody::Workbook(view) => {
                 super::office::sheet_grid(view, false, scroll, Some(bars))
@@ -878,8 +886,10 @@ impl PreviewPane {
         total: usize,
         scroll: &gpui::ScrollHandle,
         cx: Option<&mut Context<Self>>,
+        color_rules: &[arke_core::color_rule::ColorRule],
+        rules_on: bool,
     ) -> AnyElement {
-        Self::folder_list_at(dir, entries, total, None, scroll, cx)
+        Self::folder_list_at(dir, entries, total, None, scroll, cx, color_rules, rules_on)
     }
 
     /// [`folder_list`](Self::folder_list); `zoom` is Quick Look's text scale (`None` in the
@@ -891,6 +901,8 @@ impl PreviewPane {
         zoom: Option<f32>,
         scroll: &gpui::ScrollHandle,
         mut cx: Option<&mut Context<Self>>,
+        color_rules: &[arke_core::color_rule::ColorRule],
+        rules_on: bool,
     ) -> AnyElement {
         let scale = zoom.unwrap_or(1.);
         if entries.is_empty() {
@@ -904,6 +916,7 @@ impl PreviewPane {
                 .child(t!("list.empty").into_owned())
                 .into_any_element();
         }
+        let clock = crate::platform::sys::clock();
         let rows: Vec<AnyElement> = entries
             .iter()
             .enumerate()
@@ -917,7 +930,15 @@ impl PreviewPane {
                     .items_center()
                     .gap(theme::s_8())
                     .rounded(theme::r_8())
-                    .when(entry.is_hidden(), |d| d.text_color(theme::text_subtle()))
+                    .text_color(
+                        super::super::view::row_rule_tint(color_rules, rules_on, entry, clock).unwrap_or(
+                            if entry.is_hidden() {
+                                theme::text_subtle()
+                            } else {
+                                theme::text()
+                            },
+                        ),
+                    )
                     .child(kind_icon(file_kind(entry), theme::icon() * scale))
                     .child(
                         div()
@@ -1203,6 +1224,10 @@ impl PreviewPane {
         reason = "Layouts for each kind (no selection, archive, folder, other) are kept together for easy comparison"
     )]
     fn preview_column(&self, pane: gpui::Div, cx: &mut Context<Self>) -> AnyElement {
+        let (color_rules, rules_on) = {
+            let s = &crate::settings::SettingsStore::global(cx).read(cx).settings;
+            (s.color_rules.clone(), s.color_rules_enabled)
+        };
         let Some(preview) = &self.preview else {
             return pane
                 .items_center()
@@ -1240,7 +1265,15 @@ impl PreviewPane {
                     &drag,
                 ),
                 PreviewBody::Folder { entries, total } => Self::with_preview_scrollbar(
-                    Self::folder_list(&preview.path, entries, *total, &scroll, Some(cx)),
+                    Self::folder_list(
+                        &preview.path,
+                        entries,
+                        *total,
+                        &scroll,
+                        Some(cx),
+                        &color_rules,
+                        rules_on,
+                    ),
                     &scroll,
                     &drag,
                 ),
@@ -1396,6 +1429,8 @@ impl PreviewPane {
                                     Rc::clone(&self.previewer.hscrollbar),
                                 ),
                                 f32::from(shown.width) / f32::from(shown.height).max(1.),
+                                &color_rules,
+                                rules_on,
                             );
                             if Self::scrolls(&preview.body) {
                                 // A table reaches past the frame sideways: its own bar.

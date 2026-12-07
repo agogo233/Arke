@@ -942,6 +942,12 @@ pub(crate) struct Explorer {
     pub(crate) metrics: Metrics,
     bench: Option<Bench>,
     loading_task: Option<Task<()>>,
+    /// An enabled color rule follows the clock (a "last hour" band, a calendar day), so the
+    /// tints repaint on a minute boundary: otherwise they would go out of date on their own.
+    rule_clock_tick: bool,
+    /// The task that repaints the clock-following color rules each minute; replacing it in
+    /// [`rule_clock_tick`] cancels the one before.
+    rule_clock_task: Option<Task<()>>,
     /// Watcher changes too many for the UI thread in a large folder, merged in the background
     delta_merge: Option<DeltaMerge>,
     _event_loop: Task<()>,
@@ -1233,6 +1239,8 @@ impl Explorer {
             metrics: Metrics::default(),
             bench,
             loading_task: None,
+            rule_clock_tick: false,
+            rule_clock_task: None,
             delta_merge: None,
             _event_loop: event_loop,
             _subscriptions: subscriptions,
@@ -1366,7 +1374,48 @@ impl Explorer {
                 self.update_search(cx);
             }
         }
+        self.rule_clock_tick(cx);
         cx.notify();
+    }
+
+    /// Keeps the clock-watching color rules fresh: while one is on, the pane repaints once a
+    /// minute (a rolling "last hour" band or a calendar day can pass while the pane sits idle).
+    fn rule_clock_tick(&mut self, cx: &mut Context<Self>) {
+        let wants = Self::rules_follow_the_clock(cx);
+        if wants && !self.rule_clock_tick {
+            // Replacing the task cancels the one before: it may still be waiting out its minute.
+            self.rule_clock_task = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs(60))
+                        .await;
+                    if !this.update(cx, |this, cx| {
+                        cx.notify();
+                        this.rule_clock_tick_step(cx)
+                    }).is_ok_and(|wants| wants) {
+                        break;
+                    }
+                }
+            }));
+        }
+        self.rule_clock_tick = wants;
+    }
+
+    /// One tick of [`rule_clock_tick`]: report whether the next minute's tick is still wanted.
+    fn rule_clock_tick_step(&mut self, cx: &mut Context<Self>) -> bool {
+        let wants = Self::rules_follow_the_clock(cx);
+        self.rule_clock_tick = wants;
+        wants
+    }
+
+    /// An enabled color rule's recency moves with the clock: its tints would go out of date
+    /// while the pane sits idle.
+    fn rules_follow_the_clock(cx: &mut App) -> bool {
+        let settings = SettingsStore::global(cx).read(cx).settings.clone();
+        settings.color_rules_enabled
+            && settings.color_rules.iter().any(|rule| {
+                rule.enabled && rule.date != arke_core::color_rule::ColorRuleDate::Any
+            })
     }
 
     /// Whether items in `dir` may be read for thumbnails and exe icons: yes on local disks, on

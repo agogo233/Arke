@@ -36,6 +36,19 @@ pub(super) mod toasts;
 /// summary): only the count is shown
 pub(super) const SIZE_SUM_MAX: usize = 5_000;
 
+/// Tint for a row from the color rules: the first enabled matching rule
+/// (`arke_core::color_rule`); `None` when the master switch is off or nothing
+/// matches, so the caller falls back to its baseline (hidden dimming, plain text).
+/// `clock` supplies the local day the calendar date presets bound against.
+pub(crate) fn row_rule_tint(
+    rules: &[arke_core::color_rule::ColorRule],
+    enabled: bool,
+    entry: &arke_core::entry::Entry,
+    clock: arke_core::index_query::Clock,
+) -> Option<gpui::Rgba> {
+    arke_core::color_rule::resolve(rules, enabled, entry, clock).map(crate::theme::hex)
+}
+
 // ───────────────────────── Shared components ─────────────────────────
 
 #[derive(Clone, Copy, PartialEq, Eq)]

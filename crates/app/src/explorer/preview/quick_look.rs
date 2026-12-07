@@ -732,6 +732,10 @@ impl PreviewPane {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let (color_rules, rules_on) = {
+            let s = &crate::settings::SettingsStore::global(cx).read(cx).settings;
+            (s.color_rules.clone(), s.color_rules_enabled)
+        };
         // A video Quick Look plays covers its poster frame once its first frame is in.
         if let Some(player) = self.video_player(preview, cx) {
             return player;
@@ -869,6 +873,8 @@ impl PreviewPane {
                         Some(zoom),
                         &self.previewer.look_scroll,
                         None,
+                        &color_rules,
+                        rules_on,
                     ),
                     _ => Self::preview_body(
                         preview,
@@ -878,6 +884,8 @@ impl PreviewPane {
                             Rc::clone(&self.previewer.look_hscrollbar),
                         ),
                         PANE_IMAGE_RATIO,
+                        &color_rules,
+                        rules_on,
                     ),
                 };
                 let body = if Self::scrolls(&preview.body) {

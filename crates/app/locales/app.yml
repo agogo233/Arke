@@ -1340,6 +1340,438 @@ settings.tint_desc:
   es: Color de la barra lateral y la barra superior
   pt-BR: Cor da barra lateral e da barra superior
   ja: サイドバーと上部バーの色
+settings.color_rules:
+  en: "Color rules"
+  zh-TW: "顏色規則"
+  zh-CN: "颜色规则"
+  de: Farbregeln
+  es: Reglas de color
+  pt-BR: Regras de cor
+  ja: カラールール
+settings.color_rules_desc:
+  en: "Tints items by your rules; the first matching rule wins"
+  zh-TW: "按規則為項目上色；首條命中的規則生效"
+  zh-CN: "按规则为条目上色；首条命中的规则生效"
+  de: Färbt Einträge nach Ihren Regeln; die erste passende Regel gewinnt
+  es: Colorea los elementos con sus reglas; gana la primera que coincida
+  pt-BR: Coloriza os itens pelas regras; a primeira regra correspondente prevalece
+  ja: ルールで項目を色付けします。最初に一致したルールが優先されます
+settings.color_rules_master:
+  en: "Enable color rules"
+  zh-TW: "啟用顏色規則"
+  zh-CN: "启用颜色规则"
+  de: Farbregeln aktivieren
+  es: Activar reglas de color
+  pt-BR: Ativar regras de cor
+  ja: カラールールを有効にする
+settings.color_rules_enabled_rule:
+  en: "Rule enabled"
+  zh-TW: "規則啟用"
+  zh-CN: "规则启用"
+  de: Regel aktiv
+  es: Regla activada
+  pt-BR: Regra ativada
+  ja: ルールを有効にする
+settings.color_rules_rule:
+  en: "Rule"
+  zh-TW: "規則"
+  zh-CN: "规则"
+  de: Regel
+  es: Regla
+  pt-BR: Regra
+  ja: ルール
+settings.color_rules_rule_num:
+  en: "Rule %{n}"
+  zh-TW: "規則 %{n}"
+  zh-CN: "规则 %{n}"
+  de: "Regel %{n}"
+  es: "Regla %{n}"
+  pt-BR: "Regra %{n}"
+  ja: "ルール %{n}"
+settings.color_rules_add:
+  en: "Add"
+  zh-TW: "新增"
+  zh-CN: "添加"
+  de: Hinzufügen
+  es: Agregar
+  pt-BR: Adicionar
+  ja: 追加
+settings.color_rules_none:
+  en: "No rules yet; add one to start tinting items"
+  zh-TW: "尚無規則；新增一條開始上色"
+  zh-CN: "尚无规则；添加一条开始上色"
+  de: Noch keine Regeln; fügen Sie eine hinzu, um Einträge zu färben
+  es: Aún no hay reglas; añada una para empezar a colorear
+  pt-BR: Ainda sem regras; adicione uma para começar a colorizar
+  ja: まだルールがありません。追加して色付けを始めましょう
+settings.color_rules_name:
+  en: "Name"
+  zh-TW: "名稱"
+  zh-CN: "名称"
+  de: Name
+  es: Nombre
+  pt-BR: Nome
+  ja: 名前
+settings.color_rules_name_ph:
+  en: "e.g. report or *final*"
+  zh-TW: "如 report 或 *final*"
+  zh-CN: "如 report 或 *final*"
+  de: "z. B. report oder *final*"
+  es: "p. ej. report o *final*"
+  pt-BR: "ex.: report ou *final*"
+  ja: "例: report や *final*"
+settings.color_rules_exts:
+  en: "Extensions"
+  zh-TW: "副檔名"
+  zh-CN: "扩展名"
+  de: Dateiendungen
+  es: Extensiones
+  pt-BR: Extensões
+  ja: 拡張子
+settings.color_rules_exts_ph:
+  en: "e.g. jpg;png"
+  zh-TW: "如 jpg;png"
+  zh-CN: "如 jpg;png"
+  de: "z. B. jpg;png"
+  es: "p. ej. jpg;png"
+  pt-BR: "ex.: jpg;png"
+  ja: "例: jpg;png"
+settings.color_rules_match:
+  en: "Match"
+  zh-TW: "匹配條件"
+  zh-CN: "匹配条件"
+  de: Bedingung
+  es: Coincidencia
+  pt-BR: Correspondência
+  ja: 条件
+settings.color_rules_scope:
+  en: "Scope"
+  zh-TW: "範圍"
+  zh-CN: "范围"
+  de: Bereich
+  es: Ámbito
+  pt-BR: Escopo
+  ja: 対象
+settings.color_rules_size:
+  en: "Size"
+  zh-TW: "大小"
+  zh-CN: "大小"
+  de: Größe
+  es: Tamaño
+  pt-BR: Tamanho
+  ja: サイズ
+settings.color_rules_date:
+  en: "Modified"
+  zh-TW: "修改時間"
+  zh-CN: "修改时间"
+  de: Geändert
+  es: Modificado
+  pt-BR: Modificado
+  ja: 更新日時
+settings.color_rules_attrs:
+  en: "Attributes"
+  zh-TW: "屬性"
+  zh-CN: "属性"
+  de: Attribute
+  es: Atributos
+  pt-BR: Atributos
+  ja: 属性
+settings.color_rules_color:
+  en: "Color"
+  zh-TW: "顏色"
+  zh-CN: "颜色"
+  de: Farbe
+  es: Color
+  pt-BR: Cor
+  ja: 色
+settings.color_rules_order:
+  en: "Order"
+  zh-TW: "順序"
+  zh-CN: "顺序"
+  de: Reihenfolge
+  es: Orden
+  pt-BR: Ordem
+  ja: 順序
+settings.color_rules_up:
+  en: "Up"
+  zh-TW: "上移"
+  zh-CN: "上移"
+  de: Hoch
+  es: Arriba
+  pt-BR: Acima
+  ja: 上へ
+settings.color_rules_down:
+  en: "Down"
+  zh-TW: "下移"
+  zh-CN: "下移"
+  de: Runter
+  es: Abajo
+  pt-BR: Abaixo
+  ja: 下へ
+settings.color_rules_remove:
+  en: "Remove"
+  zh-TW: "移除"
+  zh-CN: "删除"
+  de: Entfernen
+  es: Quitar
+  pt-BR: Remover
+  ja: 削除
+settings.color_rules_off:
+  en: "Off"
+  zh-TW: "已關閉"
+  zh-CN: "已关闭"
+  de: Aus
+  es: Desactivado
+  pt-BR: Desligado
+  ja: オフ
+settings.color_rules_count:
+  en: "%{n} active"
+  zh-TW: "%{n} 條生效"
+  zh-CN: "%{n} 条生效"
+  de: "%{n} aktiv"
+  es: "%{n} activas"
+  pt-BR: "%{n} ativas"
+  ja: "%{n} 件有効"
+settings.scope_files:
+  en: "Files"
+  zh-TW: "文件"
+  zh-CN: "文件"
+  de: Dateien
+  es: Archivos
+  pt-BR: Arquivos
+  ja: ファイル
+settings.scope_folders:
+  en: "Folders"
+  zh-TW: "資料夾"
+  zh-CN: "文件夹"
+  de: Ordner
+  es: Carpetas
+  pt-BR: Pastas
+  ja: フォルダー
+settings.scope_both:
+  en: "Files and folders"
+  zh-TW: "文件和資料夾"
+  zh-CN: "文件和文件夹"
+  de: Beides
+  es: Archivos y carpetas
+  pt-BR: Arquivos e pastas
+  ja: 両方
+settings.size_any:
+  en: "Any size"
+  zh-TW: "任意大小"
+  zh-CN: "任意大小"
+  de: Beliebig
+  es: Cualquier tamaño
+  pt-BR: Qualquer tamanho
+  ja: サイズ問わない
+settings.size_empty:
+  en: "Empty"
+  zh-TW: "空文件"
+  zh-CN: "空文件"
+  de: Leer
+  es: Vacío
+  pt-BR: Vazio
+  ja: 空ファイル
+settings.size_lt1mb:
+  en: "Under 1 MB"
+  zh-TW: "小於 1 MB"
+  zh-CN: "小于 1 MB"
+  de: Unter 1 MB
+  es: Menos de 1 MB
+  pt-BR: Menos de 1 MB
+  ja: 1 MB 未満
+settings.size_m1to10mb:
+  en: "1–10 MB"
+  zh-TW: "1–10 MB"
+  zh-CN: "1–10 MB"
+  de: 1–10 MB
+  es: 1–10 MB
+  pt-BR: 1–10 MB
+  ja: 1–10 MB
+settings.size_m10to100mb:
+  en: "10–100 MB"
+  zh-TW: "10–100 MB"
+  zh-CN: "10–100 MB"
+  de: 10–100 MB
+  es: 10–100 MB
+  pt-BR: 10–100 MB
+  ja: 10–100 MB
+settings.size_m100to1gb:
+  en: "100 MB–1 GB"
+  zh-TW: "100 MB–1 GB"
+  zh-CN: "100 MB–1 GB"
+  de: 100 MB–1 GB
+  es: 100 MB–1 GB
+  pt-BR: 100 MB–1 GB
+  ja: 100 MB–1 GB
+settings.size_gt10mb:
+  en: "Over 10 MB"
+  zh-TW: "大於 10 MB"
+  zh-CN: "大于 10 MB"
+  de: Über 10 MB
+  es: Más de 10 MB
+  pt-BR: Mais de 10 MB
+  ja: 10 MB 超
+settings.size_gt100mb:
+  en: "Over 100 MB"
+  zh-TW: "大於 100 MB"
+  zh-CN: "大于 100 MB"
+  de: Über 100 MB
+  es: Más de 100 MB
+  pt-BR: Mais de 100 MB
+  ja: 100 MB 超
+settings.size_gt1gb:
+  en: "Over 1 GB"
+  zh-TW: "大於 1 GB"
+  zh-CN: "大于 1 GB"
+  de: Über 1 GB
+  es: Más de 1 GB
+  pt-BR: Mais de 1 GB
+  ja: 1 GB 超
+settings.date_any:
+  en: "Any time"
+  zh-TW: "任意時間"
+  zh-CN: "任意时间"
+  de: Beliebig
+  es: Cualquier momento
+  pt-BR: Qualquer momento
+  ja: いつでも
+settings.date_today:
+  en: "Today"
+  zh-TW: "今天"
+  zh-CN: "今天"
+  de: Heute
+  es: Hoy
+  pt-BR: Hoje
+  ja: 今日
+settings.date_yesterday:
+  en: "Yesterday"
+  zh-TW: "昨天"
+  zh-CN: "昨天"
+  de: Gestern
+  es: Ayer
+  pt-BR: Ontem
+  ja: 昨日
+settings.date_thisweek:
+  en: "This week"
+  zh-TW: "本週"
+  zh-CN: "本周"
+  de: Diese Woche
+  es: Esta semana
+  pt-BR: Esta semana
+  ja: 今週
+settings.date_thismonth:
+  en: "This month"
+  zh-TW: "本月"
+  zh-CN: "本月"
+  de: Dieser Monat
+  es: Este mes
+  pt-BR: Este mês
+  ja: 今月
+settings.date_thisyear:
+  en: "This year"
+  zh-TW: "今年"
+  zh-CN: "今年"
+  de: Dieses Jahr
+  es: Este año
+  pt-BR: Este ano
+  ja: 今年
+settings.date_last1hour:
+  en: "Last hour"
+  zh-TW: "最近一小時"
+  zh-CN: "最近一小时"
+  de: Letzte Stunde
+  es: Última hora
+  pt-BR: Última hora
+  ja: 過去1時間
+settings.date_last3hours:
+  en: "Last 3 hours"
+  zh-TW: "最近 3 小時"
+  zh-CN: "最近3小时"
+  de: Letzte 3 Stunden
+  es: Últimas 3 horas
+  pt-BR: Últimas 3 horas
+  ja: 過去3時間
+settings.date_last24hours:
+  en: "Last 24 hours"
+  zh-TW: "最近 24 小時"
+  zh-CN: "最近24小时"
+  de: Letzte 24 Stunden
+  es: Últimas 24 horas
+  pt-BR: Últimas 24 horas
+  ja: 過去24時間
+settings.date_last7days:
+  en: "Last 7 days"
+  zh-TW: "最近 7 天"
+  zh-CN: "最近7天"
+  de: Letzte 7 Tage
+  es: Últimos 7 días
+  pt-BR: Últimos 7 dias
+  ja: 過去7日間
+settings.date_last30days:
+  en: "Last 30 days"
+  zh-TW: "最近 30 天"
+  zh-CN: "最近30天"
+  de: Letzte 30 Tage
+  es: Últimos 30 días
+  pt-BR: Últimos 30 dias
+  ja: 過去30日間
+settings.date_last90days:
+  en: "Last 90 days"
+  zh-TW: "最近 90 天"
+  zh-CN: "最近90天"
+  de: Letzte 90 Tage
+  es: Últimos 90 días
+  pt-BR: Últimos 90 dias
+  ja: 過去90日間
+settings.attr_readonly:
+  en: "Read-only"
+  zh-TW: "唯讀"
+  zh-CN: "只读"
+  de: Schreibgeschützt
+  es: Solo lectura
+  pt-BR: Somente leitura
+  ja: 読み取り専用
+settings.attr_hidden:
+  en: "Hidden"
+  zh-TW: "隱藏"
+  zh-CN: "隐藏"
+  de: Verborgen
+  es: Oculto
+  pt-BR: Oculto
+  ja: 非表示
+settings.attr_system:
+  en: "System"
+  zh-TW: "系統"
+  zh-CN: "系统"
+  de: System
+  es: Sistema
+  pt-BR: Sistema
+  ja: システム
+settings.attr_archive:
+  en: "Archive"
+  zh-TW: "存檔"
+  zh-CN: "存档"
+  de: Archiv
+  es: Archivo
+  pt-BR: Arquivo
+  ja: アーカイブ
+settings.attr_compressed:
+  en: "Compressed"
+  zh-TW: "已壓縮"
+  zh-CN: "已压缩"
+  de: Komprimiert
+  es: Comprimido
+  pt-BR: Comprimido
+  ja: 圧縮済み
+settings.attr_encrypted:
+  en: "Encrypted"
+  zh-TW: "已加密"
+  zh-CN: "已加密"
+  de: Verschlüsselt
+  es: Cifrado
+  pt-BR: Criptografado
+  ja: 暗号化済み
 tint.none:
   en: Default
   zh-TW: 預設

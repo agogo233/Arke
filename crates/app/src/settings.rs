@@ -82,9 +82,9 @@ fn known_sections<'de, D: serde::Deserializer<'de>>(
 
 /// Reads a setting a later version may add values to (an enum): a value this version doesn't
 /// know falls back to the type's default, which is the field's default in [`Settings::default`],
-/// with a warning naming `field`. Without this one such value failed the whole file, the defaults
-/// were used, and the next change saved them over the user's settings (a later version's file
-/// after going back through the update channel, or its backup imported).
+/// with a warning naming `field`. Without this one such value failed the whole file, the
+/// defaults were used, and the next change saved them over the user's settings (a later
+/// version's file after going back through the update channel, or its backup imported).
 fn lenient_field<'de, D, T>(deserializer: D, field: &str) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -97,6 +97,34 @@ where
         );
         T::default()
     }))
+}
+
+/// Reads the color rules, dropping rules this version doesn't know (an unknown scope, size, or
+/// date value) and treating a missing or non-list value as none: one such rule must not fail the
+/// whole file, which would fall back to the defaults and save them over the user's settings on
+/// the next change.
+fn color_rules<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<arke_core::color_rule::ColorRule>, D::Error> {
+    let raw = serde_json::Value::deserialize(deserializer)?;
+    let Some(values) = raw.as_array() else {
+        if !raw.is_null() {
+            log::warn!(
+                "settings: color_rules is {raw}, which this version doesn't know; using none"
+            );
+        }
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for value in values {
+        match serde_json::from_value(value.clone()) {
+            Ok(rule) => out.push(rule),
+            Err(err) => log::warn!(
+                "settings: dropping a color rule this version doesn't know: {err}"
+            ),
+        }
+    }
+    Ok(out)
 }
 
 /// [`lenient_field`] for each enum-typed field (`deserialize_with = "lenient::<field>"`), so its
@@ -134,6 +162,7 @@ mod lenient {
         update_channel_choice,
         page,
         drag_default,
+        color_rules_enabled,
     );
 }
 
@@ -831,6 +860,14 @@ pub(crate) struct Settings {
     pub(crate) density: Density,
     /// Preview pane on the right.
     pub(crate) preview_pane: bool,
+    /// Row tints from color rules: the first enabled rule that matches an entry
+    /// wins (`arke_core::color_rule`); empty and off by default, like Pulse. A rule this version
+    /// doesn't know is dropped, not the whole file.
+    #[serde(deserialize_with = "color_rules")]
+    pub(crate) color_rules: Vec<arke_core::color_rule::ColorRule>,
+    /// Master switch for the color rules; off by default.
+    #[serde(deserialize_with = "lenient::color_rules_enabled")]
+    pub(crate) color_rules_enabled: bool,
     /// External preview program: Space hands the item to this command line instead of opening
     /// Arke's Quick Look (`external.rs`). Empty: off. Before 0.10 `space_quicklook` (see
     /// `legacy_tools::migrate`).
@@ -1131,6 +1168,8 @@ impl Default for Settings {
             last_tab: LastTabAction::default(),
             density: Density::default(),
             preview_pane: false,
+            color_rules: Vec::new(),
+            color_rules_enabled: false,
             external_preview: String::new(),
             search_default: crate::explorer::scope::Scope::default(),
             global_search: false,
@@ -3835,5 +3874,31 @@ mod tests {
             serde_json::json!([1, 2])
         );
         assert_eq!(settings.remote_places[1].other["label"], "A");
+    }
+
+    /// A color rule this version doesn't know drops only that rule; a value that isn't a list
+    /// reads as none instead of failing the whole file and its defaults being saved over it.
+    #[test]
+    fn an_unknown_color_rule_drops_only_that_rule() {
+        let json = br#"{
+            "color_rules": [
+                {"scope": "both", "date": "last1_hour", "size": "m10_to100_mb"},
+                {"scope": "nope"},
+                "not a rule"
+            ],
+            "color_rules_enabled": true
+        }"#;
+        let settings = decode(json).unwrap();
+        assert_eq!(settings.color_rules.len(), 1);
+        assert_eq!(
+            settings.color_rules[0].date,
+            arke_core::color_rule::ColorRuleDate::Last1Hour
+        );
+        assert!(settings.color_rules_enabled);
+        assert_eq!(decode(br#"{"color_rules": null}"#).unwrap().color_rules, []);
+        assert_eq!(
+            decode(br#"{"color_rules": "nope"}"#).unwrap().color_rules,
+            []
+        );
     }
 }
