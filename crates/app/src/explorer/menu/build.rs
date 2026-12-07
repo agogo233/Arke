@@ -522,6 +522,11 @@ impl Explorer {
                 MenuEntry::Separator,
                 item(lab("copy_path", t!("menu.copy_path")), None, C::CopyPath),
                 item(
+                    lab("copy_name", t!("menu.copy_file_name")),
+                    None,
+                    C::CopyName,
+                ),
+                item(
                     lab("open_explorer", t!("menu.open_in_explorer")),
                     None,
                     C::RevealInExplorer,
@@ -753,6 +758,11 @@ impl Explorer {
                 C::CopyRelativePath,
             ));
         }
+        entries.push(item(
+            lab("copy_name", t!("menu.copy_file_name")),
+            None,
+            C::CopyName,
+        ));
         // A folder's "New folder…" is a button here too, a click away (#190); the keyboard has it
         // in "New".
         let new_folder = new_in.then(|| {
@@ -983,6 +993,7 @@ fn pref_key(entry: &MenuEntry) -> Option<&'static str> {
             C::OpenWith(_) | C::ChooseApp => Some("open_with"),
             C::CopyPath => Some("copy_path"),
             C::CopyRelativePath => Some("relative_path"),
+            C::CopyName => Some("copy_name"),
             C::SearchInFolder => Some("search_folder"),
             C::RevealInExplorer => Some("reveal"),
             C::Properties => Some("properties"),

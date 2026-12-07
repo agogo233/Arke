@@ -136,6 +136,7 @@ impl Explorer {
             C::SortDirection(ascending) => self.pick_sort_direction(ascending, cx),
             C::CopyPath => self.copy_paths(&targets),
             C::CopyRelativePath => self.copy_relative_paths(&targets),
+            C::CopyName => self.copy_names(&targets),
             C::CopyAddress => self.copy_address(&targets),
             C::EditAddress => self.start_edit_path(window, cx),
             C::ClearHistory => {
@@ -349,6 +350,34 @@ impl Explorer {
             let result = shell
                 .set_clipboard_text(&text)
                 .map(|()| tn!("notice.paths_copied", count).into_owned())
+                .map_err(|e| e.to_string());
+            let _ = tx.send(AppEvent::Notice(result));
+        });
+    }
+
+    /// "Copy name": each item's name alone (`report.docx`), not its path (`Copy name`), one per
+    /// line; the current folder's name when nothing is selected. A drive root has no name of its
+    /// own, so its display path is what goes out; a share root keeps its share name.
+    fn copy_names(&self, targets: &[(PathBuf, bool)]) {
+        let name = |p: &std::path::Path| {
+            arke_core::path::leaf_name(p).unwrap_or_else(|| p.display().to_string())
+        };
+        let text = if targets.is_empty() {
+            self.current_path().map_or_else(String::new, name)
+        } else {
+            targets
+                .iter()
+                .map(|(p, _)| name(p))
+                .collect::<Vec<_>>()
+                .join("\r\n")
+        };
+        let count = targets.len().max(1);
+        let shell = Arc::clone(&self.services.shell);
+        let tx = self.events_tx.clone();
+        spawn_thread("copy-name", move || {
+            let result = shell
+                .set_clipboard_text(&text)
+                .map(|()| tn!("notice.names_copied", count).into_owned())
                 .map_err(|e| e.to_string());
             let _ = tx.send(AppEvent::Notice(result));
         });

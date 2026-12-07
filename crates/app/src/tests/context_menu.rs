@@ -680,3 +680,33 @@ fn a_menu_taller_than_the_screen_scrolls(cx: &mut TestAppContext) {
     let (_, offset) = panel(cx);
     assert!(offset < px(0.), "scrolled down to the last row: {offset:?}");
 }
+
+/// "Copy file name" puts each selected item's name alone on the clipboard, one per line, and the
+/// current folder's name when nothing is selected.
+#[gpui::test]
+fn copy_file_name_copies_names_without_the_path(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\c", vec![file("a.txt", 1), file("b.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    apply_to_fake_fs(&fs, &shell);
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\c");
+    wait_until(cx, &view, "load", loaded(r"C:\c"));
+
+    // Two selected: one name per line, without the path.
+    cx.simulate_keystrokes("down shift-down");
+    right_click(&view, cx, Some(1));
+    let labels = menu_labels(&view, cx).unwrap();
+    assert!(labels.contains(&t!("menu.copy_file_name").into_owned()), "{labels:?}");
+    run_command(&view, cx, MenuCommand::CopyName);
+    wait_shell("copy names", || shell.clipboard_text.lock().is_some());
+    assert_eq!(
+        shell.clipboard_text.lock().as_deref(),
+        Some("a.txt\r\nb.txt")
+    );
+
+    // Background: the current folder's name, with nothing selected.
+    right_click(&view, cx, None);
+    run_command(&view, cx, MenuCommand::CopyName);
+    wait_shell("copy name", || shell.clipboard_text.lock().as_deref() == Some("c"));
+    assert_eq!(shell.clipboard_text.lock().as_deref(), Some("c"));
+}

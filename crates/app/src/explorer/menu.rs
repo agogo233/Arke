@@ -133,6 +133,8 @@ pub(crate) enum MenuCommand {
     CopyPath,
     /// Details tree: the item's path below the folder shown (`src\ui\view.rs`).
     CopyRelativePath,
+    /// Each item's name alone (`report.docx`), not its path (the "Copy file name" row).
+    CopyName,
     NewFolder,
     /// "New" menu: name new folders after the local date instead of "New folder".
     ToggleNewFolderDate,
@@ -263,7 +265,7 @@ const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::Delete | C::DeleteForever | C::ClearHistory | C::DropRecycle | C::DropDelete => {
             Icon::Trash
         }
-        C::CopyPath | C::CopyRelativePath => Icon::CopyPath,
+        C::CopyPath | C::CopyRelativePath | C::CopyName => Icon::CopyPath,
         C::NewFolder | C::NewFolderIn | C::MoveToNewFolder => Icon::FolderPlus,
         C::Undo => Icon::Undo,
         C::Redo => Icon::Redo,
