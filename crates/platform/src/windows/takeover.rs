@@ -1480,32 +1480,105 @@ fn reopen_in_explorer(target: &Target, select: &[String]) {
     }
 }
 
-/// Shows `path` in a File Explorer window (`select`: its folder, with it selected), which "Open
-/// folders in Arke" leaves alone. Background thread.
+/// Shows `path` in a File Explorer window (with `select`, its folder with it selected; without,
+/// the folder or drive itself), which "Open folders in Arke" leaves alone. Background thread.
 pub fn reveal_in_explorer(path: &Path, select: bool) -> Result<(), PlatformError> {
-    use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
+    use windows::Win32::UI::Shell::{
+        ILFree, SHOpenFolderAndSelectItems, SHParseDisplayName, SEE_MASK_NOASYNC,
+        SHELLEXECUTEINFOW, ShellExecuteExW,
+    };
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     debug_assert!(!arke_core::fs::is_ui_thread());
     // This Explorer window is wanted; "Open folders in Arke" must leave it alone.
     note_reveal(path, select);
-    let quoted = format!("\"{}\"", path.display());
-    let params = if select {
-        format!("/select,{quoted}")
+
+    // SHOpenFolderAndSelectItems loads shell extensions that expect an OLE-initialized STA
+    // apartment. This runs on a plain worker thread (or the takeover thread on the early path), so
+    // initialize COM for the call and pair it below; a thread that already owns an STA gets S_FALSE
+    // and only has its reference count bumped.
+    let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+
+    // The launcher route (a new explorer.exe) is the fallback for paths the shell can neither parse
+    // nor reveal, so those still open as they did before this moved to SHOpenFolderAndSelectItems.
+    let launch_explorer = || -> Result<(), PlatformError> {
+        let quoted = format!("\"{}\"", path.display());
+        let params = if select {
+            format!("/select,{quoted}")
+        } else {
+            quoted
+        };
+        let file = windows::core::HSTRING::from("explorer.exe");
+        let params = windows::core::HSTRING::from(params);
+        let mut info = SHELLEXECUTEINFOW {
+            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_NOASYNC,
+            lpFile: PCWSTR(file.as_ptr()),
+            lpParameters: PCWSTR(params.as_ptr()),
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        // SAFETY: the string pointers in info are valid for the call. Only launches explorer.exe.
+        unsafe { ShellExecuteExW(&raw mut info) }.map_err(PlatformError::from)
+    };
+
+    let result = if select {
+        let path_wide: Vec<u16> =
+            path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let mut pidl = std::ptr::null_mut();
+        // SAFETY: path_wide is NUL-terminated; the PIDL is freed below after the reveal call that
+        // borrows it.
+        let parsed =
+            unsafe { SHParseDisplayName(PCWSTR(path_wide.as_ptr()), None, &raw mut pidl, 0, None) };
+        if parsed.is_err() || pidl.is_null() {
+            launch_explorer()
+        } else {
+            // The shell reuses an already-open window on the item's folder and selects the item,
+            // instead of starting a new explorer.exe process (whose lingering processes broke
+            // later windows).
+            // SAFETY: pidl was allocated by SHParseDisplayName and is freed right after the call.
+            let status = unsafe { SHOpenFolderAndSelectItems(pidl.cast_const(), None, 0) };
+            // SAFETY: pidl is no longer used after the call above.
+            unsafe { ILFree(Some(pidl.cast_const())) };
+            match status {
+                Ok(()) => Ok(()),
+                Err(err) => {
+                    log::info!(
+                        "takeover: reveal_in_explorer: SHOpenFolderAndSelectItems failed for {}, falling back to explorer.exe: {err}",
+                        path.display()
+                    );
+                    launch_explorer()
+                }
+            }
+        }
     } else {
-        quoted
+        // Without a selection the shell's default verb shows the folder or drive itself (in its own
+        // window, reusing an open one), not the parent with it selected.
+        let open_path = || -> Result<(), PlatformError> {
+            let file = windows::core::HSTRING::from(path.as_os_str());
+            let mut info = SHELLEXECUTEINFOW {
+                cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+                fMask: SEE_MASK_NOASYNC,
+                lpFile: PCWSTR(file.as_ptr()),
+                nShow: SW_SHOWNORMAL.0,
+                ..Default::default()
+            };
+            // SAFETY: the string pointer in info is valid for the call. Only asks the shell to open.
+            unsafe { ShellExecuteExW(&raw mut info) }.map_err(PlatformError::from)
+        };
+        open_path().or_else(|err| {
+            log::info!(
+                "takeover: reveal_in_explorer: opening {} failed, falling back to explorer.exe: {err}",
+                path.display()
+            );
+            launch_explorer()
+        })
     };
-    let file = windows::core::HSTRING::from("explorer.exe");
-    let params = windows::core::HSTRING::from(params);
-    let mut info = SHELLEXECUTEINFOW {
-        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
-        fMask: SEE_MASK_NOASYNC,
-        lpFile: PCWSTR(file.as_ptr()),
-        lpParameters: PCWSTR(params.as_ptr()),
-        nShow: SW_SHOWNORMAL.0,
-        ..Default::default()
-    };
-    // SAFETY: the string pointers in info are valid for the call. Only launches explorer.exe.
-    Ok(unsafe { ShellExecuteExW(&raw mut info) }?)
+
+    if com.is_ok() {
+        // SAFETY: pairs with the successful CoInitializeEx above.
+        unsafe { CoUninitialize() };
+    }
+    result
 }
 
 /// The process of the shell's desktop window; `None` when no shell runs.
