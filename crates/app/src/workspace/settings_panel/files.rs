@@ -11,7 +11,7 @@ use super::rows::{
 use super::{Page, SettingsPanel};
 use crate::assets::Icon;
 use crate::explorer::drop_policy::DragDefault;
-use crate::settings::{NavScope, Settings};
+use crate::settings::{ConflictPolicy, NavScope, Settings};
 use crate::text_input::{InputEvent, TextInput};
 use crate::theme;
 
@@ -297,6 +297,27 @@ fn file_ops_rows(
                 ],
                 s.drag_default,
                 |st, v| st.drag_default = v,
+                ui,
+            ),
+        ),
+        card(
+            Icon::Copy,
+            t!("settings.conflict_policy"),
+            Some(t!("settings.conflict_policy_desc")),
+            choice(
+                "conflict-policy",
+                &[
+                    (
+                        ConflictPolicy::Ask,
+                        t!("settings.conflict_policy_ask"),
+                    ),
+                    (
+                        ConflictPolicy::Replace,
+                        t!("settings.conflict_policy_replace"),
+                    ),
+                ],
+                s.conflict_policy,
+                |st, v| st.conflict_policy = v,
                 ui,
             ),
         ),

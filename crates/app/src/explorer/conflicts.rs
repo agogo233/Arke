@@ -527,13 +527,16 @@ const ANSWER_POLL: Duration = Duration::from_millis(50);
 /// Settles the name conflicts of `op` (a copy or move) before it runs, on the job's own thread:
 /// reads the destination (the job's progress says it is checking), and when names are taken,
 /// asks the user through `ask` and waits for the answer, unless `earlier` already holds the
-/// answer to each of them ([`answered_before`]). `Err` when the user or the job's Cancel stopped
-/// it; `Ok(None)` when nothing is left to do. Background thread.
+/// answer to each of them ([`answered_before`]). With [`crate::settings::ConflictPolicy::Replace`]
+/// the conflicts are settled instead of asked, before any earlier answer: every replaceable name
+/// is replaced, the rest kept as both. `Err` when the user or the job's Cancel stopped it; `Ok(None)` when
+/// nothing is left to do. Background thread.
 pub(crate) fn settle_with_user(
     op: &FileOp,
     fs: &dyn Fs,
     progress: &Arc<OpProgress>,
     ask: &flume::Sender<AppEvent>,
+    policy: crate::settings::ConflictPolicy,
     earlier: &[(Conflict, Choice)],
 ) -> Result<Option<SettledOp>, OpOutcome> {
     progress.checking.store(true, Ordering::Relaxed);
@@ -548,6 +551,13 @@ pub(crate) fn settle_with_user(
     );
     if scan.conflicts.is_empty() {
         return Ok(settle(&scan, &[]));
+    }
+    // "Replace": no dialog, the user opted out of being asked, even if an earlier run answered
+    // some: what can't be replaced still falls back to keep-both, exactly as a Replace the user
+    // picked per item would.
+    if policy == crate::settings::ConflictPolicy::Replace {
+        let choices = vec![Choice::Replace; scan.conflicts.len()];
+        return Ok(settle(&scan, &choices));
     }
     if let Some(choices) = answered_before(&scan.conflicts, earlier) {
         return Ok(settle(&scan, &choices));

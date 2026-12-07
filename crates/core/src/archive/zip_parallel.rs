@@ -7,8 +7,8 @@
 //!   only in case, a file where another entry needs a folder, a name that may be another file's
 //!   8.3 short name), so which entry wins never depends on timing. Such a zip is extracted in
 //!   order, as before.
-//! - Existing files are never overwritten; each file makes its folders before it is created, as
-//!   before (`create_dir_all` takes another thread making the same folder).
+//! - Existing files are left alone unless `overwrite` is asked for; each file makes its folders
+//!   before it is created, as before (`create_dir_all` takes another thread making the same folder).
 //! - Cancel stops every thread within one buffer and removes the file each was writing; an error
 //!   stops the others the same way. Of several errors, the first entry's is reported.
 //! - Progress is counted in one place, so it only grows.
@@ -135,7 +135,7 @@ impl Shared {
             match extract_zip_entry(zip, i, info, dest, inner, &mut on_bytes) {
                 Ok(outcome) => {
                     outcome.count(&mut summary);
-                    if outcome == ZipOutcome::File(Written::Done) {
+                    if matches!(outcome, ZipOutcome::File(Written::Done | Written::Overwritten)) {
                         self.progress.lock().files += 1;
                     }
                 }
@@ -150,6 +150,7 @@ impl Shared {
         total.dirs += summary.dirs;
         total.skipped_existing += summary.skipped_existing;
         total.skipped_unsafe += summary.skipped_unsafe;
+        total.overwritten += summary.overwritten;
     }
 
     fn fail(&self, i: usize, error: ArchiveError) {

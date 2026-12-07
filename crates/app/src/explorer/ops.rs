@@ -447,6 +447,9 @@ pub(crate) struct JobEnv {
     verify: bool,
     /// The external copy program, when copies and moves go to it (setting).
     external_copy: Option<crate::external::Command>,
+    /// How the names a copy or move meets are settled: asked in the conflict dialog, or every
+    /// replaceable one replaced without asking (`settings.conflict_policy`).
+    conflict_policy: crate::settings::ConflictPolicy,
 }
 
 /// Whether `op` would add, rename, move or delete a share itself (`\\server\share`) or put
@@ -563,16 +566,24 @@ impl JobEnv {
     }
 
     /// Settles the name conflicts of a copy or move with the user before it runs (see
-    /// `conflicts.rs`), as `earlier` answered them when they are the same: `Err` with how the job
-    /// ends when it was cancelled or nothing is left to do. Background thread.
+    /// `conflicts.rs`), as `earlier` answered them when they are the same, or without asking
+    /// under `settings.conflict_policy`'s Replace: `Err` with how the job ends when it was
+    /// cancelled or nothing is left to do. Background thread.
     fn settle(
         &self,
         op: &FileOp,
         progress: &Arc<OpProgress>,
         earlier: &[(super::conflicts::Conflict, super::conflicts::Choice)],
     ) -> Result<SettledOp, OpOutcome> {
-        super::conflicts::settle_with_user(op, &*self.fs, progress, &self.asks, earlier)?
-            .ok_or(OpOutcome::Done)
+        super::conflicts::settle_with_user(
+            op,
+            &*self.fs,
+            progress,
+            &self.asks,
+            self.conflict_policy,
+            earlier,
+        )?
+        .ok_or(OpOutcome::Done)
     }
 
     fn run_job(&self, op: &FileOp, progress: &Arc<OpProgress>) -> JobOutcome {
@@ -1141,6 +1152,7 @@ impl Explorer {
             external_copy: transfer
                 .then(|| external_copy(&settings.external_copy))
                 .flatten(),
+            conflict_policy: settings.conflict_policy,
         }
     }
 

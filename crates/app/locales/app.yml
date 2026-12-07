@@ -6740,6 +6740,62 @@ extract.skipped_existing_other:
   es: ", %{count} archivos existentes omitidos"
   pt-BR: ", %{count} arquivos existentes ignorados"
   ja: "、既存の %{count} 個のファイルをスキップしました"
+extract.overwritten_one:
+  en: ", replaced 1 existing file"
+  zh-TW: "，已取代 %{count} 個已存在的檔案"
+  zh-CN: "，已替换 %{count} 个已存在的文件"
+  de: ", 1 vorhandene Datei ersetzt"
+  es: ", 1 archivo existente reemplazado"
+  pt-BR: ", 1 arquivo existente substituído"
+  ja: "、既存の 1 個のファイルを置き換えました"
+extract.overwritten_other:
+  en: ", replaced %{count} existing files"
+  zh-TW: "，已取代 %{count} 個已存在的檔案"
+  zh-CN: "，已替换 %{count} 个已存在的文件"
+  de: ", %{count} vorhandene Dateien ersetzt"
+  es: ", %{count} archivos existentes reemplazados"
+  pt-BR: ", %{count} arquivos existentes substituídos"
+  ja: "、既存の %{count} 個のファイルを置き換えました"
+extract.overwrite_skipped:
+  en: " Same names were kept: this format can't check for a password before writing."
+  zh-TW: " 已保留同名檔案：此格式無法在寫入前檢查密碼。"
+  zh-CN: " 已保留同名文件：此格式无法在写入前检查密码。"
+  de: " Gleichnamige Dateien wurden behalten: dieses Format kann vor dem Schreiben nicht nach einem Passwort fragen."
+  es: " Se conservaron los archivos con el mismo nombre: este formato no puede comprobar la contraseña antes de escribir."
+  pt-BR: " Os arquivos com o mesmo nome foram mantidos: este formato não pode verificar a senha antes de gravar."
+  ja: " 同名のファイルは保持されました。この形式では書き込み前にパスワードを確認できません。"
+extract.ask_replace_title:
+  en: "Replace existing files?"
+  zh-TW: "取代已有的檔案？"
+  zh-CN: "替换已有文件？"
+  de: "Vorhandene Dateien ersetzen?"
+  es: "¿Reemplazar los archivos existentes?"
+  pt-BR: "Substituir arquivos existentes?"
+  ja: "既存のファイルを置き換えますか？"
+extract.ask_replace_body:
+  en: "Files in this folder with the same name as files in the archive will be replaced."
+  zh-TW: "此資料夾中與壓縮包同名的檔案將被取代。"
+  zh-CN: "此文件夹中与压缩包同名的文件将被替换。"
+  de: "Dateien in diesem Ordner mit demselben Namen wie im Archiv werden ersetzt."
+  es: "Los archivos de esta carpeta con el mismo nombre que en la compresión se reemplazarán."
+  pt-BR: "Os arquivos desta pasta com o mesmo nome que na compactação serão substituídos."
+  ja: "このフォルダ内で圧縮ファイルと同名のファイルは置き換えられます。"
+extract.ask_replace_ok:
+  en: "Replace"
+  zh-TW: "取代"
+  zh-CN: "替换"
+  de: "Ersetzen"
+  es: "Reemplazar"
+  pt-BR: "Substituir"
+  ja: "置き換える"
+extract.ask_replace_keep:
+  en: "Keep existing"
+  zh-TW: "保留原檔"
+  zh-CN: "保留原文件"
+  de: "Vorhandene behalten"
+  es: "Conservar los existentes"
+  pt-BR: "Manter os existentes"
+  ja: "既存のものを保持"
 extract.skipped_unsafe_one:
   en: ", skipped 1 unsafe or unsupported item"
   zh-TW: "，略過 %{count} 個不安全或不支援的項目"
@@ -9387,6 +9443,38 @@ settings.verify_copies_desc:
   es: Vuelve a leer cada copia y la compara con el original. Tarda más.
   pt-BR: Lê cada cópia de volta e compara com o original. Demora mais.
   ja: 各コピーを読み戻して元のファイルと比較します。時間がかかります。
+settings.conflict_policy:
+  en: "Files with the same name"
+  zh-TW: "同名人檔案"
+  zh-CN: "同名文件"
+  de: "Dateien mit gleichem Namen"
+  es: "Archivos con el mismo nombre"
+  pt-BR: "Arquivos com o mesmo nome"
+  ja: "同名のファイル"
+settings.conflict_policy_desc:
+  en: "When an extraction, copy or move meets files that are already in the destination folder: ask before replacing them, or replace them without asking."
+  zh-TW: "解壓縮、複製或移動遇到目標資料夾中已存在的同名檔案時：先詢問再取代，或不詢問直接取代。"
+  zh-CN: "解压、复制或移动遇到目标文件夹中已存在的同名文件时：先询问再替换，或不询问直接替换。"
+  de: "Wenn eine Extraktion, Kopie oder ein Verschieben auf Dateien stößt, die im Zielordner schon liegen: vor dem Ersetzen fragen oder ohne zu fragen ersetzen."
+  es: "Cuando una extracción, copia o desplazamiento se tope con archivos que ya están en la carpeta de destino: preguntar antes de reemplazarlos, o reemplazarlos sin preguntar."
+  pt-BR: "Quando uma extração, cópia ou movimento encontrar arquivos que já estão na pasta de destino: perguntar antes de substituí-los, ou substituí-los sem perguntar."
+  ja: "解凍・コピー・移動で、宛先フォルダに同名のファイルがすでに存在する場合の扱い。置き換える前に確認するか、確認せずに直接置き換えるか。"
+settings.conflict_policy_ask:
+  en: "Ask"
+  zh-TW: "詢問"
+  zh-CN: "询问"
+  de: "Fragen"
+  es: "Preguntar"
+  pt-BR: "Perguntar"
+  ja: "確認する"
+settings.conflict_policy_replace:
+  en: "Replace directly"
+  zh-TW: "直接取代"
+  zh-CN: "直接替换"
+  de: "Direkt ersetzen"
+  es: "Reemplazar directamente"
+  pt-BR: "Substituir diretamente"
+  ja: "直接置き換える"
 settings.external_copy:
   en: External copy program
   zh-TW: 外部複製程式

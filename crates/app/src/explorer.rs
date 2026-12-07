@@ -475,6 +475,15 @@ pub(crate) enum ViewMode {
     Columns,
 }
 
+/// One extraction request: the archive, whether it goes into its own folder instead of a new one,
+/// and the password of a retry after the first try stopped for one.
+#[derive(Clone, Debug)]
+pub(crate) struct ExtractRequest {
+    pub(crate) archive_path: PathBuf,
+    pub(crate) here: bool,
+    pub(crate) password: Option<String>,
+}
+
 /// Events handled by the tab strip (`Workspace`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ExplorerEvent {
@@ -515,7 +524,7 @@ pub(crate) enum ExplorerEvent {
     ConflictAsked,
     /// Needs a login for this network location (Workspace opens the dialog).
     NetLogin(PathBuf),
-    /// Extracting an archive needs its password (Workspace asks, then calls `extract_archive`).
+    /// Extracting an archive needs its password (Workspace asks, then calls `run_extract` with it).
     ArchivePassword(crate::archive_password::PasswordAsk),
     /// Moved to another folder (recorded in Recent).
     /// Arrived at a folder; `stepped` when the history recorded a step back to where it was.

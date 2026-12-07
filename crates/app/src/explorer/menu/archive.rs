@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use arke_core::archive::{
     self, ExtractOptions, ExtractProgress, ExtractSummary, archive_kind, folder_name_for,
 };
-use gpui::Context;
+use gpui::{Context, Window};
 use parking_lot::Mutex;
 use rust_i18n::t;
 
@@ -30,6 +30,9 @@ pub(crate) struct ExtractJob {
     /// The folder it makes its new folder or zip in, and that name (lowercase): taken for the jobs
     /// queued after it, before it exists.
     claim: Option<(PathBuf, String)>,
+    /// Whether same-named files in the destination are replaced (extracts only; the answer a
+    /// "replace?" confirmation gave, carried through a password retry).
+    pub(crate) overwrite: bool,
 }
 
 /// The file's name says it is an archive Arke extracts.
@@ -117,16 +120,17 @@ fn outcome(
 }
 
 impl Explorer {
-    /// Extracts `archive_path` into a new folder next to it, or `here`; `password` for a
-    /// protected zip or 7z (#346), asked for after a first try without one. Waits for this tab's
-    /// extraction or compression running now, if any (#407).
-    pub(crate) fn extract_archive(
+    /// Extracts one archive into a new folder next to it, or `req.here`, with `overwrite` as the
+    /// answer for files that are already in the destination. Runs in the background after this
+    /// tab's extraction or compression running now, if any (#407).
+    pub(crate) fn run_extract(
         &mut self,
-        archive_path: PathBuf,
-        here: bool,
-        password: Option<String>,
+        req: crate::explorer::ExtractRequest,
+        overwrite: bool,
         cx: &mut Context<Self>,
     ) {
+        let archive_path = req.archive_path.clone();
+        let here = req.here;
         let name = archive_path
             .file_name()
             .map_or_default(|n| n.to_string_lossy().into_owned());
@@ -156,6 +160,7 @@ impl Explorer {
                 ops,
                 progress: ExtractProgress::default(),
                 claim,
+                overwrite,
             },
             "extract",
             move |shell, progress, ops| {
@@ -168,11 +173,11 @@ impl Explorer {
                         cancel: &ops.cancel,
                         progress,
                         decode_legacy: &decode,
-                        password: password.as_deref(),
+                        password: req.password.as_deref(),
                         workers: archive_workers(shell, &archive_path, &parent),
+                        overwrite,
                     },
                 );
-                drop(password);
                 // Stopped before writing anything (a password to ask for, a method Arke can't
                 // read): the new folder goes. Only while it is empty, so nothing extracted is lost.
                 if folder.is_some() && result.is_err() {
@@ -186,6 +191,51 @@ impl Explorer {
             },
             cx,
         );
+    }
+
+    /// Extracts a batch of archives, in the order asked. Same-named files in the destination are
+    /// settled by `settings.conflict_policy`: "replace" goes straight to it; "ask" asks once for
+    /// the whole batch, and only when something can meet files there (extracting into a new
+    /// folder can't).
+    pub(crate) fn extract_archives(
+        &mut self,
+        reqs: Vec<crate::explorer::ExtractRequest>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if reqs.is_empty() {
+            return;
+        }
+        let policy = crate::settings::SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .conflict_policy;
+        match policy {
+            crate::settings::ConflictPolicy::Replace => {
+                for req in reqs {
+                    self.run_extract(req, true, cx);
+                }
+            }
+            crate::settings::ConflictPolicy::Ask => {
+                if reqs.iter().any(|req| req.here) {
+                    // One question for the batch; its answer settles every archive the same way.
+                    self.ask(
+                        t!("extract.ask_replace_title").into_owned(),
+                        t!("extract.ask_replace_body").into_owned(),
+                        t!("extract.ask_replace_ok").into_owned(),
+                        false,
+                        crate::explorer::confirm::ConfirmAction::Extract(reqs),
+                        window,
+                        cx,
+                    );
+                } else {
+                    // A new folder for each: nothing there can be replaced.
+                    for req in reqs {
+                        self.run_extract(req, false, cx);
+                    }
+                }
+            }
+        }
     }
 
     /// Zips into the same folder, named after the first item, or after the folder for several
@@ -217,6 +267,7 @@ impl Explorer {
                 ops,
                 progress: ExtractProgress::default(),
                 claim,
+                overwrite: false,
             },
             "compress",
             move |shell, progress, ops| {
@@ -423,6 +474,7 @@ impl Explorer {
                     archive,
                     here,
                     wrong,
+                    overwrite: job.overwrite,
                 },
             ));
             cx.notify();
@@ -458,6 +510,15 @@ impl Explorer {
                 } else {
                     tn!("extract.done", count).into_owned()
                 };
+                if s.overwritten > 0 {
+                    msg.push_str(&tn!(
+                        "extract.overwritten",
+                        usize::try_from(s.overwritten).unwrap_or(usize::MAX)
+                    ));
+                }
+                if s.overwrite_skipped {
+                    msg.push_str(&t!("extract.overwrite_skipped"));
+                }
                 if s.skipped_existing > 0 {
                     msg.push_str(&tn!(
                         "extract.skipped_existing",
@@ -471,7 +532,12 @@ impl Explorer {
                     ));
                 }
                 // A clean, complete run is in the operation center only (#266).
-                if s.cancelled || s.skipped_existing > 0 || s.skipped_unsafe > 0 {
+                if s.cancelled
+                    || s.overwritten > 0
+                    || s.overwrite_skipped
+                    || s.skipped_existing > 0
+                    || s.skipped_unsafe > 0
+                {
                     self.notice.text = Some(msg);
                 }
                 if let Some(folder) = folder {

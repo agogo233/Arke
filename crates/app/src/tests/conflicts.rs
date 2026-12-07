@@ -467,6 +467,69 @@ fn a_question_from_a_tab_in_the_background_brings_it_forward(cx: &mut TestAppCon
     assert!(settled(&shell).is_empty());
 }
 
+/// With "replace directly" the conflicts settle without a dialog: every replaceable name is
+/// replaced, and what can't be (a file against a folder) falls back to keep both, as a Replace
+/// picked per item would.
+#[gpui::test]
+fn the_replace_policy_settles_without_asking(cx: &mut TestAppContext) {
+    let fs = two_folders();
+    let shell = Arc::new(FakeShell::default());
+    crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+        s.update(
+            |st| st.conflict_policy = crate::settings::ConflictPolicy::Replace,
+            cx,
+        );
+    });
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\src");
+    wait_until(cx, &view, "load", loaded(r"C:\src"));
+    view.update(cx, |v, cx| {
+        v.run_transfer(everything(), PathBuf::from(r"C:\dst"), false, cx);
+    });
+    wait_until(cx, &view, "done without asking", |_| !settled(&shell).is_empty());
+    assert!(!asking(&view, cx), "no dialog was drawn");
+    let [op] = settled(&shell).try_into().unwrap();
+    assert_eq!(
+        op.items,
+        [
+            placed(r"C:\src\a.txt", r"C:\dst", Landing::Replaces),
+            placed(r"C:\src\b.txt", r"C:\dst", Landing::Free),
+            placed(r"C:\src\Docs\new.txt", r"C:\dst\docs", Landing::Free),
+            placed(
+                r"C:\src\Docs\sub\deep.txt",
+                r"C:\dst\docs\Sub",
+                Landing::Replaces
+            ),
+            // A file against a folder can't be replaced: it keeps both.
+            placed(
+                r"C:\src\Report",
+                r"C:\dst",
+                Landing::Renamed("Report (2)".into())
+            ),
+        ]
+    );
+    assert_eq!(
+        op.op,
+        FileOp::Copy {
+            sources: everything(),
+            dest: PathBuf::from(r"C:\dst"),
+        },
+        "the kept-as-both Report still runs"
+    );
+    let replaced: Vec<_> = op
+        .replaced
+        .iter()
+        .map(|seen| seen.path.clone())
+        .collect();
+    assert_eq!(
+        replaced,
+        [
+            PathBuf::from(r"C:\dst\a.txt"),
+            PathBuf::from(r"C:\dst\docs\Sub\deep.txt"),
+        ],
+        "what is replaced is what the user would have seen"
+    );
+}
+
 /// What a screen reader reads as focused, as (role, label).
 fn reads(cx: &mut VisualTestContext) -> (String, String) {
     let screen = super::screen::Screen::read(cx);
