@@ -14,7 +14,7 @@ use arke_core::sort::{SortColumn, SortSpec};
 use gpui::{App, AppContext, Context, Entity, Global, Subscription, Task};
 use serde::{Deserialize, Serialize};
 
-use crate::explorer::ViewMode;
+use crate::explorer::{IconSize, ViewMode};
 
 /// Debounce for coalescing consecutive changes into one write.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
@@ -78,6 +78,25 @@ fn known_sections<'de, D: serde::Deserializer<'de>>(
         }
     }
     Ok(out)
+}
+
+/// Reads a list of keys (the arranged regions' orders and hidden items, `layout.rs`): anything
+/// but a list of strings is left out, with a warning, instead of failing the whole file, which
+/// would fall back to the defaults. Keys this version doesn't know are kept here and skipped
+/// where they are used.
+fn string_list<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    let raw = serde_json::Value::deserialize(deserializer)?;
+    let serde_json::Value::Array(values) = raw else {
+        log::warn!("settings: a list of keys is {raw}; using an empty one");
+        return Ok(Vec::new());
+    };
+    Ok(values
+        .into_iter()
+        .filter_map(|v| match v {
+            serde_json::Value::String(key) => Some(key),
+            _ => None,
+        })
+        .collect())
 }
 
 /// Reads a setting a later version may add values to (an enum): a value this version doesn't
@@ -144,6 +163,7 @@ mod lenient {
 
     fields!(
         tab_layout,
+        tab_strip_place,
         new_tab,
         last_tab,
         density,
@@ -164,6 +184,7 @@ mod lenient {
         drag_default,
         conflict_policy,
         color_rules_enabled,
+        expanded,
     );
 }
 
@@ -220,6 +241,30 @@ pub(crate) enum TabLayout {
     Vertical,
     /// Tabs on top (browsers, Windows 11 Explorer).
     Horizontal,
+}
+
+/// Where the navigation group (back, forward, refresh, edit layout) is drawn (#707). Not in the
+/// title bar: there it would take the tabs' room, and the sidebar's top row is in that band
+/// already.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum NavPlace {
+    /// The sidebar's top row, beside the logo.
+    #[default]
+    SidebarTop,
+    /// The start of each pane's bar, before "Up".
+    PaneBar,
+}
+
+/// Where the tab strip is drawn while the tabs are on top ([`TabLayout::Horizontal`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum TabStripPlace {
+    /// A row of its own under the title bar.
+    #[default]
+    OwnRow,
+    /// In the title bar; the search moves into the active pane's path box.
+    TitleBar,
 }
 
 /// What Ctrl+T and the New tab buttons do (#90).
@@ -395,6 +440,9 @@ pub(crate) struct SessionTab {
     /// Pinned tabs stay at the top of the list and are spared by "Close other tabs".
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) pinned: bool,
+    /// The name a pinned tab was given, shown instead of its folder's (older files have none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) name: Option<String>,
     /// Dual pane: browsing in one side repeats in the other.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) synced: bool,
@@ -408,6 +456,15 @@ pub(crate) struct SessionTab {
         deserialize_with = "lenient::page"
     )]
     pub(crate) page: Option<SessionPage>,
+    /// The folders expanded in each pane's Details list, by their path below the pane's folder
+    /// (`sub\deeper`), so a saved workspace opens them again (#760). Only saved workspaces fill
+    /// it; the last session leaves it empty. Older files have none.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "lenient::expanded"
+    )]
+    pub(crate) expanded: Vec<Vec<String>>,
     /// Keys this version doesn't know, such as a later version's: kept and written back as they
     /// were, as [`Settings::other`] is.
     #[serde(flatten)]
@@ -642,6 +699,7 @@ pub(crate) enum SortBy {
     Created,
     Extension,
     Attributes,
+    Dimensions,
 }
 
 impl SortBy {
@@ -655,6 +713,7 @@ impl SortBy {
             Self::Created => SortColumn::Created,
             Self::Extension => SortColumn::Extension,
             Self::Attributes => SortColumn::Attributes,
+            Self::Dimensions => SortColumn::Dimensions,
         }
     }
 
@@ -668,6 +727,7 @@ impl SortBy {
             SortColumn::Created => Self::Created,
             SortColumn::Extension => Self::Extension,
             SortColumn::Attributes => Self::Attributes,
+            SortColumn::Dimensions => Self::Dimensions,
         }
     }
 }
@@ -699,6 +759,7 @@ pub(crate) struct ColumnWidths {
     pub(crate) extension: Option<u16>,
     pub(crate) attributes: Option<u16>,
     pub(crate) link_target: Option<u16>,
+    pub(crate) dimensions: Option<u16>,
     pub(crate) location: Option<u16>,
     /// Keys this version doesn't know, such as a later version's: kept and written back as they
     /// were, as [`Settings::other`] is.
@@ -718,6 +779,7 @@ impl ColumnWidths {
             Col::Extension => self.extension,
             Col::Attributes => self.attributes,
             Col::LinkTarget => self.link_target,
+            Col::Dimensions => self.dimensions,
             Col::Location => self.location,
         }
     }
@@ -733,6 +795,7 @@ impl ColumnWidths {
             Col::Extension => &mut self.extension,
             Col::Attributes => &mut self.attributes,
             Col::LinkTarget => &mut self.link_target,
+            Col::Dimensions => &mut self.dimensions,
             Col::Location => &mut self.location,
         };
         *slot = width;
@@ -781,6 +844,9 @@ pub(crate) enum Language {
     De,
     Es,
     PtBr,
+    Ru,
+    Fr,
+    Ko,
 }
 
 impl Language {
@@ -798,6 +864,9 @@ impl Language {
             Self::De => "de".into(),
             Self::Es => "es".into(),
             Self::PtBr => "pt-BR".into(),
+            Self::Ru => "ru".into(),
+            Self::Fr => "fr".into(),
+            Self::Ko => "ko".into(),
         }
     }
 }
@@ -863,6 +932,9 @@ pub(crate) struct Settings {
     pub(crate) recent: Vec<PathBuf>,
     #[serde(deserialize_with = "lenient::tab_layout")]
     pub(crate) tab_layout: TabLayout,
+    /// Where the tab strip is drawn with the tabs on top (layout edit mode).
+    #[serde(deserialize_with = "lenient::tab_strip_place")]
+    pub(crate) tab_strip_place: TabStripPlace,
     /// Opening a folder in a new tab switches to a tab already showing it instead.
     pub(crate) one_tab_per_folder: bool,
     /// What Ctrl+T does (#90).
@@ -887,6 +959,10 @@ pub(crate) struct Settings {
     /// Arke's Quick Look (`external.rs`). Empty: off. Before 0.10 `space_quicklook` (see
     /// `legacy_tools::migrate`).
     pub(crate) external_preview: String,
+    /// What the external preview program is sent when the selection moves to another item while
+    /// its preview is open: a line for the pipe of `external_preview`, with `{file}` and `{sid}`
+    /// (`external.rs`). Empty: nothing is sent (#145).
+    pub(crate) external_preview_switch: String,
     /// Where the search box searches when Ctrl+F opens it (#513).
     #[serde(deserialize_with = "lenient::search_default")]
     pub(crate) search_default: crate::explorer::scope::Scope,
@@ -909,6 +985,8 @@ pub(crate) struct Settings {
     pub(crate) search_excluded: Vec<PathBuf>,
     /// Recently opened network shares (`\\server\share`), newest first (sidebar Network section).
     pub(crate) net_places: Vec<PathBuf>,
+    /// Shares the user took out of the Network list: opening one no longer puts it back.
+    pub(crate) net_places_removed: Vec<PathBuf>,
     /// Saved SFTP and WebDAV locations (sidebar Network section). Never holds a password: those
     /// stay in Windows Credential Manager.
     pub(crate) remote_places: Vec<RemotePlace>,
@@ -941,6 +1019,34 @@ pub(crate) struct Settings {
     /// sidebar's empty space (#323).
     #[serde(deserialize_with = "known_sections")]
     pub(crate) hidden_sections: Vec<SidebarSection>,
+    /// The sidebar's sections in the order arranged (`layout.rs` keys: `home`, `favorites`,
+    /// `this_pc`, `network`, `tabs`), empty for the built-in order. Unknown keys are skipped and a
+    /// section it doesn't name keeps its built-in place, as in [`Settings::menu_order`].
+    #[serde(deserialize_with = "string_list")]
+    pub(crate) sidebar_order: Vec<String>,
+    /// The pane bar's buttons in the order arranged, the actions' and the view tools' together
+    /// (`layout.rs` keys), empty for the built-in order.
+    #[serde(deserialize_with = "string_list")]
+    pub(crate) pane_bar_order: Vec<String>,
+    /// The pane bar's buttons taken off it (`layout.rs` keys): their keys, menus and commands
+    /// still work.
+    #[serde(deserialize_with = "string_list")]
+    pub(crate) pane_bar_hidden: Vec<String>,
+    /// The navigation group's buttons taken off it (`refresh`, `edit_layout`); Back and Forward
+    /// always show.
+    #[serde(deserialize_with = "string_list")]
+    pub(crate) nav_hidden: Vec<String>,
+    /// The navigation group's buttons in the sidebar's top row, in their order (`layout.rs`
+    /// keys: `back`, `forward`, `refresh`, `edit_layout`); one in neither list goes here after
+    /// the one before it in the built-in order. Both lists empty: all four here, as built
+    /// (`layout::nav_order`).
+    #[serde(deserialize_with = "string_list")]
+    pub(crate) nav_sidebar_top: Vec<String>,
+    /// The navigation group's buttons at the start of each pane's bar, in their order.
+    #[serde(deserialize_with = "string_list")]
+    pub(crate) nav_pane_bar: Vec<String>,
+    /// The layout editor has shown, once, the tip on how it works (`workspace/edit_layout.rs`).
+    pub(crate) layout_tip_seen: bool,
     #[serde(deserialize_with = "lenient::accent")]
     pub(crate) accent: Accent,
     #[serde(deserialize_with = "lenient::tint")]
@@ -980,6 +1086,9 @@ pub(crate) struct Settings {
     /// View mode for new tabs.
     #[serde(deserialize_with = "lenient::default_view")]
     pub(crate) default_view: ViewMode,
+    /// Icon size of the Icons view for new tabs and folders with no view of their own (#477).
+    /// Older files and older versions have none: it stays the size Icons always had.
+    pub(crate) default_icon_size: IconSize,
     /// Remember the view and sort for each folder (`folder_views.rs`), like Windows File Explorer.
     /// Off: every tab keeps its own view and sort, following the defaults until changed.
     pub(crate) remember_folder_views: bool,
@@ -1068,14 +1177,21 @@ pub(crate) struct Settings {
     /// Share of the preview pane's height the dragged preview content takes above its details, in
     /// thousandths (`None`: automatic, from the content's shape).
     pub(crate) preview_split: Option<u16>,
+    /// The preview pane's details under the preview are folded away, so the preview takes their
+    /// room (#180).
+    pub(crate) preview_info_hidden: bool,
+    /// Size Quick Look's card was dragged to, app-wide (`None`: follows the window).
+    pub(crate) look_width: Option<u16>,
+    pub(crate) look_height: Option<u16>,
     /// Column view: the parent and current folder columns' widths.
     pub(crate) column_view_widths: ColumnViewWidths,
     pub(crate) show_type: bool,
     pub(crate) show_size: bool,
-    /// Extension, Attributes (R/H/S/A) and Link target columns, hidden by default.
+    /// Extension, Attributes (R/H/S/A), Link target and Dimensions columns, hidden by default.
     pub(crate) show_extension: bool,
     pub(crate) show_attributes: bool,
     pub(crate) show_link_target: bool,
+    pub(crate) show_dimensions: bool,
     /// Details columns after Name, left to right, as dragged in the header (`prefs::Col` keys).
     /// Unknown keys are ignored and missing columns keep their default place, so files from
     /// other versions still load.
@@ -1109,6 +1225,13 @@ pub(crate) struct Settings {
     pub(crate) menu_pin_seen: std::collections::BTreeMap<String, Vec<String>>,
     /// "More options" has shown, once, the line saying its pins keep a command in the main menu.
     pub(crate) pin_hint_seen: bool,
+    /// The Windows and other programs' items of the context menu are shown in the main menu,
+    /// under a line, instead of inside "More options".
+    pub(crate) expand_more_options: bool,
+    /// How many rows those items had when last read, by kind of target (`file`, `folder`,
+    /// `background`): the main menu keeps that many empty rows for them while they are read, so
+    /// it doesn't jump when they arrive.
+    pub(crate) more_options_rows: std::collections::BTreeMap<String, u32>,
     /// How long reading each drive's whole file table through the index service took (`C:\`
     /// keys), as last measured by Properties: a folder walk that has taken longer than that is
     /// overtaken by a read of the table (`properties.rs`).
@@ -1143,6 +1266,9 @@ pub(crate) struct Settings {
     /// before Arke 0.4 recorded it).
     pub(crate) whats_new_auto: bool,
     pub(crate) whats_new_seen: Option<String>,
+    /// The update whose page was read before it was installed (`Some("0.12.0")`, from its
+    /// notice, the Updates card or the tray): after restarting into it, only a notice says so.
+    pub(crate) whats_new_previewed: Option<String>,
     /// "Open with": the apps (exe paths) the user added.
     pub(crate) open_with_extra: Vec<PathBuf>,
     /// Start in the background at Windows sign-in, via a shortcut in the Startup folder (no registry).
@@ -1152,10 +1278,10 @@ pub(crate) struct Settings {
     pub(crate) start_menu: bool,
     /// The first-run card offering the Start menu shortcut was answered or dismissed.
     pub(crate) start_menu_offered: bool,
-    /// The setup guide (`workspace/welcome.rs`) was finished or skipped, so a first run doesn't
-    /// show it again; it still opens from Settings › About and the command palette.
+    /// The welcome page (`workspace/welcome.rs`) was finished or left, so it isn't offered again;
+    /// it still opens from Settings › About and the command palette.
     pub(crate) onboarding_done: bool,
-    /// What's new has shown, once, the entry offering the setup guide to someone who updated.
+    /// What's new has shown, once, the entry offering the welcome page to someone who updated.
     pub(crate) onboarding_offered: bool,
     /// The tabs of the window used last (the first of `session_windows`), which versions before
     /// 0.7 read as the whole last session.
@@ -1185,6 +1311,7 @@ impl Default for Settings {
             recycle_pinned: true,
             recent: Vec::new(),
             tab_layout: TabLayout::default(),
+            tab_strip_place: TabStripPlace::default(),
             one_tab_per_folder: true,
             new_tab: NewTabAction::default(),
             last_tab: LastTabAction::default(),
@@ -1193,6 +1320,7 @@ impl Default for Settings {
             color_rules: Vec::new(),
             color_rules_enabled: false,
             external_preview: String::new(),
+            external_preview_switch: String::new(),
             search_default: crate::explorer::scope::Scope::default(),
             global_search: false,
             search_network: Vec::new(),
@@ -1203,6 +1331,7 @@ impl Default for Settings {
             search_skip_build_dirs: false,
             search_history: true,
             net_places: Vec::new(),
+            net_places_removed: Vec::new(),
             remote_places: Vec::new(),
             insecure_http: Vec::new(),
             place_names: crate::place_names::Names::new(),
@@ -1217,6 +1346,13 @@ impl Default for Settings {
             sidebar_follow: false,
             collapsed_sections: Vec::new(),
             hidden_sections: Vec::new(),
+            sidebar_order: Vec::new(),
+            pane_bar_order: Vec::new(),
+            pane_bar_hidden: Vec::new(),
+            nav_hidden: Vec::new(),
+            nav_sidebar_top: Vec::new(),
+            nav_pane_bar: Vec::new(),
+            layout_tip_seen: false,
             font: String::new(),
             background_image: None,
             background_opacity: 20,
@@ -1232,6 +1368,7 @@ impl Default for Settings {
             sort_descending: false,
             folders: FolderOrder::default(),
             default_view: ViewMode::default(),
+            default_icon_size: IconSize::default(),
             remember_folder_views: true,
             keep_running: true,
             open_folders_in_arke: false,
@@ -1262,12 +1399,16 @@ impl Default for Settings {
             column_widths: ColumnWidths::default(),
             preview_width: None,
             preview_split: None,
+            preview_info_hidden: false,
+            look_width: None,
+            look_height: None,
             column_view_widths: ColumnViewWidths::default(),
             show_type: true,
             show_size: true,
             show_extension: false,
             show_attributes: false,
             show_link_target: false,
+            show_dimensions: false,
             column_order: Vec::new(),
             decimal_sizes: false,
             tray_icon: true,
@@ -1278,6 +1419,8 @@ impl Default for Settings {
             menu_pin_types: std::collections::BTreeMap::new(),
             menu_pin_seen: std::collections::BTreeMap::new(),
             pin_hint_seen: false,
+            expand_more_options: false,
+            more_options_rows: std::collections::BTreeMap::new(),
             mft_list: std::collections::BTreeMap::new(),
             shortcuts: std::collections::BTreeMap::new(),
             recent_commands: Vec::new(),
@@ -1290,6 +1433,7 @@ impl Default for Settings {
             taskbar_pins_id: None,
             whats_new_auto: true,
             whats_new_seen: None,
+            whats_new_previewed: None,
             open_with_extra: Vec::new(),
             show_checkboxes: false,
             status_chip: true,
@@ -1311,6 +1455,8 @@ impl Default for Settings {
 
 /// Max entries in the sidebar Network section.
 const NET_PLACES_MAX: usize = 6;
+/// Most removed shares remembered; the oldest removal is forgotten first.
+const NET_PLACES_REMOVED_MAX: usize = 100;
 
 impl Settings {
     /// Default sort from settings.
@@ -1341,7 +1487,12 @@ impl Settings {
         let Some(share) = arke_core::net::share_root(path) else {
             return;
         };
-        if self.net_places.first() == Some(&share) {
+        if self.net_places.first() == Some(&share)
+            || self
+                .net_places_removed
+                .iter()
+                .any(|p| arke_core::path::same(p, &share))
+        {
             return;
         }
         self.net_places
@@ -1350,8 +1501,42 @@ impl Settings {
         self.net_places.truncate(NET_PLACES_MAX);
     }
 
+    /// Drops the copies of a share a file saved by 0.11.1 holds (the same share in another letter
+    /// case or with a trailing separator), keeping the newest, and the ones the user removed.
+    fn dedupe_net_places(&mut self) {
+        let removed = &self.net_places_removed;
+        let mut seen = std::collections::HashSet::new();
+        self.net_places.retain(|p| {
+            let key = arke_core::path::key(p);
+            !removed.iter().any(|r| arke_core::path::key(r) == key) && seen.insert(key)
+        });
+    }
+
+    /// A share typed in the path bar: no longer removed, so opening it lists it again. Only
+    /// visits by other ways (a link, history) leave a removed share out.
+    pub(crate) fn unforget_share(&mut self, path: &Path) {
+        if let Some(share) = arke_core::net::share_root(path) {
+            self.net_places_removed
+                .retain(|p| !arke_core::path::same(p, &share));
+        }
+    }
+
+    /// Takes a share out of the Network list for good: visiting it later does not add it again,
+    /// unless it is typed in the path bar (`unforget_share`).
     pub(crate) fn forget_share(&mut self, share: &Path) {
-        self.net_places.retain(|p| p != share);
+        self.net_places.retain(|p| !arke_core::path::same(p, share));
+        if !self
+            .net_places_removed
+            .iter()
+            .any(|p| arke_core::path::same(p, share))
+        {
+            self.net_places_removed.push(share.to_path_buf());
+            let extra = self
+                .net_places_removed
+                .len()
+                .saturating_sub(NET_PLACES_REMOVED_MAX);
+            self.net_places_removed.drain(..extra);
+        }
         self.place_names.remove(&crate::place_names::key(share));
     }
 
@@ -1885,6 +2070,7 @@ fn decode(bytes: &[u8]) -> serde_json::Result<Settings> {
     let mut settings: Settings = serde_json::from_slice(bytes)?;
     // Not a migration: every version writes Acrylic this way, for 0.10's sake.
     settings.read_backdrop(bytes);
+    settings.dedupe_net_places();
     let from = usize::try_from(settings.version).unwrap_or(usize::MAX);
     for migrate in MIGRATIONS.iter().skip(from) {
         migrate(&mut settings, bytes);
@@ -2441,9 +2627,11 @@ mod tests {
             active_pane: 0,
             ratio: 0.5,
             pinned: false,
+            name: None,
             synced: false,
             home: false,
             page: None,
+            expanded: Vec::new(),
             other: serde_json::Map::new(),
         };
         let window = |path: &str| SessionWindow {
@@ -2522,6 +2710,37 @@ mod tests {
         assert!(!s.is_collapsed(SidebarSection::ThisPc));
         s.toggle_collapsed(SidebarSection::Favorites);
         assert!(s.collapsed_sections.is_empty());
+    }
+
+    /// The arranged regions (`layout.rs`): a file from before them loads with the built-in
+    /// arrangement, one that has them keeps them as written, and a list of another shape (edited
+    /// by hand, a later version's) is left out alone instead of failing the file.
+    #[test]
+    fn the_arranged_regions_load_from_old_and_odd_files() {
+        let read = |json: &[u8]| parse_settings(json, Path::new("settings.json")).unwrap();
+        let old = read(br#"{"show_hidden": true, "hidden_sections": ["network"]}"#);
+        assert!(old.show_hidden);
+        assert!(old.sidebar_order.is_empty() && old.pane_bar_order.is_empty());
+        assert!(old.pane_bar_hidden.is_empty() && old.nav_hidden.is_empty());
+        assert_eq!(old.hidden_sections, vec![SidebarSection::Network]);
+
+        let arranged = read(
+            br#"{"sidebar_order": ["tabs", "home", "someday"], "pane_bar_order": ["delete"],
+                "pane_bar_hidden": ["cut"], "nav_hidden": ["refresh"]}"#,
+        );
+        assert_eq!(arranged.sidebar_order, ["tabs", "home", "someday"]);
+        assert_eq!(arranged.pane_bar_order, ["delete"]);
+        assert_eq!(arranged.pane_bar_hidden, ["cut"]);
+        assert_eq!(arranged.nav_hidden, ["refresh"]);
+        let json = serde_json::to_string(&arranged).unwrap();
+        assert!(json.contains(r#""pane_bar_hidden":["cut"]"#), "{json}");
+
+        let odd = read(
+            br#"{"show_hidden": true, "sidebar_order": "tabs", "pane_bar_hidden": ["cut", 3, null]}"#,
+        );
+        assert!(odd.show_hidden, "the rest of the file loads");
+        assert!(odd.sidebar_order.is_empty());
+        assert_eq!(odd.pane_bar_hidden, ["cut"]);
     }
 
     /// Hidden sidebar sections are kept, once each; a name from a later version is skipped.
@@ -2646,9 +2865,11 @@ mod tests {
             active_pane: 0,
             ratio: 0.5,
             pinned: false,
+            name: None,
             synced: false,
             home: false,
             page: None,
+            expanded: Vec::new(),
             other: serde_json::Map::new(),
         });
         mine.session_windows.push(SessionWindow {
@@ -3040,6 +3261,36 @@ mod tests {
     }
 
     #[test]
+    fn a_removed_share_is_not_remembered_again() {
+        let mut s = Settings::default();
+        s.remember_share(Path::new(r"\\nas\docs\a"));
+        s.forget_share(Path::new(r"\\nas\docs"));
+        assert!(s.net_places.is_empty());
+        s.remember_share(Path::new(r"\\NAS\Docs\b"));
+        assert!(
+            s.net_places.is_empty(),
+            "visiting it does not bring it back"
+        );
+        s.forget_share(Path::new(r"\\nas\docs\"));
+        assert_eq!(
+            s.net_places_removed.len(),
+            1,
+            "removed once, whatever the spelling"
+        );
+    }
+
+    #[test]
+    fn saved_copies_of_a_share_are_merged_on_load() {
+        let json = r#"{"net_places": ["\\\\nas\\docs", "\\\\NAS\\Docs\\", "\\\\nas\\gone", "\\\\nas\\media"],
+            "net_places_removed": ["\\\\NAS\\GONE"]}"#;
+        let s = decode(json.as_bytes()).expect("settings decode");
+        assert_eq!(
+            s.net_places,
+            [PathBuf::from(r"\\nas\docs"), PathBuf::from(r"\\nas\media")]
+        );
+    }
+
+    #[test]
     fn remembers_the_shares_of_network_folders() {
         let mut s = Settings::default();
         s.remember_share(Path::new(r"C:\Users"));
@@ -3191,9 +3442,11 @@ mod tests {
                         active_pane: 0,
                         ratio: 0.5,
                         pinned: false,
+                        name: None,
                         synced: false,
                         home: false,
                         page: None,
+                        expanded: Vec::new(),
                         other: object(serde_json::json!({"color": "red"})),
                     }],
                     active: 0,
@@ -3348,9 +3601,11 @@ mod tests {
                 active_pane: 1,
                 ratio: 0.4,
                 pinned: true,
+                name: Some("Projects".to_owned()),
                 synced: true,
                 home: false,
                 page: Some(SessionPage::Recycle),
+                expanded: vec![vec!["src".to_owned(), r"src\app".to_owned()], Vec::new()],
                 other: serde_json::Map::new(),
             }],
             active: 0,
@@ -3418,7 +3673,18 @@ mod tests {
             keys.sort();
             keys
         };
-        let tab = ["active_pane", "page", "panes", "pinned", "ratio", "synced"];
+        // A pinned tab's name and the folders expanded in its panes (written only when it has
+        // them, as here).
+        let tab = [
+            "active_pane",
+            "expanded",
+            "name",
+            "page",
+            "panes",
+            "pinned",
+            "ratio",
+            "synced",
+        ];
         let place = ["height", "maximized", "width", "x", "y"];
         assert_eq!(keys("/session"), ["active", "tabs", "workspace"]);
         assert_eq!(keys("/session/tabs/0"), tab);
@@ -3440,6 +3706,7 @@ mod tests {
             [
                 "attributes",
                 "created",
+                "dimensions",
                 "extension",
                 "link_target",
                 "location",
@@ -3591,9 +3858,11 @@ mod tests {
                 active_pane: 1,
                 ratio: 0.5,
                 pinned: true,
+                name: None,
                 synced: false,
                 home: false,
                 page: Some(SessionPage::Settings),
+                expanded: Vec::new(),
                 other: serde_json::Map::new(),
             }],
             active: 0,

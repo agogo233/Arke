@@ -1365,7 +1365,11 @@ fn files_dropped_on_a_program_open_with_it(cx: &mut TestAppContext) {
     wait_until(cx, &view, "load", loaded(r"C:\d"));
     cx.run_until_parked();
     let program = cx.debug_bounds("row-0").expect("tool.exe's row").center();
-    let x = cx.debug_bounds("row-1").expect("x.txt's row").center();
+    // On its name: the row's blank space would draw a marquee (#917).
+    let x = cx
+        .debug_bounds("name:x.txt")
+        .expect("x.txt's name")
+        .center();
     cx.simulate_mouse_down(x, MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_move(
         x + point(px(30.), px(4.)),
