@@ -104,7 +104,8 @@ fn the_new_entries_are_grouped_and_move_to_new_folder_can_be_hidden(cx: &mut Tes
         labels_at(&view, cx, 1),
         [
             t!("menu.new_file_in").into_owned(),
-            t!("menu.new_folder_in").into_owned()
+            t!("menu.new_folder_in").into_owned(),
+            t!("menu.new_folder_date").into_owned()
         ]
     );
     cx.simulate_keystrokes("escape escape");

@@ -134,6 +134,8 @@ pub(crate) enum MenuCommand {
     /// Details tree: the item's path below the folder shown (`src\ui\view.rs`).
     CopyRelativePath,
     NewFolder,
+    /// "New" menu: name new folders after the local date instead of "New folder".
+    ToggleNewFolderDate,
     NewTextFile,
     /// Folder item: a new folder inside it.
     NewFolderIn,
@@ -274,6 +276,7 @@ const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::RevealInExplorer => Icon::Explorer,
         C::TogglePin => Icon::Pin,
         C::NewTextFile | C::NewFileIn => Icon::Plus,
+        C::ToggleNewFolderDate => Icon::Calendar,
         C::Properties => Icon::Info,
         C::OpenWith(_) | C::ChooseApp => Icon::OpenWith,
         C::ImportSettings => Icon::Settings,

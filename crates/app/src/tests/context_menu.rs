@@ -31,6 +31,7 @@ fn background_menu_new_text_file_and_more_options(cx: &mut TestAppContext) {
             .map(|m| m.labels_at(1))),
         Some(vec![
             t!("menu.new_folder").into_owned(),
+            t!("menu.new_folder_date").into_owned(),
             t!("menu.new_text_file").into_owned()
         ])
     );
@@ -64,6 +65,62 @@ fn background_menu_new_text_file_and_more_options(cx: &mut TestAppContext) {
             name: second.clone(),
         }]
     );
+}
+
+/// The "New" submenu's date row: checked by default; picking it flips the persisted setting, and
+/// the check follows it on the next opening.
+#[gpui::test]
+fn the_new_submenus_date_row_toggles_the_setting(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\t", vec![dir("docs")]);
+    let shell = Arc::new(FakeShell::default());
+    apply_to_fake_fs(&fs, &shell);
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\t");
+    wait_until(cx, &view, "load", loaded(r"C:\t"));
+    wait_watcher(&fs, r"C:\t");
+
+    let dated = || {
+        cx.update(|_, cx| {
+            crate::settings::SettingsStore::global(cx)
+                .read(cx)
+                .settings
+                .new_folder_date_name
+        })
+    };
+    assert!(dated(), "dated names are the default");
+
+    let open_new = || {
+        right_click(&view, cx, None);
+        let labels = menu_labels(&view, cx).unwrap();
+        assert_eq!(labels[0], format!("{} ›", t!("menu.new")), "{labels:?}");
+        super::popup_menus::highlight_row(cx, &t!("menu.new"));
+        cx.simulate_keystrokes("right");
+    };
+    let checked_at_1 = || {
+        view.update(cx, |v, _| {
+            v.context_menu
+                .open
+                .as_ref()
+                .map(|m| m.checked_labels_at(1))
+                .unwrap_or_default()
+        })
+    };
+
+    open_new();
+    assert!(
+        checked_at_1().contains(&t!("menu.new_folder_date").into_owned()),
+        "the row is checked while the setting is on"
+    );
+    run_command(&view, cx, MenuCommand::ToggleNewFolderDate);
+    assert!(!dated(), "picking it turns the setting off");
+
+    open_new();
+    assert!(
+        !checked_at_1().contains(&t!("menu.new_folder_date").into_owned()),
+        "the check follows the setting"
+    );
+    run_command(&view, cx, MenuCommand::ToggleNewFolderDate);
+    assert!(dated(), "and back on");
 }
 
 /// Shortcuts to folders open inside Arke; shortcuts to files go to the default app. The menu has

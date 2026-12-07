@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use arke_core::Selection;
 use arke_core::path::NameError;
@@ -1137,6 +1138,18 @@ fn external_copy(line: &str) -> Option<crate::external::Command> {
     }
 }
 
+/// Default name for a new folder: today's local date (`2026-12-03`) when `dated`, else the
+/// localized "New folder". `local` are the date parts from `Shell::local_parts`; without them
+/// the date can't be known (tests, a broken zone), so the localized name stands in.
+pub(crate) fn default_new_folder_name(dated: bool, local: Option<[u16; 6]>) -> String {
+    if dated {
+        if let Some([y, m, d, ..]) = local {
+            return format!("{y:04}-{m:02}-{d:02}");
+        }
+    }
+    t!("ops.new_folder_name").into_owned()
+}
+
 impl Explorer {
     /// Settings for a job thread. `transfer`: a copy or move the user started, which may go to
     /// the external copy program (undo and redo never do).
@@ -2007,7 +2020,15 @@ impl Explorer {
             .collect();
         let name = match kind {
             NewItem::Folder => {
-                arke_core::path::unique_name(&t!("ops.new_folder_name"), |n| existing.contains(n))
+                let dated = crate::settings::SettingsStore::global(cx)
+                    .read(cx)
+                    .settings
+                    .new_folder_date_name;
+                let base = default_new_folder_name(
+                    dated,
+                    self.services.shell.local_parts(SystemTime::now()),
+                );
+                arke_core::path::unique_name(&base, |n| existing.contains(n))
             }
             NewItem::TextFile | NewItem::File => {
                 arke_core::path::unique_file_name(&t!("ops.new_text_file_name"), "txt", |n| {
@@ -2836,6 +2857,19 @@ fn undo_subject(undo: &Undo) -> Option<(String, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_new_folder_name_follows_the_date_preference() {
+        assert_eq!(
+            default_new_folder_name(true, Some([2026, 12, 3, 0, 0, 0])),
+            "2026-12-03"
+        );
+        // Without the local date (tests, a broken zone) the localized name stands in, and
+        // turning the preference off gives it too.
+        let plain = default_new_folder_name(false, Some([2026, 12, 3, 0, 0, 0]));
+        assert_eq!(plain, default_new_folder_name(true, None));
+        assert_ne!(plain, "2026-12-03");
+    }
 
     #[test]
     fn the_recycle_bin_is_asked_about_once_per_drive() {
