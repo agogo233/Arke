@@ -241,6 +241,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-end", ExtendLast, list),
         KeyBinding::new("ctrl-a", SelectAll, list),
         KeyBinding::new("ctrl-space", ToggleCursor, list),
+        // Where Ctrl+Space turns the Chinese input method on and off (#944).
+        KeyBinding::new("ctrl-alt-space", ToggleCursor, list),
         KeyBinding::new("space", SpacePreview, list),
         KeyBinding::new("shift-space", SpacePreview, list),
         KeyBinding::new("escape", Escape, list),
@@ -1150,9 +1152,9 @@ struct Press {
     /// A marquee drawn from a row's blank space (#917) just ended: the release over that row is
     /// no click on its item. Cleared by the next press on an item.
     after_marquee: bool,
-    /// Press inside a multi-selection: keep the selection (it may be dragged) and narrow to this
-    /// item on release if no drag happened.
-    narrow_to: Option<usize>,
+    /// A press on a selected item keeps the selection (it may be dragged): what its release does
+    /// to it, on which item, if no drag happened.
+    on_release: Option<(usize, selection::OnRelease)>,
     /// What the last single-click-mode click opened: the item and the folder it was in. A later
     /// click of the same quick run that lands on the same item in the same folder must not open
     /// it again (a file would launch twice; a folder that did not navigate is not worth a retry).
