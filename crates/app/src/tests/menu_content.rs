@@ -185,6 +185,7 @@ fn new_lists_the_file_types_windows_registers(cx: &mut TestAppContext) {
 
     let all = [
         t!("menu.new_sub_folder").into_owned(),
+        t!("menu.new_folder_date").into_owned(),
         t!("menu.new_shortcut").into_owned(),
         "—".to_owned(),
         "Compressed (zipped) Folder".to_owned(),

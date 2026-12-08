@@ -10,8 +10,8 @@
 //!
 //! Reading the registrations takes a while (every extension's key), so it is done in the
 //! background, kept, and read again only now and then. A menu never waits for it: it lists what
-//! was read last. The very first time that is Folder and the text document, and an open menu takes
-//! the rest as soon as the read is done.
+//! was read last. The very first time that is Folder, the dated-name switch and the text
+//! document, and an open menu takes the rest as soon as the read is done.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -19,9 +19,12 @@ use std::time::{Duration, Instant};
 use gpui::{Context, Global};
 use rust_i18n::t;
 
-use super::{ContextMenu, MenuCommand, MenuEntry, ShellMenuEvent, decorate, item, lab};
+use super::{
+    ContextMenu, MenuCommand, MenuEntry, ShellMenuEvent, checked_item, decorate, item, lab,
+};
 use crate::explorer::{AppEvent, Explorer, spawn_thread};
 use crate::media::MenuIcon;
+use crate::settings::SettingsStore;
 use crate::shell::{NewType, NewTypes};
 
 /// How long what was read is listed before a menu asks for it again (a program installed
@@ -69,16 +72,27 @@ struct Known {
 
 impl Global for Known {}
 
-/// The rows of a folder's "New": Folder (F), Shortcut (S), then the types by name. The text
-/// document is Arke's own command (its name, its key T); without a registration for it (or before
-/// the first read) it is Arke's own row.
-pub(super) fn new_rows(list: &NewList) -> Vec<MenuEntry> {
+/// The rows of a folder's "New": Folder (F), the dated-name switch, Shortcut (S), then the types
+/// by name. The text document is Arke's own command (its name, its key T); without a registration
+/// for it (or before the first read) it is Arke's own row.
+pub(super) fn new_rows(list: &NewList, dated: bool) -> Vec<MenuEntry> {
     use MenuCommand as C;
     let mut rows = vec![item(
         lab("new_sub_folder", t!("menu.new_sub_folder")),
         Some("Ctrl+Shift+N"),
         C::NewFolder,
     )];
+    // Checkable: on, new folders are named after the local date (`explorer/ops.rs`). The switch is
+    // a row of the list itself, so a list read again in the background keeps it.
+    rows.insert(
+        1,
+        checked_item(
+            lab("new_folder_date", t!("menu.new_folder_date")),
+            None,
+            C::ToggleNewFolderDate,
+            dated,
+        ),
+    );
     if list.shortcut.is_some() {
         rows.push(item(
             lab("new_shortcut", t!("menu.new_shortcut")),
@@ -120,9 +134,9 @@ pub(super) fn new_rows(list: &NewList) -> Vec<MenuEntry> {
 }
 
 impl ContextMenu {
-    /// A folder menu's "New" takes the list just read (one made before it was in shows Folder
-    /// and the text document only). The highlight in it stays where it was.
-    fn show_new_list(&mut self, list: &NewList) {
+    /// A folder menu's "New" takes the list just read (one made before it was in shows Folder,
+    /// the dated-name switch and the text document only). The highlight in it stays where it was.
+    fn show_new_list(&mut self, list: &NewList, dated: bool) {
         if self.new_list.is_none() {
             return;
         }
@@ -138,7 +152,7 @@ impl ContextMenu {
         }) else {
             return;
         };
-        let rows = new_rows(list);
+        let rows = new_rows(list, dated);
         let count = rows.len();
         if let Some(MenuEntry::Submenu { children, .. }) = self.entries.get_mut(at) {
             *children = rows;
@@ -209,11 +223,15 @@ impl Explorer {
         known.list = list.clone();
         known.read_at = Some(Instant::now());
         known.reading = false;
+        let dated = SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .new_folder_date_name;
         if let Some(early) = self.context_menu.early.as_mut() {
-            early.menu.show_new_list(&list);
+            early.menu.show_new_list(&list, dated);
         }
         if let Some(menu) = self.context_menu.open.as_mut() {
-            menu.show_new_list(&list);
+            menu.show_new_list(&list, dated);
             cx.notify();
         }
     }

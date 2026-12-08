@@ -554,18 +554,7 @@ impl Explorer {
         if targets.is_empty() {
             // Folder, Shortcut and the file types programs register, as in File Explorer (#735).
             let none = NewList::default();
-            let mut new = new_rows(new_list.unwrap_or(&none));
-            // Checkable: on, new folders are named after the local date (`explorer/ops.rs`).
-            new.insert(
-                1.min(new.len()),
-                checked_item(
-                    lab("new_folder_date", t!("menu.new_folder_date")),
-                    None,
-                    C::ToggleNewFolderDate,
-                    new_folder_date,
-                ),
-            );
-            decorate(&mut new);
+            let new = new_rows(new_list.unwrap_or(&none), new_folder_date);
             let mut entries = vec![
                 Self::new_submenu(new),
                 item_if(
