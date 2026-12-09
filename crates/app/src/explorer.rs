@@ -46,6 +46,7 @@ mod folder_view;
 mod frame;
 pub(crate) mod groups;
 mod icons;
+mod late_files;
 mod layout;
 mod list_ime;
 mod localized_names;
@@ -107,7 +108,8 @@ pub(crate) use preview::{PreviewBody, PreviewData};
 #[cfg(test)]
 pub(crate) use preview::{Saved, saved_since, take_built_rows_for_test};
 pub(crate) use top_bar::{
-    TitleLayout, page_search_row, tabs_in_title_bar, title_name_width, title_search_place,
+    AdminAlone, TitleLayout, page_search_row, tabs_in_title_bar, title_name_width,
+    title_search_place,
 };
 
 // The confirmation's keys, which the Recycle Bin's confirmation uses too (#844).
@@ -148,6 +150,10 @@ actions!(
         SelectLast,
         ExtendPrev,
         ExtendNext,
+        /// Shift+Left and Shift+Right: one item back or on in the views with several to a row
+        /// (#990).
+        ExtendLeft,
+        ExtendRight,
         ExtendPageUp,
         ExtendPageDown,
         ExtendFirst,
@@ -235,6 +241,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("end", SelectLast, list),
         KeyBinding::new("shift-up", ExtendPrev, list),
         KeyBinding::new("shift-down", ExtendNext, list),
+        KeyBinding::new("shift-left", ExtendLeft, list),
+        KeyBinding::new("shift-right", ExtendRight, list),
         KeyBinding::new("shift-pageup", ExtendPageUp, list),
         KeyBinding::new("shift-pagedown", ExtendPageDown, list),
         KeyBinding::new("shift-home", ExtendFirst, list),
@@ -378,6 +386,12 @@ pub(crate) enum AppEvent {
     Notice(Result<String, String>),
     /// Open this folder in Arke (e.g. a shortcut to a folder).
     OpenFolder(PathBuf),
+    /// Where the folder shortcut just opened leads; `token` is the pane's `retry_token` when it was
+    /// looked up.
+    ShortcutTarget {
+        target: PathBuf,
+        token: u64,
+    },
     /// Go to the item's folder and select it ("Open file location" on a shortcut).
     RevealPath(PathBuf),
     /// Progress of the extraction or compression with this progress center id.
@@ -1065,6 +1079,10 @@ pub(crate) struct Explorer {
     pub(crate) showing_cached: bool,
     /// Changes on every navigation; auto-retry only reopens if the user hasn't gone elsewhere.
     retry_token: u64,
+    /// Folders this pane reached through a folder shortcut. They are listed as they are, even when
+    /// they look like a folder shortcut themselves: a share whose root holds a `desktop.ini` and
+    /// `target.lnk` pointing back at it was opened over and over (#1007).
+    shortcut_targets: Vec<PathBuf>,
     last_timing: Option<ListTiming>,
     started_at: Instant,
     pub(crate) metrics: Metrics,
@@ -1383,6 +1401,7 @@ impl Explorer {
             failed_keys: [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()],
             showing_cached: false,
             retry_token: 0,
+            shortcut_targets: Vec::new(),
             last_timing: None,
             started_at,
             metrics: Metrics::default(),

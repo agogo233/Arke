@@ -48,7 +48,9 @@ Arke also keeps watching for new File Explorer windows for the cases the registr
 such as `explorer.exe /select,...`. On PCs where Windows sends Win+E straight to File Explorer without
 asking the registration (a change Windows has been rolling out since late 2026), Arke takes Win+E with
 a keyboard hook while it runs in the background: it only reacts to E while a Windows key is held and
-records nothing.
+never records what you type. When File Explorer opens at Home or This PC anyway, the log gets one line
+saying how long ago a key and a Windows key reached the hook, and whether Shift, Ctrl or Alt was held
+with a Win+E.
 
 ## Network access
 
@@ -76,4 +78,5 @@ the administrator prompt) or `--dry-run` (only lists what it would remove). Inst
 `arke --uninstall` leaves the exe to it; remove it with `scoop uninstall arke`.
 
 Removing Arke by hand instead? Turn "Open folders in Arke" off (or run `arke --restore-explorer`)
-**before** deleting the exe, so folders keep opening in File Explorer.
+**before** deleting the exe, so folders keep opening in File Explorer. Already deleted it and folders
+don't open? Run `arke --restore-explorer` with any copy of Arke, a portable one too.
