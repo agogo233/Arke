@@ -214,6 +214,14 @@ cargo nextest run --workspace  # tests
 В [CONTRIBUTING.md](CONTRIBUTING.md) (на английском) описаны соглашения и процесс выпуска, в
 [docs/architecture.md](docs/architecture.md) (на английском) — устройство кода.
 
+## Политика подписи кода
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
+[SignPath Foundation](https://signpath.org/) (бесплатная подпись кода от SignPath.io, сертификат
+выдан SignPath Foundation). Коммиты, ревью и утверждение: [Koimsurai](https://github.com/Koimsurai).
+Подписываются только exe, собранные процессом выпуска этого репозитория на GitHub Actions из коммита
+с тегом, и каждый выпуск перед подписью утверждается вручную.
+
 ## Конфиденциальность
 
 Arke не собирает и не отправляет никаких данных о вас или ваших файлах. Он выходит в сеть только
@@ -240,3 +248,5 @@ Arke упомянут в [технической рассылке Жуаня И�
 [AGPL-3.0](LICENSE). Уведомления о сторонних компонентах находятся в
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), а тексты лицензий зависимостей — в
 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+Copyright © 2026 Koimsurai ([NOTICE](NOTICE))

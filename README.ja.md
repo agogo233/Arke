@@ -176,6 +176,11 @@ cargo nextest run --workspace  # tests
 
 規約とリリース手順は [CONTRIBUTING.md](CONTRIBUTING.md)、コードの構成は [docs/architecture.md](docs/architecture.md) にあります（どちらも英語）。
 
+## コード署名ポリシー
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
+[SignPath Foundation](https://signpath.org/)（SignPath.io による無償のコード署名、証明書は SignPath Foundation が発行）。コミット、レビュー、承認：[Koimsurai](https://github.com/Koimsurai)。署名されるのは、このリポジトリの GitHub Actions のリリースワークフローがタグ付きコミットからビルドした exe だけで、各リリースは署名前に手作業で承認されます。
+
 ## プライバシー
 
 Arke は、あなたやあなたのファイルに関するデータを一切収集も送信もしません。オンラインに接続するのは、新しいバージョンを GitHub で確認するとき（オフにできます）、ダウンロードするとき、そしてご自身で開くネットワークの場所に接続するときだけです（[詳細](docs/system-changes.md#network-access)、英語）。
@@ -191,3 +196,5 @@ Arke は [阮一峰のテック週刊 #420](https://www.ruanyifeng.com/blog/2026
 ## ライセンス
 
 [AGPL-3.0](LICENSE)。サードパーティの通知は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) に、依存関係のライセンス全文は [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) にあります。
+
+Copyright © 2026 Koimsurai ([NOTICE](NOTICE))

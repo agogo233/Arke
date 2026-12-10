@@ -882,6 +882,14 @@ impl PreviewPane {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // The next item still loading, briefly: the picture before it stays (#1184), rather than
+        // an empty stage between the two. Past the grace the placeholder shows as before.
+        if let PreviewBody::Loading(since) = preview.body
+            && since.elapsed() < super::LOADING_GRACE
+            && let Some(leaving) = &self.previewer.leaving
+        {
+            return self.quick_look_body(leaving, window, cx);
+        }
         let (color_rules, rules_on) = {
             let s = &crate::settings::SettingsStore::global(cx).read(cx).settings;
             (s.color_rules.clone(), s.color_rules_enabled)
@@ -1112,6 +1120,7 @@ impl PreviewPane {
         };
         let stage = div()
             .id("ql-image")
+            .debug_selector(|| "ql-image".into())
             .relative()
             .size_full()
             .overflow_hidden()

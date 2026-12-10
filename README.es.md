@@ -213,6 +213,15 @@ cargo nextest run --workspace  # tests
 [CONTRIBUTING.md](CONTRIBUTING.md) (en inglés) recoge las convenciones y el proceso de publicación, y
 [docs/architecture.md](docs/architecture.md) (en inglés) cómo está organizado el código.
 
+## Política de firma de código
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
+[SignPath Foundation](https://signpath.org/) (firma de código gratuita de SignPath.io, certificado
+emitido por SignPath Foundation). Commits, revisión y aprobación:
+[Koimsurai](https://github.com/Koimsurai). Solo se firman los exe que compila el flujo de publicación
+de este repositorio en GitHub Actions a partir de un commit con etiqueta, y cada versión se aprueba a
+mano antes de firmarla.
+
 ## Privacidad
 
 Arke no recopila ni envía ningún dato sobre usted ni sobre sus archivos. Solo se conecta a internet
@@ -239,3 +248,5 @@ El nombre viene de la mitología griega: Arke es la hermana gemela de Iris, amba
 
 [AGPL-3.0](LICENSE). Los avisos de terceros están en [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md),
 y los textos de licencia de las dependencias en [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+Copyright © 2026 Koimsurai ([NOTICE](NOTICE))
