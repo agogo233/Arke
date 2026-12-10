@@ -484,6 +484,11 @@ impl Explorer {
             let s = &crate::settings::SettingsStore::global(cx).read(cx).settings;
             (s.color_rules.clone(), s.color_rules_enabled)
         };
+        let tags = crate::path_colors::PathColorStore::global(cx)
+            .read(cx)
+            .snapshot()
+            .clone();
+        let dir = self.current_path().unwrap_or_else(|| Path::new(""));
         let clock = crate::platform::sys::clock();
         // Skip the cursor ring when the only selected item is the cursor, to avoid doubling the
         // selection background.
@@ -525,7 +530,7 @@ impl Explorer {
                         self.item_a11y_label(entry)
                     })
                     .map(|row| self.tree_a11y(ix, entry, row, cx))
-                    .text_color(super::row_rule_tint(&color_rules, rules_on, entry, clock).unwrap_or(
+                    .text_color(super::row_rule_tint(&color_rules, rules_on, dir, entry, clock, &tags).unwrap_or(
                         if entry.is_hidden() {
                             theme::text_subtle()
                         } else {
@@ -799,6 +804,11 @@ impl Explorer {
             let s = &crate::settings::SettingsStore::global(cx).read(cx).settings;
             (s.color_rules.clone(), s.color_rules_enabled)
         };
+        let tags = crate::path_colors::PathColorStore::global(cx)
+            .read(cx)
+            .snapshot()
+            .clone();
+        let dir = self.current_path().unwrap_or_else(|| Path::new(""));
         let clock = crate::platform::sys::clock();
         let single = self.selection.len() <= 1;
         let renaming = self
@@ -853,7 +863,7 @@ impl Explorer {
                             .pt(theme::s_4())
                             .px(theme::s_4())
                             .gap(theme::s_4())
-                            .text_color(super::row_rule_tint(&color_rules, rules_on, entry, clock).unwrap_or(
+                            .text_color(super::row_rule_tint(&color_rules, rules_on, dir, entry, clock, &tags).unwrap_or(
                                 if entry.is_hidden() {
                                     theme::text_subtle()
                                 } else {
@@ -1248,6 +1258,7 @@ impl Explorer {
                             hit,
                             cursor,
                             base.as_deref(),
+                            &results.root,
                             &shell,
                             focused,
                             cx,
@@ -1266,6 +1277,7 @@ impl Explorer {
         hit: &Arc<arke_core::SearchHit>,
         cursor: Option<usize>,
         base: Option<&Path>,
+        root: &Path,
         shell: &Arc<dyn crate::shell::Shell>,
         focused: bool,
         cx: &mut Context<Self>,
@@ -1275,13 +1287,19 @@ impl Explorer {
             let s = &crate::settings::SettingsStore::global(cx).read(cx).settings;
             (s.color_rules.clone(), s.color_rules_enabled)
         };
+        let tags = crate::path_colors::PathColorStore::global(cx)
+            .read(cx)
+            .snapshot()
+            .clone();
+        let rel = Path::new(&*hit.rel);
+        let dir = root.join(rel.parent().unwrap_or_else(|| Path::new("")));
         let clock = crate::platform::sys::clock();
         let location = hit_location(base, hit);
         let is_selected = self.hit_selected(ix, hit);
         // As in a folder's rows: no ring when the cursor is the only selected item.
         let is_cursor = cursor == Some(ix) && !(is_selected && self.search_selected_count() <= 1);
         self.row_shell(ix, is_selected, is_cursor, focused, cx)
-            .text_color(super::row_rule_tint(&color_rules, rules_on, entry, clock).unwrap_or_else(|| theme::text()))
+            .text_color(super::row_rule_tint(&color_rules, rules_on, &dir, entry, clock, &tags).unwrap_or_else(|| theme::text()))
             .a11y_item(ix, is_selected, cursor == Some(ix), || {
                 let modified = entry.modified.map(|t| shell.format_time(t));
                 let content = hit

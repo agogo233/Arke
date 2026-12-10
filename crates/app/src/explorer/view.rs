@@ -40,16 +40,24 @@ pub(crate) use photo_scrubber::ScrubberState;
 /// summary): only the count is shown
 pub(super) const SIZE_SUM_MAX: usize = 5_000;
 
-/// Tint for a row from the color rules: the first enabled matching rule
-/// (`arke_core::color_rule`); `None` when the master switch is off or nothing
-/// matches, so the caller falls back to its baseline (hidden dimming, plain text).
-/// `clock` supplies the local day the calendar date presets bound against.
+/// Tint for a row: a manual tag on this path first, then the first enabled matching rule
+/// (`arke_core::color_rule`). `None` when neither applies, so the caller falls back to its
+/// baseline (hidden dimming, plain text). A tag is independent of the rules' master switch.
+/// `dir` joins `Entry::name` into the path the tag was set on; `tags` is one snapshot per
+/// render. `clock` supplies the local day the calendar date presets bound against.
 pub(crate) fn row_rule_tint(
     rules: &[arke_core::color_rule::ColorRule],
     enabled: bool,
+    dir: &Path,
     entry: &arke_core::entry::Entry,
     clock: arke_core::index_query::Clock,
+    tags: &crate::path_colors::PathColors,
 ) -> Option<gpui::Rgba> {
+    if !tags.is_empty()
+        && let Some(color) = tags.get(&dir.join(&*entry.name))
+    {
+        return Some(crate::theme::hex(color));
+    }
     arke_core::color_rule::resolve(rules, enabled, entry, clock).map(crate::theme::hex)
 }
 

@@ -98,6 +98,7 @@ mod page_filter;
 mod palette;
 // Where Arke keeps its files; part of the platform layer (`platform/src/paths.rs`)
 use platform::paths;
+mod path_colors;
 mod place_names;
 mod platform;
 mod prefs;
@@ -473,6 +474,15 @@ fn app_main(mut args: Args) {
                 None
             } else {
                 folder_views::default_path()
+            },
+            cx,
+        );
+        // Manual color tags on paths, next to the settings file; benchmarks keep them in memory only
+        path_colors::PathColorStore::init(
+            if bench.is_some() {
+                None
+            } else {
+                path_colors::default_path()
             },
             cx,
         );

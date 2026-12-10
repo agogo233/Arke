@@ -886,6 +886,10 @@ impl PreviewPane {
             let s = &crate::settings::SettingsStore::global(cx).read(cx).settings;
             (s.color_rules.clone(), s.color_rules_enabled)
         };
+        let tags = crate::path_colors::PathColorStore::global(cx)
+            .read(cx)
+            .snapshot()
+            .clone();
         // The text drawn below is placed anew.
         let select = &self.previewer.look_select;
         select.begin_frame();
@@ -1048,6 +1052,7 @@ impl PreviewPane {
                         Some(cx),
                         &color_rules,
                         rules_on,
+                        &tags,
                     ),
                     _ => Self::preview_body(
                         preview,
@@ -1060,6 +1065,7 @@ impl PreviewPane {
                         select,
                         &color_rules,
                         rules_on,
+                        &tags,
                     ),
                 };
                 let body = if Self::scrolls(&preview.body) {

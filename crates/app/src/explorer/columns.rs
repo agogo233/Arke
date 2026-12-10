@@ -377,6 +377,10 @@ impl Explorer {
             let s = &crate::settings::SettingsStore::global(cx).read(cx).settings;
             (s.color_rules.clone(), s.color_rules_enabled)
         };
+        let tags = crate::path_colors::PathColorStore::global(cx)
+            .read(cx)
+            .snapshot()
+            .clone();
         let clock = crate::platform::sys::clock();
         // System icons for .exe/.lnk/.ico like the middle column, loaded after it so they don't
         // compete.
@@ -442,7 +446,7 @@ impl Explorer {
                     // The folder shown on the right: neutral selection (focus is there).
                     .when(current, |d| d.bg(theme::selection()))
                     .when(!current, |d| d.hover(|s| s.bg(theme::wash())))
-                    .text_color(super::view::row_rule_tint(&color_rules, rules_on, entry, clock).unwrap_or(
+                    .text_color(super::view::row_rule_tint(&color_rules, rules_on, &dir, entry, clock, &tags).unwrap_or(
                         if entry.is_hidden() {
                             theme::text_subtle()
                         } else {
