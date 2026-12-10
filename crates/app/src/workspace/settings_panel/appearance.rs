@@ -1373,6 +1373,45 @@ pub(super) fn color_rules(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyE
     } else {
         rows.push(card(Icon::Plus, t!("settings.color_rules_none"), None, add));
     }
+    // Manual color tags live in `path_colors.json`, apart from the rules: clear all of them, or
+    // just the ones whose paths no longer exist (a background scan, network paths skipped).
+    let tagged = crate::path_colors::PathColorStore::global(cx).read(cx).len();
+    rows.push(card(
+        Icon::Trash,
+        t!("settings.color_tags_clear_all"),
+        Some(t!("settings.color_tags_clear_all_desc")),
+        if tagged > 0 {
+            text_button(
+                "color-tags-clear-all",
+                t!("settings.color_tags_btn_clear"),
+                |_: &ClickEvent, _, cx: &mut App| {
+                    crate::path_colors::PathColorStore::global(cx).update(cx, |store, cx| {
+                        store.clear(cx);
+                    });
+                },
+            )
+        } else {
+            div()
+                .text_size(theme::fs_12())
+                .text_color(theme::text_subtle())
+                .child(t!("settings.color_tags_none").to_string())
+                .into_any_element()
+        },
+    ));
+    rows.push(card(
+        Icon::Trash,
+        t!("settings.color_tags_clear_missing"),
+        Some(t!("settings.color_tags_clear_missing_desc")),
+        text_button(
+            "color-tags-clear-missing",
+            t!("settings.color_tags_btn_scan"),
+            |_: &ClickEvent, _, cx: &mut App| {
+                crate::path_colors::PathColorStore::global(cx).update(cx, |store, cx| {
+                    store.forget_missing(cx);
+                });
+            },
+        ),
+    ));
     expander(
         "color-rules",
         Icon::Accent,

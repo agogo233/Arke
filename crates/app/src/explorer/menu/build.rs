@@ -304,6 +304,11 @@ impl Explorer {
         };
         // A folder's "New" lists the file types read last (#735), never waiting for a read.
         let new_list = targets.is_empty().then(|| self.new_list(cx));
+        // Which targets carry a manual color, for the submenu's check marks.
+        let tags = crate::path_colors::PathColorStore::global(cx)
+            .read(cx)
+            .snapshot()
+            .clone();
         let mut entries = self.build_menu(
             &targets,
             pinned,
@@ -312,6 +317,7 @@ impl Explorer {
             net_search,
             new_list.as_ref(),
             new_folder_date,
+            &tags,
         );
         if let Some(kept) = cloud {
             add_cloud_items(&mut entries, kept);
@@ -549,6 +555,7 @@ impl Explorer {
         net_search: Option<bool>,
         new_list: Option<&NewList>,
         new_folder_date: bool,
+        tags: &crate::path_colors::PathColors,
     ) -> Vec<MenuEntry> {
         use MenuCommand as C;
         if targets.is_empty() {
@@ -823,6 +830,7 @@ impl Explorer {
             Some("Ctrl+Shift+A"),
             C::AddToShelf,
         ));
+        entries.push(self.color_submenu(targets, tags));
         entries.push(item(
             lab("copy_path", t!("menu.copy_path")),
             None,
@@ -883,6 +891,87 @@ impl Explorer {
             ),
         ]);
         entries
+    }
+
+    /// "Color tag" submenu: the seven palette tints and a clear row. Check marks only while every
+    /// target already wears that color.
+    fn color_submenu(
+        &self,
+        targets: &[(PathBuf, bool)],
+        tags: &crate::path_colors::PathColors,
+    ) -> MenuEntry {
+        use MenuCommand as C;
+        let all_same = |color: u32| {
+            !targets.is_empty()
+                && targets
+                    .iter()
+                    .all(|(path, _)| tags.get(path) == Some(color))
+        };
+        let children = [
+            checked_item(
+                lab("color_red", t!("menu.color_red")),
+                None,
+                C::ColorTag(Some(crate::workspace::RULE_COLORS[0])),
+                all_same(crate::workspace::RULE_COLORS[0]),
+            ),
+            checked_item(
+                lab("color_orange", t!("menu.color_orange")),
+                None,
+                C::ColorTag(Some(crate::workspace::RULE_COLORS[1])),
+                all_same(crate::workspace::RULE_COLORS[1]),
+            ),
+            checked_item(
+                lab("color_yellow", t!("menu.color_yellow")),
+                None,
+                C::ColorTag(Some(crate::workspace::RULE_COLORS[2])),
+                all_same(crate::workspace::RULE_COLORS[2]),
+            ),
+            checked_item(
+                lab("color_green", t!("menu.color_green")),
+                None,
+                C::ColorTag(Some(crate::workspace::RULE_COLORS[3])),
+                all_same(crate::workspace::RULE_COLORS[3]),
+            ),
+            checked_item(
+                lab("color_blue", t!("menu.color_blue")),
+                None,
+                C::ColorTag(Some(crate::workspace::RULE_COLORS[4])),
+                all_same(crate::workspace::RULE_COLORS[4]),
+            ),
+            checked_item(
+                lab("color_purple", t!("menu.color_purple")),
+                None,
+                C::ColorTag(Some(crate::workspace::RULE_COLORS[5])),
+                all_same(crate::workspace::RULE_COLORS[5]),
+            ),
+            checked_item(
+                lab("color_gray", t!("menu.color_gray")),
+                None,
+                C::ColorTag(Some(crate::workspace::RULE_COLORS[6])),
+                all_same(crate::workspace::RULE_COLORS[6]),
+            ),
+        ]
+        .into_iter()
+        .chain([
+            MenuEntry::Separator,
+            item(lab("color_clear", t!("menu.color_tag_clear")), None, C::ColorTag(None)),
+        ])
+        .collect();
+        let label = t!("menu.color_tag");
+        let access = own_access("color_tag", &label, None);
+        MenuEntry::Submenu {
+            label: label.into(),
+            access,
+            enabled: true,
+            icon: None,
+            glyph: None,
+            children,
+            shell: false,
+            lazy: None,
+            // No entry of its own in Settings › Context menu: it goes with the items' menu.
+            key: None,
+            pin: None,
+        }
     }
 
     /// Right-click on the path bar: copy address, copy as path, edit address, clear history (like

@@ -1258,6 +1258,10 @@ const NOT_DRAWN: &[(&str, &str)] = &[
         "progress toast delays; each one's timer notifies its view",
     ),
     (
+        "path_colors.rs GlobalPathColors",
+        "holds the PathColorStore entity, which views follow",
+    ),
+    (
         "quick_access.rs State",
         "when Quick Access was last read; never drawn",
     ),
