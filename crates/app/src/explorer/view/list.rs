@@ -488,7 +488,7 @@ impl Explorer {
             .read(cx)
             .snapshot()
             .clone();
-        let dir = self.current_path().unwrap_or_else(|| Path::new(""));
+        let dir = self.current_path().cloned().unwrap_or_default();
         let clock = crate::platform::sys::clock();
         // Skip the cursor ring when the only selected item is the cursor, to avoid doubling the
         // selection background.
@@ -530,7 +530,7 @@ impl Explorer {
                         self.item_a11y_label(entry)
                     })
                     .map(|row| self.tree_a11y(ix, entry, row, cx))
-                    .text_color(super::row_rule_tint(&color_rules, rules_on, dir, entry, clock, &tags).unwrap_or(
+                    .text_color(super::row_rule_tint(&color_rules, rules_on, &dir, entry, clock, &tags).unwrap_or(
                         if entry.is_hidden() {
                             theme::text_subtle()
                         } else {
