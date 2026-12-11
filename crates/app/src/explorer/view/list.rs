@@ -488,7 +488,7 @@ impl Explorer {
             .read(cx)
             .snapshot()
             .clone();
-        let dir = self.current_path().cloned().unwrap_or_default();
+        let dir = self.current_path().map(|p| p.to_path_buf()).unwrap_or_default();
         let clock = crate::platform::sys::clock();
         // Skip the cursor ring when the only selected item is the cursor, to avoid doubling the
         // selection background.
