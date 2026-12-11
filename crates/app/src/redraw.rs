@@ -49,6 +49,8 @@ impl Stores {
     /// Whether programs run as administrator reach this Arke, for Settings (`machine_class`,
     /// #451).
     pub(crate) const ADMIN_PROGRAMS: Self = Self(1 << 13);
+    /// The manual color tags on paths (`PathColorStore`).
+    pub(crate) const PATH_COLORS: Self = Self(1 << 14);
 
     const fn has(self, part: Self) -> bool {
         self.0 & part.0 == part.0
@@ -124,6 +126,10 @@ pub(crate) fn follow<V: 'static>(stores: Stores, cx: &mut Context<V>) -> Vec<Sub
     #[cfg(windows)]
     if stores.has(Stores::ADMIN_PROGRAMS) {
         watch.push(crate::platform::takeover::observe_admin_programs(cx));
+    }
+    if stores.has(Stores::PATH_COLORS) {
+        let path_colors = crate::path_colors::PathColorStore::global(cx);
+        watch.push(cx.observe(&path_colors, |_, _, cx| cx.notify()));
     }
     watch
 }

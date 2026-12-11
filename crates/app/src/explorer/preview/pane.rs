@@ -834,6 +834,7 @@ impl PreviewPane {
         select: &TextSelect,
         color_rules: &[arke_core::color_rule::ColorRule],
         rules_on: bool,
+        tags: &crate::path_colors::PathColors,
     ) -> AnyElement {
         match &preview.body {
             // Give the element the frame's aspect ratio; otherwise GPUI sizes by the image's own
@@ -888,6 +889,7 @@ impl PreviewPane {
                 None,
                 color_rules,
                 rules_on,
+                tags,
             ),
             PreviewBody::Document(doc) => super::office::document_body(doc, false, scroll, select),
             PreviewBody::Workbook(view) => {
@@ -954,8 +956,9 @@ impl PreviewPane {
         cx: Option<&mut Context<Self>>,
         color_rules: &[arke_core::color_rule::ColorRule],
         rules_on: bool,
+        tags: &crate::path_colors::PathColors,
     ) -> AnyElement {
-        Self::folder_list_at(dir, entries, total, None, scroll, cx, color_rules, rules_on)
+        Self::folder_list_at(dir, entries, total, None, scroll, cx, color_rules, rules_on, tags)
     }
 
     /// [`folder_list`](Self::folder_list); `zoom` is Quick Look's text scale (`None` in the
@@ -969,6 +972,7 @@ impl PreviewPane {
         mut cx: Option<&mut Context<Self>>,
         color_rules: &[arke_core::color_rule::ColorRule],
         rules_on: bool,
+        tags: &crate::path_colors::PathColors,
     ) -> AnyElement {
         let scale = zoom.unwrap_or(1.);
         if entries.is_empty() {
@@ -998,7 +1002,7 @@ impl PreviewPane {
                     .gap(theme::s_8())
                     .rounded(theme::r_8())
                     .text_color(
-                        super::super::view::row_rule_tint(color_rules, rules_on, entry, clock).unwrap_or(
+                        super::super::view::row_rule_tint(color_rules, rules_on, dir, entry, clock, tags).unwrap_or(
                             if entry.is_hidden() {
                                 theme::text_subtle()
                             } else {
@@ -1295,6 +1299,10 @@ impl PreviewPane {
             let s = &crate::settings::SettingsStore::global(cx).read(cx).settings;
             (s.color_rules.clone(), s.color_rules_enabled)
         };
+        let tags = crate::path_colors::PathColorStore::global(cx)
+            .read(cx)
+            .snapshot()
+            .clone();
         // The text drawn below is placed anew.
         self.previewer.pane_select.begin_frame();
         let Some(preview) = &self.preview else {
@@ -1342,6 +1350,7 @@ impl PreviewPane {
                         Some(cx),
                         &color_rules,
                         rules_on,
+                        &tags,
                     ),
                     &scroll,
                     &drag,
@@ -1518,6 +1527,7 @@ impl PreviewPane {
                                 &self.previewer.pane_select,
                                 &color_rules,
                                 rules_on,
+                                &tags,
                             );
                             // A single slide with a thumbnail shows the picture.
                             let picture = matches!(

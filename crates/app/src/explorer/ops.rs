@@ -1104,6 +1104,37 @@ pub(crate) fn removed_paths(op: &FileOp, result: &Result<OpOutcome, ShellError>)
     }
 }
 
+/// The (from, to) pairs a finished rename or move says its manual color tags should follow: one
+/// per renamed item, and one per moved item, to its destination. Copies don't travel with their
+/// tags. Where a move met a taken name ("keep both"), the pair points at the plain destination
+/// and the tag orphans until "clear missing"; a settled landing isn't known here.
+fn color_tag_rebases(op: &FileOp) -> Vec<(PathBuf, PathBuf)> {
+    let mut out = Vec::new();
+    match op {
+        FileOp::Rename { path, new_name } => {
+            if let Some(parent) = path.parent() {
+                out.push((path.clone(), parent.join(new_name)));
+            }
+        }
+        FileOp::RenameMany { items } => {
+            for (path, new_name) in items {
+                if let Some(parent) = path.parent() {
+                    out.push((path.clone(), parent.join(new_name)));
+                }
+            }
+        }
+        FileOp::Move { sources, dest } => {
+            for source in sources {
+                if let Some(name) = source.file_name() {
+                    out.push((source.clone(), dest.join(name)));
+                }
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
 /// Paths an operation reads or writes, for the queue.
 fn op_paths(op: &FileOp) -> Vec<PathBuf> {
     match op {
@@ -3161,6 +3192,17 @@ impl Explorer {
             matches!(result, Ok(OpOutcome::Done)),
             cx,
         );
+        // Manual color tags follow a finished rename or move: the tag on the source (and, when it
+        // is a folder, the tags below it) moves where the item landed.
+        if matches!(result, Ok(OpOutcome::Done))
+            && let Some(op) = follow.op.as_ref()
+        {
+            for (from, to) in color_tag_rebases(op) {
+                crate::path_colors::PathColorStore::global(cx).update(cx, |store, cx| {
+                    store.rebase(&from, &to, cx);
+                });
+            }
+        }
         let here = follow.dest.is_none() || follow.dest.as_deref() == self.current_path();
         // Servers and WSL folders send no change notifications (#804): relist to show what the
         // operation changed.

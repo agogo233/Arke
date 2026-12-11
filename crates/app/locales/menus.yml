@@ -2484,3 +2484,104 @@ menu.copy_file_name:
   es: Copiar nombre de archivo
   pt-BR: Copiar nome do arquivo
   ja: ファイル名をコピー
+
+# ─── Manual color tag on a file or folder
+menu.color_tag:
+  en: Color tag
+  zh-TW: 顏色標註
+  zh-CN: 颜色标注
+  de: Farbmarke
+  es: Etiqueta de color
+  pt-BR: Etiqueta de cor
+  ja: 色付け
+  ru: Цветовая метка
+  fr: Couleur
+  ko: 색상 표시
+menu.color_tag_clear:
+  en: Clear color tag
+  zh-TW: 清除顏色標註
+  zh-CN: 清除颜色标注
+  de: Farbmarke entfernen
+  es: Quitar etiqueta de color
+  pt-BR: Remover etiqueta de cor
+  ja: 色付けを解除
+  ru: Убрать цветовую метку
+  fr: Retirer la couleur
+  ko: 색상 표시 지우기
+menu.color_red:
+  en: Red
+  zh-TW: 紅色
+  zh-CN: 红色
+  de: Rot
+  es: Rojo
+  pt-BR: Vermelho
+  ja: 赤
+  ru: Красный
+  fr: Rouge
+  ko: 빨강
+menu.color_orange:
+  en: Orange
+  zh-TW: 橘色
+  zh-CN: 橙色
+  de: Orange
+  es: Naranja
+  pt-BR: Laranja
+  ja: 橙
+  ru: Оранжевый
+  fr: Orange
+  ko: 주황
+menu.color_yellow:
+  en: Yellow
+  zh-TW: 黃色
+  zh-CN: 黄色
+  de: Gelb
+  es: Amarillo
+  pt-BR: Amarelo
+  ja: 黄
+  ru: Жёлтый
+  fr: Jaune
+  ko: 노랑
+menu.color_green:
+  en: Green
+  zh-TW: 綠色
+  zh-CN: 绿色
+  de: Grün
+  es: Verde
+  pt-BR: Verde
+  ja: 緑
+  ru: Зелёный
+  fr: Vert
+  ko: 초록
+menu.color_blue:
+  en: Blue
+  zh-TW: 藍色
+  zh-CN: 蓝色
+  de: Blau
+  es: Azul
+  pt-BR: Azul
+  ja: 青
+  ru: Синий
+  fr: Bleu
+  ko: 파랑
+menu.color_purple:
+  en: Purple
+  zh-TW: 紫色
+  zh-CN: 紫色
+  de: Lila
+  es: Morado
+  pt-BR: Roxo
+  ja: 紫
+  ru: Фиолетовый
+  fr: Violet
+  ko: 보라
+menu.color_gray:
+  en: Gray
+  zh-TW: 灰色
+  zh-CN: 灰色
+  de: Grau
+  es: Gris
+  pt-BR: Cinza
+  ja: 灰
+  ru: Серый
+  fr: Gris
+  ko: 회색

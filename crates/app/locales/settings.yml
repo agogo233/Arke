@@ -4516,6 +4516,84 @@ settings.color_rules_desc:
   pt-BR: Coloriza os itens pelas regras; a primeira regra correspondente prevalece
   ja: ルールで項目を色付けします。最初に一致したルールが優先されます
 
+settings.color_tags_clear_all:
+  en: "Clear all color tags"
+  zh-TW: "清除所有顏色標註"
+  zh-CN: "清除全部颜色标注"
+  de: Alle Farbmarken entfernen
+  es: Quitar todas las etiquetas de color
+  pt-BR: Remover todas as etiquetas de cor
+  ja: 色付けをすべてクリア
+  ru: Убрать все цветовые метки
+  fr: Retirer toutes les couleurs
+  ko: 색상 표시 모두 지우기
+settings.color_tags_clear_all_desc:
+  en: "Removes the tags on the paths you colored by hand; the color rules stay as they are"
+  zh-TW: "移除手動上色路徑的標註；顏色規則保持不變"
+  zh-CN: "移除手动上色路径的标注；颜色规则保持不变"
+  de: Entfernt die Markierungen an per Hand eingefärbten Pfaden; die Farbregeln bleiben unverändert
+  es: Quita las etiquetas de los caminos coloreados a mano; las reglas de color no cambian
+  pt-BR: Remove as etiquetas dos caminhos coloridos à mão; as regras de cor não mudam
+  ja: 手動で色付けしたパスの標識を削除します。カラールールは変更されません
+  ru: Убирает метки с путей, которые вы окрашивали вручную; цветовые правила не меняются
+  fr: Retire les couleurs appliquées à la main ; les règles de couleur ne changent pas
+  ko: 수동으로 색을 입힌 경로의 표시를 제거합니다. 색상 규칙은 그대로 유지됩니다
+settings.color_tags_none:
+  en: "No color tags yet"
+  zh-TW: "暫無顏色標註"
+  zh-CN: "暂无颜色标注"
+  de: Noch keine Farbmarken
+  es: Aún no hay etiquetas de color
+  pt-BR: Ainda não há etiquetas de cor
+  ja: まだ色付けはありません
+  ru: Пока нет цветовых меток
+  fr: Pas encore de couleur
+  ko: 색상 표시가 없습니다
+settings.color_tags_clear_missing:
+  en: "Clear tags on missing paths"
+  zh-TW: "清除失效路徑的標註"
+  zh-CN: "清除失效路径的标注"
+  de: Markierungen an nicht vorhandenen Pfaden entfernen
+  es: Quitar etiquetas de caminos inexistentes
+  pt-BR: Remover etiquetas de caminhos inexistentes
+  ja: 存在しないパスの標識を削除
+  ru: Убрать метки на несуществующих путях
+  fr: Retirer les couleurs des chemins absents
+  ko: 없는 경로의 표시 지우기
+settings.color_tags_clear_missing_desc:
+  en: "Scans on a background thread; network and remote paths are skipped"
+  zh-TW: "背景線程掃描；网络與远程路徑跳過不檢查"
+  zh-CN: "后台线程扫描；网络与远程路径跳过不检查"
+  de: Läuft im Hintergrund; Netzwerk- und Remote-Pfade werden übersprungen
+  es: Escanea en un hilo en segundo plano; los caminos de red y remotos se omiten
+  pt-BR: Varre em uma thread em segundo plano; caminhos de rede e remotos são ignorados
+  ja: 背景スレッドでスキャンします。ネットワーク/リモートパスはスキップされます
+  ru: Сканирует в фоновом потоке; сетевые и удалённые пути пропускаются
+  fr: Analyse en arrière-plan ; les chemins réseau et distants sont ignorés
+  ko: 백그라운드 스레드에서 검사하며 네트워크/원격 경로는 건너뜁니다
+settings.color_tags_btn_clear:
+  en: Clear
+  zh-TW: 清除
+  zh-CN: 清除
+  de: Entfernen
+  es: Quitar
+  pt-BR: Remover
+  ja: 削除
+  ru: Убрать
+  fr: Retirer
+  ko: 지우기
+settings.color_tags_btn_scan:
+  en: Scan
+  zh-TW: 掃描
+  zh-CN: 扫描
+  de: Scannen
+  es: Escanear
+  pt-BR: Varrer
+  ja: スキャン
+  ru: Сканировать
+  fr: Analyser
+  ko: 검사
+
 settings.color_rules_master:
   en: "Enable color rules"
   zh-TW: "啟用顏色規則"

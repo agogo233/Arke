@@ -352,7 +352,7 @@ pub(super) const GENERAL: usize = 0;
 /// As many color rules as the editor offers; the add button stays closed past this.
 const MAX_COLOR_RULES: usize = 100;
 /// The rule tints, Pulse's palette: red, orange, yellow, green, blue, purple, gray.
-const RULE_COLORS: [u32; 7] = [
+pub(crate) const RULE_COLORS: [u32; 7] = [
     0xef4444, 0xf59e0b, 0xeab308, 0x22c55e, 0x3b82f6, 0xa855f7, 0x94a3b8,
 ];
 /// The `FILE_ATTRIBUTE_*` bits the rule attribute switches toggle, like the engine's mask.
@@ -748,14 +748,15 @@ impl SettingsPanel {
         }));
         // What the pages show of the rest of the app: the update and the problem report (About),
         // why the global shortcut isn't registered (Shortcuts), the search history and the index
-        // (Search), the views remembered per folder (Sorting).
+        // (Search), the views remembered per folder (Sorting), the manual color tags (Appearance).
         subscriptions.extend(crate::redraw::follow(
             Stores::UPDATE
                 | Stores::REPORT
                 | Stores::HOTKEY
                 | Stores::SEARCH_HISTORY
                 | Stores::GLOBAL_SEARCH
-                | Stores::FOLDER_VIEWS,
+                | Stores::FOLDER_VIEWS
+                | Stores::PATH_COLORS,
             cx,
         ));
         // The color-rule editor: one rule at a time, name and extensions as drafts.

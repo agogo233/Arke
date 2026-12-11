@@ -249,6 +249,12 @@ impl Explorer {
                 }
             }
             C::AddToShelf => self.add_paths_to_shelf(targets.clone(), cx),
+            C::ColorTag(color) => {
+                let store = crate::path_colors::PathColorStore::global(cx);
+                for (path, _) in &targets {
+                    store.update(cx, |store, cx| store.set(path, color, cx));
+                }
+            }
             C::OpenFileLocation => {
                 if let Some((path, false)) = targets.first().cloned() {
                     let shell = Arc::clone(&self.services.shell);

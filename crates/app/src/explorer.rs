@@ -1259,6 +1259,7 @@ impl Explorer {
         let media = MediaStore::global(&services, cx);
         let settings = SettingsStore::global(cx);
         let folder_views = crate::folder_views::FolderViewStore::global(cx);
+        let path_colors = crate::path_colors::PathColorStore::global(cx);
         let preview =
             cx.new(|cx| preview::PreviewPane::new(services.clone(), events_tx.clone(), cx));
         let mut subscriptions = vec![
@@ -1266,6 +1267,7 @@ impl Explorer {
             cx.observe(&media, |_, _, cx| cx.notify()),
             cx.observe(&settings, Self::on_settings_changed),
             cx.observe(&folder_views, Self::on_folder_views_changed),
+            cx.observe(&path_colors, |_, _, cx| cx.notify()),
             cx.subscribe_in(&path_input, window, Self::on_path_event),
             cx.on_blur(&input_focus, window, |this, _window, cx| {
                 if this.path_bar.editing {

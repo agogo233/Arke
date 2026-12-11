@@ -28,4 +28,9 @@ pub(crate) fn follow_rename_everywhere(from: &Path, to: &Path, cx: &mut App) {
             let _ = workspace.update(cx, |ws, _, cx| ws.follow_rename(from, to, cx));
         }
     }
+    // Manual color tags follow too: the tag on `from` (and everything below a renamed folder)
+    // moves to `to`. A no-op when nothing was tagged there.
+    crate::path_colors::PathColorStore::global(cx).update(cx, |store, cx| {
+        store.rebase(from, to, cx);
+    });
 }
