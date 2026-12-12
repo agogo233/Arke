@@ -1,0 +1,41 @@
+# Windows build of the Listary file application plugin (plugins/listary): compiles the .NET
+# plugin and uploads the ready-to-deploy folder as one flat artifact (a single unzip gives the
+# files to drop into Listary's FileAppPlugins folder).
+name: Listary plugin
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'plugins/listary/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: listary-plugin-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Listary plugin · x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: build the plugin
+        shell: pwsh
+        run: dotnet build plugins/listary/Listary.FileAppPlugin.Arke.csproj -c Release
+
+      - name: upload the plugin folder
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Listary.FileAppPlugin.Arke
+          path: |
+            plugins/listary/bin/Release/net48/**
+            !plugins/listary/bin/Release/net48/**/*.pdb
+          if-no-files-found: error
+          retention-days: 7

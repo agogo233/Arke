@@ -1,0 +1,16 @@
+{
+  "ManifestVersion": 1,
+
+  "Id": "Arke",
+  "PluginType": "FileAppPlugin",
+  "PluginVersion": "0.1.0",
+  "DisplayName": "Arke",
+  "Authors": [ "Arke" ],
+  "Description": "Listary file application plugin for Arke.",
+  "Homepage": "https://github.com/agogo233/Arke",
+  "Icon": "Icon.png",
+
+  "Api": "NetFramework",
+  "ApiVersion": 1,
+  "Entry": "Listary.FileAppPlugin.Arke.dll"
+}
