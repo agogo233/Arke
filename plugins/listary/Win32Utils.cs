@@ -10,7 +10,7 @@ namespace Listary.FileAppPlugin.Arke
     {
         private const uint WM_COPYDATA = 0x004A;
         private const uint WM_QUIT = 0x0012;
-        private const int WS_POPUP = unchecked((int)0x80000000u);
+        private const uint WS_POPUP = 0x80000000;
         private const int ERROR_CLASS_EXISTS = 1435;
 
         private static readonly object ReplyGate = new object();
@@ -159,7 +159,7 @@ namespace Listary.FileAppPlugin.Arke
             {
                 return false;
             }
-            _replyWindow = CreateWindowExW(0, className, string.Empty, (uint)WS_POPUP, 0, 0, 0, 0,
+            _replyWindow = CreateWindowExW(0, className, string.Empty, WS_POPUP, 0, 0, 0, 0,
                 IntPtr.Zero, IntPtr.Zero, hInstance, IntPtr.Zero);
             return _replyWindow != IntPtr.Zero;
         }

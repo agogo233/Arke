@@ -55,7 +55,7 @@ namespace Listary.FileAppPlugin.Arke
                 return;
             }
             _host = null;
-            Win32Utils.Quit(_pump.ManagedThreadId);
+            Win32Utils.Quit((uint)_pump.ManagedThreadId);
             _pump.Join(2000);
         }
 
