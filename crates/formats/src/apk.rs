@@ -9,6 +9,7 @@
 
 use std::io::{Read, Seek};
 
+use apk_info_zip::CertificateInfo;
 use thiserror::Error;
 
 const MAX_MANIFEST_UNCOMPRESSED: u64 = 2 * 1024 * 1024;
@@ -108,7 +109,7 @@ pub fn is_apk(name: &str) -> bool {
 /// fail to parse are skipped, not fatal.
 pub fn read_apk(reader: impl Read + Seek + Send + 'static) -> Result<ApkInfo, ApkError> {
     use apk_info_axml::{ARSC, AXML};
-    use apk_info_zip::{CertificateInfo, Signature, ZipEntry};
+    use apk_info_zip::{Signature, ZipEntry};
 
     let zip = ZipEntry::from_reader(reader).map_err(|_| ApkError::NotApk)?;
 
