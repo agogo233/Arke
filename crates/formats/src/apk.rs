@@ -34,10 +34,15 @@ pub enum ApkError {
 /// Signature scheme detected in the APK.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ApkSignatureScheme {
+    /// The original JAR signing scheme.
     V1,
+    /// The APK v2 signature block.
     V2,
+    /// The APK v3 signature block.
     V3,
+    /// The APK v3.1 signature block.
     V31,
+    /// The APK v3.2 signature block.
     V32,
 }
 
@@ -74,7 +79,9 @@ pub struct ApkCertificate {
 /// One signing scheme and its certificates.
 #[derive(Debug, Clone)]
 pub struct ApkSignature {
+    /// Which scheme this signature block uses.
     pub scheme: ApkSignatureScheme,
+    /// The certificates in this signature block.
     pub certificates: Vec<ApkCertificate>,
 }
 
