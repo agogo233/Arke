@@ -1034,7 +1034,7 @@ impl PreviewPane {
             PreviewBody::Apk(info) => {
                 let detail = super::pane::apk_summary(info, &preview.entry);
                 return look_empty(
-                    kind_icon(kind, theme::icon_hero()),
+                    preview_icon(preview, theme::icon_hero()),
                     Some(detail.into()),
                     open(),
                 );
