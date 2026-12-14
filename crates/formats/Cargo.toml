@@ -1,6 +1,6 @@
 [package]
 name = "arke-formats"
-description = "File formats Arke previews and reads text from: Office Open XML, Markdown, EXIF, text encodings, syntax highlighting"
+description = "File formats Arke previews and reads text from: Office Open XML, Markdown, EXIF, Android APK, text encodings, syntax highlighting"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,6 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+apk-info-axml.workspace = true
+apk-info-zip.workspace = true
 jiff.workspace = true
 log.workspace = true
 pulldown-cmark.workspace = true

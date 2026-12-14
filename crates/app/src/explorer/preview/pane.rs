@@ -749,6 +749,75 @@ impl PreviewPane {
                 arke_core::format::format_count(view.render.pages as usize),
             ));
         }
+        if let PreviewBody::Apk(info) = &preview.body {
+            if let Some(name) = &info.application_name {
+                rows.push((t!("preview.apk_application_name").to_string(), name.clone()));
+            }
+            if let Some(pkg) = &info.package_name {
+                rows.push((t!("preview.apk_package_name").to_string(), pkg.clone()));
+            }
+            if let Some(ver) = &info.version_name {
+                rows.push((t!("preview.apk_version_name").to_string(), ver.clone()));
+            }
+            if let Some(code) = &info.version_code {
+                rows.push((t!("preview.apk_version_code").to_string(), code.clone()));
+            }
+            if !info.signatures.is_empty() {
+                let schemes: Vec<String> = info
+                    .signatures
+                    .iter()
+                    .map(|s| s.scheme.label().to_string())
+                    .collect();
+                rows.push((
+                    t!("preview.apk_signature_scheme").to_string(),
+                    schemes.join(", "),
+                ));
+                rows.push((
+                    t!("preview.apk_signature_status").to_string(),
+                    t!("preview.apk_signature_unverified").into_owned(),
+                ));
+                let mut cert_index = 0usize;
+                let show_idx =
+                    info.signatures.len() > 1
+                        || info.signatures.iter().any(|s| s.certificates.len() > 1);
+                let subject = t!("preview.apk_certificate_subject").into_owned();
+                let issuer = t!("preview.apk_certificate_issuer").into_owned();
+                let validity = t!("preview.apk_certificate_validity").into_owned();
+                let algorithm = t!("preview.apk_certificate_algorithm").into_owned();
+                let sha256 = t!("preview.apk_certificate_sha256").into_owned();
+                for sig in &info.signatures {
+                    for cert in &sig.certificates {
+                        cert_index += 1;
+                        let suffix = show_idx.then(|| format!(" ({cert_index})"));
+                        let tagged = |base: &str| {
+                            suffix
+                                .as_deref()
+                                .map_or_else(|| base.to_string(), |s| format!("{base}{s}"))
+                        };
+                        rows.push((tagged(&subject), cert.subject.clone()));
+                        rows.push((tagged(&issuer), cert.issuer.clone()));
+                        rows.push((
+                            tagged(&validity),
+                            format!("{} – {}", cert.valid_from, cert.valid_until),
+                        ));
+                        rows.push((tagged(&algorithm), cert.algorithm.clone()));
+                        let fp: String = cert
+                            .sha256_fingerprint
+                            .as_bytes()
+                            .chunks(2)
+                            .map(|c| std::str::from_utf8(c).unwrap_or("??"))
+                            .collect::<Vec<_>>()
+                            .join(":");
+                        rows.push((tagged(&sha256), fp.to_uppercase()));
+                    }
+                }
+            } else {
+                rows.push((
+                    t!("preview.apk_signature_status").to_string(),
+                    t!("preview.apk_unsigned").into_owned(),
+                ));
+            }
+        }
         rows.extend(super::office::details(&preview.body));
         rows.push((
             t!("col.location").to_string(),
@@ -896,6 +965,24 @@ impl PreviewPane {
                 super::office::sheet_grid(view, false, scroll, Some(bars))
             }
             PreviewBody::Slides(view) => super::office::slides_pane(view, select),
+            PreviewBody::Apk(info) => div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(theme::s_8())
+                .px(theme::s_12())
+                .text_size(theme::fs_12())
+                .text_color(theme::text_subtle())
+                .child(kind_icon(
+                    known_kind(&preview.path, &preview.entry),
+                    crate::theme::scaled_px(64.),
+                ))
+                .child(
+                    div().text_center().child(apk_summary(info, &preview.entry)),
+                )
+                .into_any_element(),
             PreviewBody::Loading(since) if media_loading(&preview.path, &preview.entry) => {
                 media_placeholder(*since, &preview.path, &preview.entry)
             }
@@ -1764,6 +1851,31 @@ pub(super) fn archive_summary(listing: &ArchiveListing) -> String {
         text.push_str(&t!("preview.archive_partial"));
     }
     text
+}
+
+/// "My App · com.example · v1.2.3 · v2, v3"
+pub(super) fn apk_summary(info: &arke_core::apk::ApkInfo, entry: &Entry) -> String {
+    let mut parts = Vec::new();
+    if let Some(name) = &info.application_name {
+        parts.push(name.clone());
+    } else {
+        parts.push(entry.name.to_string());
+    }
+    if let Some(pkg) = &info.package_name {
+        parts.push(pkg.clone());
+    }
+    if let Some(ver) = &info.version_name {
+        parts.push(format!("v{ver}"));
+    }
+    if !info.signatures.is_empty() {
+        let schemes: Vec<&str> = info
+            .signatures
+            .iter()
+            .map(|s| s.scheme.label())
+            .collect();
+        parts.push(schemes.join(", "));
+    }
+    parts.join(" · ")
 }
 
 /// Loading: draw nothing for the first moment (most loads finish by then), then a few pulsing gray

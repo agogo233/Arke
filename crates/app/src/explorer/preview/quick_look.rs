@@ -1035,6 +1035,14 @@ impl PreviewPane {
                 let slides = self.slides_look(view, cx);
                 return self.selectable(slides, true, cx);
             }
+            PreviewBody::Apk(info) => {
+                let detail = super::pane::apk_summary(info, &preview.entry);
+                return look_empty(
+                    kind_icon(kind, theme::icon_hero()),
+                    Some(detail.into()),
+                    open(),
+                );
+            }
             // Pictures, video frames, PDFs and slides wait on the stage with the same pulsing
             // frame as the side pane: bars would flash where the picture lands.
             PreviewBody::Loading(since) if media_loading(&preview.path, &preview.entry) => {

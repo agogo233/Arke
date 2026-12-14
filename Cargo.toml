@@ -92,6 +92,10 @@ tar = "0.4"
 quick-xml = "0.42"
 # Text of PDFs for content search; defaults off (no rayon, no chrono)
 lopdf = { version = "0.47", default-features = false }
+# Android APK preview: AXML (binary XML) and ARSC (resource table) parsing, plus APK Signing Block
+# v1/v2/v3/v3.1/v3.2 certificate extraction (no cryptographic verification, no Android SDK)
+apk-info-axml = "1.1.1"
+apk-info-zip = "1.1.1"
 flate2 = "1"
 # 7z in pure Rust (Apache-2.0): exact Unicode names, byte progress and cancel, and it works on
 # Windows 10, whose tar.exe has no LZMA. Also BZip2 and Deflate, and AES-256 passwords (#346).

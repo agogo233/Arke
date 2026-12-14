@@ -4067,3 +4067,157 @@ tabs.all:
   ru: "Все вкладки"
   fr: "Tous les onglets"
   ko: "모든 탭"
+preview.apk_unreadable:
+  en: "Can't read APK information"
+  zh-TW: "無法讀取 APK 資訊"
+  zh-CN: "无法读取 APK 信息"
+  de: "APK-Informationen können nicht gelesen werden"
+  es: "No se puede leer la información de la APK"
+  pt-BR: "Não é possível ler as informações do APK"
+  ja: "APK の情報を読み取れません"
+  ru: "Не удалось прочитать данные APK"
+  fr: "Impossible de lire les informations de l'APK"
+  ko: "APK 정보를 읽을 수 없습니다"
+preview.apk_unsigned:
+  en: Unsigned
+  zh-TW: 未簽名
+  zh-CN: 未签名
+  de: Unsigniert
+  es: Sin firmar
+  pt-BR: Sem assinatura
+  ja: 署名なし
+  ru: Без подписи
+  fr: Non signé
+  ko: 서명 없음
+preview.apk_signature_unverified:
+  en: "Not verified (parse only)"
+  zh-TW: "未驗證（僅解析）"
+  zh-CN: "未验证（仅解析）"
+  de: "Nicht verifiziert (nur analysiert)"
+  es: "No verificado (solo análisis)"
+  pt-BR: "Não verificado (apenas análise)"
+  ja: "未検証（解析のみ）"
+  ru: "Не проверено (только разбор)"
+  fr: "Non vérifié (analyse seulement)"
+  ko: "미검증 (해석만)"
+preview.apk_application_name:
+  en: Application name
+  zh-TW: 應用程式名稱
+  zh-CN: 应用名称
+  de: Anwendungsname
+  es: Nombre de la aplicación
+  pt-BR: Nome do aplicativo
+  ja: アプリ名
+  ru: Название приложения
+  fr: Nom de l'application
+  ko: 앱 이름
+preview.apk_package_name:
+  en: Package
+  zh-TW: 套件
+  zh-CN: 包名
+  de: Paket
+  es: Paquete
+  pt-BR: Pacote
+  ja: パッケージ
+  ru: Пакет
+  fr: Paquet
+  ko: 패키지
+preview.apk_version_name:
+  en: Version
+  zh-TW: 版本
+  zh-CN: 版本
+  de: Version
+  es: Versión
+  pt-BR: Versão
+  ja: バージョン
+  ru: Версия
+  fr: Version
+  ko: 버전
+preview.apk_version_code:
+  en: Version code
+  zh-TW: 版本代碼
+  zh-CN: 版本代码
+  de: Versionscode
+  es: Código de versión
+  pt-BR: Código de versão
+  ja: バージョンコード
+  ru: Код версии
+  fr: Code de version
+  ko: 버전 코드
+preview.apk_signature_scheme:
+  en: Signature scheme
+  zh-TW: 簽名方案
+  zh-CN: 签名方案
+  de: Signaturverfahren
+  es: Esquema de firma
+  pt-BR: Esquema de assinatura
+  ja: 署名方式
+  ru: Схема подписи
+  fr: Schéma de signature
+  ko: 서명 방식
+preview.apk_signature_status:
+  en: Signature status
+  zh-TW: 簽名狀態
+  zh-CN: 签名状态
+  de: Signaturstatus
+  es: Estado de la firma
+  pt-BR: Status da assinatura
+  ja: 署名状態
+  ru: Статус подписи
+  fr: État de la signature
+  ko: 서명 상태
+preview.apk_certificate_subject:
+  en: Certificate subject
+  zh-TW: 憑證主體
+  zh-CN: 证书主体
+  de: Zertifikat-Subjekt
+  es: Sujeto del certificado
+  pt-BR: Assunto do certificado
+  ja: 証明書Subject
+  ru: Подпись сертификата
+  fr: Sujet du certificat
+  ko: 인증서 주체
+preview.apk_certificate_issuer:
+  en: Issuer
+  zh-TW: 簽發者
+  zh-CN: 签发者
+  de: Aussteller
+  es: Emisor
+  pt-BR: Emissor
+  ja: 発行元
+  ru: Издатель
+  fr: Émetteur
+  ko: 발급자
+preview.apk_certificate_validity:
+  en: Validity
+  zh-TW: 有效期
+  zh-CN: 有效期
+  de: Gültigkeit
+  es: Validez
+  pt-BR: Validade
+  ja: 有効期限
+  ru: Срок действия
+  fr: Validité
+  ko: 유효 기간
+preview.apk_certificate_algorithm:
+  en: Algorithm
+  zh-TW: 演算法
+  zh-CN: 算法
+  de: Algorithmus
+  es: Algoritmo
+  pt-BR: Algoritmo
+  ja: アルゴリズム
+  ru: Алгоритм
+  fr: Algorithme
+  ko: 알고리즘
+preview.apk_certificate_sha256:
+  en: SHA-256 fingerprint
+  zh-TW: SHA-256 指紋
+  zh-CN: SHA-256 指纹
+  de: SHA-256-Prüfsumme
+  es: Huella SHA-256
+  pt-BR: Impressão digital SHA-256
+  ja: SHA-256 フィンガープリント
+  ru: Отпечаток SHA-256
+  fr: Empreinte SHA-256
+  ko: SHA-256 지문

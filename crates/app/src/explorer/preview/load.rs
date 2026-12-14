@@ -371,6 +371,23 @@ pub(super) fn gzip_summary(inner: &GzipInner) -> String {
     }
 }
 
+/// Reads APK metadata on a background thread.
+pub(super) fn load_apk(fs: &dyn Fs, path: &Path, size: u64) -> PreviewData {
+    if size > 256 * 1024 * 1024 {
+        return PreviewData::Unreadable(t!("preview.apk_unreadable").into_owned());
+    }
+    let Ok(reader) = fs.open(path) else {
+        return PreviewData::Nothing;
+    };
+    match arke_core::apk::read_apk(reader) {
+        Ok(info) => PreviewData::Apk(info),
+        Err(e) => {
+            log::info!("APK preview of {} failed: {e}", path.display());
+            PreviewData::Unreadable(t!("preview.apk_unreadable").into_owned())
+        }
+    }
+}
+
 /// A Markdown file's preview: images show their description, or a localized placeholder (#547).
 pub(super) fn markdown_preview(text: &str) -> PreviewData {
     let placeholder = t!("preview.md_image");
@@ -530,6 +547,9 @@ pub(super) fn load(
     }
     if let Some(office) = arke_core::office::office_kind(&entry.name) {
         return load_office(fs, path, size, office, 0);
+    }
+    if arke_core::apk::is_apk(&entry.name) {
+        return load_apk(fs, path, size);
     }
     if let Some(archive) = archive_kind(&entry.name) {
         let decode = |bytes: &[u8]| shell.decode_ansi(bytes);
@@ -995,6 +1015,7 @@ impl PreviewPane {
                 PreviewData::Slides { deck, thumb } => {
                     PreviewBody::Slides(SlidesView::new(deck, thumb))
                 }
+                PreviewData::Apk(info) => PreviewBody::Apk(Arc::new(info)),
                 PreviewData::Unreadable(reason) => PreviewBody::Unreadable(reason.into()),
                 PreviewData::Nothing => PreviewBody::Nothing,
             };

@@ -24,6 +24,8 @@
 //!   (Quick Look switches sheets), PowerPoint's embedded thumbnail and every slide's text in the
 //!   pane, slide text cards in Quick Look (page keys turn slides). Parsed by Arke itself; no
 //!   Office or preview handlers.
+//! - Android APK (`explorer/preview/load.rs`): application name, package, version and signing
+//!   certificates (v1–v3.2). Parsed by `arke_core::apk`; no Android SDK.
 //! - Anything else: large icon and details.
 //!
 //! Quick Look is a card over the dimmed window, sized from the window: a title bar (name, details,
@@ -225,6 +227,8 @@ pub(crate) enum PreviewBody {
     Workbook(WorkbookView),
     /// PowerPoint slides (and the embedded thumbnail for the pane)
     Slides(SlidesView),
+    /// Android APK: application name, package, version and signing certificates
+    Apk(Arc<arke_core::apk::ApkInfo>),
     /// Nothing to preview (shows a large icon and details)
     Nothing,
     /// Cloud placeholder: content isn't local and reading would trigger a download, so it's skipped
@@ -295,6 +299,7 @@ pub(crate) enum PreviewData {
         deck: arke_core::office::Presentation,
         thumb: Option<Arc<RenderImage>>,
     },
+    Apk(arke_core::apk::ApkInfo),
     Unreadable(String),
     Nothing,
 }
