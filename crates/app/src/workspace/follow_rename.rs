@@ -94,9 +94,11 @@ fn windows_follow(renames: &Renames, pairs: &[(PathBuf, PathBuf)], cx: &mut App)
     }
     // Manual color tags follow too: the tag on `from` (and everything below a renamed folder)
     // moves to `to`. A no-op when nothing was tagged there.
-    crate::path_colors::PathColorStore::global(cx).update(cx, |store, cx| {
-        store.rebase(from, to, cx);
-    });
+    for (from, to) in pairs {
+        crate::path_colors::PathColorStore::global(cx).update(cx, |store, cx| {
+            store.rebase(from, to, cx);
+        });
+    }
 }
 
 /// The system says the folder `from` was renamed (or moved) to `to`, by any program: every window

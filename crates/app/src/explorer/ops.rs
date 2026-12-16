@@ -748,6 +748,8 @@ impl JobEnv {
             serialize: false,
             verify: false,
             external_copy: None,
+            // Renames meet no taken names; the policy only settles copies and moves.
+            conflict_policy: crate::settings::ConflictPolicy::default(),
         }
     }
 
