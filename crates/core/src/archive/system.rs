@@ -56,6 +56,7 @@ pub(super) fn extract(
                     cancel: opts.cancel,
                     progress: opts.progress,
                     decode_legacy: opts.decode_legacy,
+                    local_time: opts.local_time,
                     password: opts.password,
                     workers: opts.workers,
                     overwrite: false,
