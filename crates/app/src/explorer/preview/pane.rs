@@ -817,11 +817,14 @@ impl PreviewPane {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         use crate::workspace::TooltipBelowExt as _;
+        // The handler is an `Fn` (it may run on every click), so it can't move `text` out on
+        // each call; share it and clone for each copy.
+        let text = Arc::new(text);
         crate::components::IconButton::new(id, crate::assets::Icon::Copy, tip.clone())
             .size(crate::components::IconButtonSize::Small)
             .quiet()
             .on_click(cx.listener(move |this, _: &ClickEvent, _, _| {
-                this.copy_value(text)
+                this.copy_value(text.to_string())
             }))
             .into_div()
             .tooltip_below(tip)
