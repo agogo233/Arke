@@ -29,7 +29,6 @@ use super::select::TextSelect;
 use super::zoom::{DOC_ZOOM_NORMAL, Zoom, fit_rect};
 use super::{LOADING_GRACE, PdfPage, Preview, PreviewBody, SKELETON_PULSE};
 use crate::a11y::A11yExt as _;
-use crate::shell::Shell;
 use crate::scrollbar::ScrollbarDrag;
 use crate::splitter::{DragEnd, Splitter};
 use crate::theme;
@@ -754,13 +753,7 @@ impl PreviewPane {
                                     }),
                             )
                             .when_some(copy, |d, (id, tip, text)| {
-                                d.child(Self::detail_copy_button(
-                                    id,
-                                    tip,
-                                    cx.listener(move |this, _: &ClickEvent, _, _| {
-                                        this.copy_value(text)
-                                    }),
-                                ))
+                                d.child(Self::detail_copy_button(id, tip, text, cx))
                             }),
                     )
             }))
@@ -820,13 +813,16 @@ impl PreviewPane {
     fn detail_copy_button(
         id: &'static str,
         tip: SharedString,
-        on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
+        text: String,
+        cx: &mut Context<Self>,
     ) -> impl IntoElement {
         use crate::workspace::TooltipBelowExt as _;
         crate::components::IconButton::new(id, crate::assets::Icon::Copy, tip.clone())
             .size(crate::components::IconButtonSize::Small)
             .quiet()
-            .on_click(on_click)
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, _| {
+                this.copy_value(text)
+            }))
             .into_div()
             .tooltip_below(tip)
     }
