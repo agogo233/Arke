@@ -591,3 +591,158 @@ fn a_previewed_folder_lists_its_total_size(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("up");
     wait_info(cx, &size, &arke_core::format::format_size(1005));
 }
+
+/// How many of the Info list's copy buttons are drawn (0 for a non-APK, 2 for an APK's name and
+/// package).
+fn apk_copy_button_count(cx: &mut VisualTestContext) -> usize {
+    screen::connect(cx);
+    screen::Screen::read(cx)
+        .in_order()
+        .into_iter()
+        .filter(|n| n.role() == "Button")
+        .filter(|n| {
+            n.json()["element_id"]
+                .as_str()
+                .is_some_and(|id| id.contains("pane-copy-apk"))
+        })
+        .count()
+}
+
+/// Injects a parsed APK's details into the preview, so the tests don't need a real `.apk`.
+fn show_apk(
+    view: &Entity<Explorer>,
+    cx: &mut VisualTestContext,
+    dir: &str,
+    info: arke_core::apk::ApkInfo,
+) {
+    view.update(cx, |v, cx| {
+        v.preview.update(cx, |p, cx| {
+            p.show_apk_for_test(
+                std::path::PathBuf::from(dir).join("Demo.apk"),
+                Entry::new("Demo.apk", EntryKind::File, 4096, None, 0),
+                info,
+                cx,
+            );
+        });
+    });
+}
+
+/// The Info rows for an APK's application name and package each get a copy button that puts its
+/// own value on the clipboard; no other row does.
+#[gpui::test]
+fn apk_rows_copy_their_own_value(cx: &mut TestAppContext) {
+    let dir = r"C:\apk";
+    let fs = FakeFs::new();
+    fs.insert_dir(dir, vec![file("Demo.apk", 4096)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), dir);
+    wait_until(cx, &view, "load", loaded(dir));
+    cx.simulate_resize(gpui::size(px(1400.), px(900.)));
+    view.update(cx, |v, cx| {
+        v.display.preview_pane = true;
+        cx.notify();
+    });
+    cx.simulate_keystrokes("down");
+    cx.run_until_parked();
+    show_apk(
+        &view,
+        cx,
+        dir,
+        arke_core::apk::ApkInfo {
+            application_name: Some("Demo App".to_owned()),
+            package_name: Some("com.example.demo".to_owned()),
+            version_name: Some("1.2.3".to_owned()),
+            version_code: None,
+            signatures: Vec::new(),
+        },
+    );
+    cx.run_until_parked();
+
+    assert_eq!(apk_copy_button_count(cx), 2, "only name and package get a button");
+
+    click_drawn(cx, "pane-copy-apk-application");
+    wait_shell_in(cx, "the name copied", || shell.clipboard_text.lock().is_some());
+    assert_eq!(
+        shell.clipboard_text.lock().as_deref(),
+        Some("Demo App"),
+        "copies the application name"
+    );
+
+    *shell.clipboard_text.lock() = None;
+    click_drawn(cx, "pane-copy-apk-package");
+    wait_shell_in(cx, "the package copied", || shell.clipboard_text.lock().is_some());
+    assert_eq!(
+        shell.clipboard_text.lock().as_deref(),
+        Some("com.example.demo"),
+        "copies the package"
+    );
+}
+
+/// In the narrowest pane the copy buttons still draw beside the value as the small size, not the
+/// title row's larger one.
+#[gpui::test]
+fn narrow_pane_keeps_the_apk_copy_buttons(cx: &mut TestAppContext) {
+    let dir = r"C:\apk";
+    let fs = FakeFs::new();
+    fs.insert_dir(dir, vec![file("Demo.apk", 4096)]);
+    let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), dir);
+    wait_until(cx, &view, "load", loaded(dir));
+    cx.simulate_resize(gpui::size(px(1200.), px(900.)));
+    cx.update(|_, cx| crate::prefs::set_preview_width(Some(px(220.)), cx));
+    view.update(cx, |v, cx| {
+        v.display.preview_pane = true;
+        cx.notify();
+    });
+    cx.simulate_keystrokes("down");
+    cx.run_until_parked();
+    show_apk(
+        &view,
+        cx,
+        dir,
+        arke_core::apk::ApkInfo {
+            application_name: Some("Demo App".to_owned()),
+            package_name: Some("com.example.an.very.long.package.name.for.wrapping".to_owned()),
+            version_name: None,
+            version_code: None,
+            signatures: Vec::new(),
+        },
+    );
+    cx.run_until_parked();
+
+    let app = bounds(cx, "pane-copy-apk-application");
+    let pkg = bounds(cx, "pane-copy-apk-package");
+    assert!(
+        app.size.width > px(0.) && app.size.width <= px(24.),
+        "the small button, not the title row's: {app:?}"
+    );
+    assert!(
+        pkg.size.width > px(0.) && pkg.size.width <= px(24.),
+        "the small button, not the title row's: {pkg:?}"
+    );
+}
+
+/// A non-APK preview's Info rows get no copy buttons.
+#[gpui::test]
+fn non_apk_rows_have_no_copy_buttons(cx: &mut TestAppContext) {
+    let dir = r"C:\plain";
+    let fs = FakeFs::new();
+    fs.insert_dir(dir, vec![file("a.txt", 5)]);
+    fs.set_content(std::path::Path::new(r"C:\plain\a.txt"), b"hello".to_vec());
+    let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), dir);
+    wait_until(cx, &view, "load", loaded(dir));
+    cx.simulate_resize(gpui::size(px(1400.), px(900.)));
+    view.update(cx, |v, cx| {
+        v.display.preview_pane = true;
+        cx.notify();
+    });
+    cx.simulate_keystrokes("down");
+    wait_until_app(cx, &view, "previewed", previewed);
+    cx.run_until_parked();
+
+    assert_eq!(apk_copy_button_count(cx), 0, "no copy buttons for a plain file");
+    assert!(
+        cx.debug_bounds("pane-copy-apk-application").is_none(),
+        "no application copy button"
+    );
+    assert!(cx.debug_bounds("pane-copy-apk-package").is_none(), "no package copy button");
+}

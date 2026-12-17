@@ -1172,6 +1172,24 @@ impl PreviewPane {
         cx.notify();
     }
 
+    /// Tests: show `entry` as a parsed APK preview (`info`), and drop any load in flight.
+    #[cfg(test)]
+    pub(crate) fn show_apk_for_test(
+        &mut self,
+        path: PathBuf,
+        entry: Entry,
+        info: arke_core::apk::ApkInfo,
+        cx: &mut Context<Self>,
+    ) {
+        self.previewer.drop_read();
+        self.preview = Some(Preview {
+            path,
+            entry,
+            body: PreviewBody::Apk(Arc::new(info)),
+        });
+        cx.notify();
+    }
+
     /// A video's or audio file's details arrived for the preview (#574).
     pub(in crate::explorer) fn handle_preview_media(
         &mut self,

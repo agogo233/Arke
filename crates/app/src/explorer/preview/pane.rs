@@ -22,13 +22,14 @@ use rust_i18n::t;
 
 use super::super::details::DateTexts;
 use super::super::sizes::Total;
-use super::super::{AppEvent, Services, entry_icon, kind_icon, typed_icon};
+use super::super::{AppEvent, Services, entry_icon, kind_icon, spawn_thread, typed_icon};
 use super::load::{PdfCache, gzip_summary, shows_pixel_size};
 use super::quick_look::media_loading;
 use super::select::TextSelect;
 use super::zoom::{DOC_ZOOM_NORMAL, Zoom, fit_rect};
 use super::{LOADING_GRACE, PdfPage, Preview, PreviewBody, SKELETON_PULSE};
 use crate::a11y::A11yExt as _;
+use crate::shell::Shell;
 use crate::scrollbar::ScrollbarDrag;
 use crate::splitter::{DragEnd, Splitter};
 use crate::theme;
@@ -660,6 +661,7 @@ impl PreviewPane {
             .children(rows.into_iter().enumerate().map(|(ix, (key, value))| {
                 // A screen reader reads each row as one line, label and value.
                 let spoken = crate::a11y::active().then(|| format!("{key}: {value}"));
+                let copy = Self::apk_copy(preview, &key, &value);
                 let icon = detail_icon(&key);
                 let link = reveal && key == location;
                 let calculate = size.as_ref() == Some(&key);
@@ -709,30 +711,58 @@ impl PreviewPane {
                             // for, instead of running over the value (#597).
                             .child(div().flex_1().min_w_0().child(key)),
                     )
-                    .child(div().flex_1().min_w_0().map(|d| {
-                        if link {
-                            d.child(
-                                value
-                                    .id("pane-location")
-                                    .cursor_pointer()
-                                    .hover(|s| s.text_color(theme::text()).underline())
-                                    .on_click(cx.listener(|this, _: &ClickEvent, _, _| {
-                                        if let Some(path) =
-                                            this.preview.as_ref().map(|p| p.path.clone())
-                                        {
-                                            let _ = this.events_tx.send(AppEvent::RevealPath(path));
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_start()
+                            .gap(theme::s_4())
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .map(|d| {
+                                        if link {
+                                            d.child(
+                                                value
+                                                    .id("pane-location")
+                                                    .cursor_pointer()
+                                                    .hover(|s| s.text_color(theme::text()).underline())
+                                                    .on_click(cx.listener(
+                                                        |this, _: &ClickEvent, _, _| {
+                                                            if let Some(path) = this
+                                                                .preview
+                                                                .as_ref()
+                                                                .map(|p| p.path.clone())
+                                                            {
+                                                                let _ = this.events_tx.send(
+                                                                    AppEvent::RevealPath(path),
+                                                                );
+                                                            }
+                                                        },
+                                                    ))
+                                                    .tooltip(crate::workspace::tooltip(t!(
+                                                        "menu.open_file_location"
+                                                    ))),
+                                            )
+                                        } else if calculate {
+                                            d.child(Self::calculate_link(value, cx))
+                                        } else {
+                                            d.child(value)
                                         }
-                                    }))
-                                    .tooltip(crate::workspace::tooltip(t!(
-                                        "menu.open_file_location"
-                                    ))),
+                                    }),
                             )
-                        } else if calculate {
-                            d.child(Self::calculate_link(value, cx))
-                        } else {
-                            d.child(value)
-                        }
-                    }))
+                            .when_some(copy, |d, (id, tip, text)| {
+                                d.child(Self::detail_copy_button(
+                                    id,
+                                    tip,
+                                    cx.listener(move |this, _: &ClickEvent, _, _| {
+                                        this.copy_value(text)
+                                    }),
+                                ))
+                            }),
+                    )
             }))
             .into_any_element()
     }
@@ -748,6 +778,71 @@ impl PreviewPane {
             .underline()
             .hover(|s| s.text_color(theme::text()))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ask_folder_total(cx)))
+    }
+
+    /// Which of an APK's Info rows gets a copy button, and the raw text it copies: the row's own
+    /// value, so the button copies exactly what is shown. `None` for every row that isn't the
+    /// APK's application name or package, or whose value is empty.
+    fn apk_copy(
+        preview: &Preview,
+        key: &str,
+        value: &str,
+    ) -> Option<(&'static str, SharedString, String)> {
+        let PreviewBody::Apk(info) = &preview.body else {
+            return None;
+        };
+        let (id, label, field) = if key == t!("preview.apk_application_name").as_ref() {
+            (
+                "pane-copy-apk-application",
+                "preview.apk_copy_application_name",
+                info.application_name.as_deref(),
+            )
+        } else if key == t!("preview.apk_package_name").as_ref() {
+            (
+                "pane-copy-apk-package",
+                "preview.apk_copy_package_name",
+                info.package_name.as_deref(),
+            )
+        } else {
+            return None;
+        };
+        // Only the row that actually shows this value gets the button (a guard against the
+        // label colliding with another row's text).
+        let text = field.filter(|f| *f == value)?;
+        if text.is_empty() {
+            return None;
+        }
+        Some((id, SharedString::from(t!(label).into_owned()), text.to_owned()))
+    }
+
+    /// A small copy button next to an Info value: a quiet icon button, smaller than the title
+    /// row's, so a wrapped value keeps its room.
+    fn detail_copy_button(
+        id: &'static str,
+        tip: SharedString,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
+    ) -> impl IntoElement {
+        use crate::workspace::TooltipBelowExt as _;
+        crate::components::IconButton::new(id, crate::assets::Icon::Copy, tip.clone())
+            .size(crate::components::IconButtonSize::Small)
+            .quiet()
+            .on_click(on_click)
+            .into_div()
+            .tooltip_below(tip)
+    }
+
+    /// Puts `text` on the clipboard off the UI thread (an Info row's copy button).
+    fn copy_value(&self, text: String) {
+        let shell = Arc::clone(&self.services.shell);
+        let tx = self.events_tx.clone();
+        spawn_thread("apk-copy", move || {
+            match shell.set_clipboard_text(&text) {
+                Ok(()) => {}
+                Err(e) => {
+                    let _ = tx.send(AppEvent::Notice(Err(e.to_string())));
+                }
+            }
+        });
     }
 
     /// The size row's value: a file's size, or everything inside a folder, worked out for this

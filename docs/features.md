@@ -87,7 +87,8 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 
 - A resizable preview pane and Quick Look (Space) for images (SVG too), camera raw files, PDF, Word,
   Excel and PowerPoint, text and code with syntax highlighting, Markdown, archives, `.gz` files,
-  Android APK packages (name, version and signing certificates) and folders. Quick Look also plays
+  Android APK packages (application name, package, version and signing certificates; the preview
+  pane's Info list can copy the application name and package) and folders. Quick Look also plays
   videos and audio files.
 - Camera raw files (CR2, CR3, NEF, ARW, DNG, RAF, ORF, RW2 and more) show the preview they carry,
   with the camera and exposure, without any raw codec installed.
