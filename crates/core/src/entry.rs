@@ -82,6 +82,8 @@ const FILE_ATTRIBUTE_RECALL_ON_OPEN: u32 = 0x4_0000;
 const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x40_0000;
 /// Cloud file pinned with "Always keep on this device".
 const FILE_ATTRIBUTE_PINNED: u32 = 0x8_0000;
+/// Cloud file set to "Free up space" (kept online-only).
+const FILE_ATTRIBUTE_UNPINNED: u32 = 0x10_0000;
 /// Has a reparse point. Cloud Files placeholders are reparse points with a cloud tag, so a plain
 /// file without one inside a sync root hasn't been taken over by the sync client yet.
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
@@ -141,11 +143,7 @@ impl Entry {
         attributes: u32,
     ) -> Self {
         let name: Arc<str> = name.into();
-        let sort_key: Arc<str> = if name.chars().any(char::is_uppercase) {
-            name.to_lowercase().into()
-        } else {
-            Arc::clone(&name)
-        };
+        let sort_key = lowercase(&name);
         Self {
             name,
             sort_key,
@@ -332,6 +330,18 @@ impl Entry {
         self.attributes & FILE_ATTRIBUTE_PINNED != 0
     }
 
+    /// The attribute bits the cloud state shown after the name comes from: online-only (recall
+    /// and offline bits), pinned and unpinned. Two entries of one item that differ here draw a
+    /// different mark.
+    pub const fn cloud_attributes(&self) -> u32 {
+        self.attributes
+            & (FILE_ATTRIBUTE_OFFLINE
+                | FILE_ATTRIBUTE_RECALL_ON_OPEN
+                | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+                | FILE_ATTRIBUTE_PINNED
+                | FILE_ATTRIBUTE_UNPINNED)
+    }
+
     /// Whether this item might have a sync state worth reading per item: a local Cloud Files
     /// placeholder (reparse point, content on disk). Online-only items never get a handle opened,
     /// and system files are skipped.
@@ -397,6 +407,26 @@ impl Entry {
             Some(ix) => &name[ix + 1..],
         }
     }
+}
+
+/// `name` in lowercase, the same `Arc` when it has no capitals. Run for every item listed, so an
+/// ASCII name (nearly all of them) takes one allocation and no walk over its `char`s.
+fn lowercase(name: &Arc<str>) -> Arc<str> {
+    if !name.is_ascii() {
+        return if name.chars().any(char::is_uppercase) {
+            name.to_lowercase().into()
+        } else {
+            Arc::clone(name)
+        };
+    }
+    if !name.bytes().any(|b| b.is_ascii_uppercase()) {
+        return Arc::clone(name);
+    }
+    let mut lower: Arc<str> = Arc::from(&**name);
+    if let Some(lower) = Arc::get_mut(&mut lower) {
+        lower.make_ascii_lowercase();
+    }
+    lower
 }
 
 /// Read-only attribute bit.
@@ -535,6 +565,30 @@ mod tests {
         assert_eq!(e.extension(), "");
         let e = Entry::new(format!("a.b{sep}Notes.TXT"), EntryKind::File, 1, None, 0);
         assert_eq!(e.extension(), "txt");
+    }
+
+    /// The sort key is the name in lowercase, whatever its script, and the name itself (not a
+    /// copy) when there is nothing to change.
+    #[test]
+    fn the_sort_key_is_the_name_in_lowercase() {
+        for name in [
+            "",
+            "Report 12 FINAL.Txt",
+            "ÉCLAIR.TXT",
+            "ΟΔΟΣ.md",
+            "İstanbul",
+            "報告 A.docx",
+            "\u{1F389} Party",
+            "ｆｕｌｌ Ｗｉｄｅ",
+            "\u{FFFD}B",
+        ] {
+            let entry = Entry::new(name, EntryKind::File, 0, None, 0);
+            assert_eq!(*entry.sort_key, *name.to_lowercase(), "{name}");
+        }
+        for name in ["plain-name_01.txt", "報告.docx", "éclair"] {
+            let entry = Entry::new(name, EntryKind::File, 0, None, 0);
+            assert!(Arc::ptr_eq(&entry.name, &entry.sort_key), "{name}");
+        }
     }
 
     /// As `ls -l` writes them, special bits in the `x` places; the file type bits don't show.
@@ -687,6 +741,21 @@ mod tests {
             local.cloud_status(true, Some(CloudSync::NotSynced)),
             Some(CloudStatus::NotSynced)
         );
+    }
+
+    /// Only the bits the mark comes from: pinning an item changes them, writing to it doesn't.
+    #[test]
+    fn cloud_attributes_are_the_bits_the_mark_comes_from() {
+        let attrs = |bits| Entry::new("a.txt", EntryKind::File, 1, None, bits);
+        let local = attrs(FILE_ATTRIBUTE_REPARSE_POINT);
+        let pinned = attrs(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_PINNED);
+        let freed = attrs(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_UNPINNED);
+        assert_ne!(local.cloud_attributes(), pinned.cloud_attributes());
+        assert_ne!(pinned.cloud_attributes(), freed.cloud_attributes());
+        let archived = attrs(FILE_ATTRIBUTE_REPARSE_POINT | 0x20);
+        assert_eq!(local.cloud_attributes(), archived.cloud_attributes());
+        let online = attrs(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS);
+        assert_ne!(local.cloud_attributes(), online.cloud_attributes());
     }
 
     #[test]

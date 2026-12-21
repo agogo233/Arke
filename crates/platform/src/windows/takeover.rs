@@ -46,7 +46,7 @@
 //! Left alone: File Explorer opened on purpose (a window at Home or This PC: the taskbar, Start or a
 //! bare `explorer.exe`), windows opened while Shift is held, windows of elevated processes, windows Arke
 //! itself asked Explorer for ("Show in File Explorer", see [`note_reveal`]), and every folder Arke
-//! cannot show (Control Panel, Network, phones, archives, search results, ...).
+//! cannot show (Control Panel, Network, phones, search results, ...).
 //!
 //! Everything runs on one dedicated STA thread with a message loop (COM and WinEvent events arrive
 //! through it). `ARKE_TAKEOVER_TEST_ROOT` restricts the takeover to folders inside that directory,
@@ -145,11 +145,20 @@ pub fn handed_to_explorer(path: &Path) -> bool {
 /// Arke is about to open `path` in Explorer ("Show in File Explorer"); that window is not taken
 /// over.
 pub(crate) fn note_reveal(path: &Path, select: bool) {
-    // Servers never reach Explorer (the remote shell refuses them first); keep them out anyway.
-    if arke_core::remote::is_remote(path) {
+    // Servers and archives never reach Explorer (the remote shell refuses them first); keep them
+    // out anyway.
+    if arke_core::site::off_disk(path) {
         return;
     }
     BYPASS.lock().add(path, select, Instant::now());
+}
+
+/// The user opens the archive `path` with a program picked in Arke, which may be File Explorer:
+/// its window on the archive isn't taken back.
+pub fn note_archive_opened(path: &Path) {
+    if let Some(place) = arke_core::archive_path::ArchivePath::new(path, "") {
+        BYPASS.lock().add(&place.to_path(), false, Instant::now());
+    }
 }
 
 /// The running watcher; dropping it (or [`Watcher::stop`]) ends the thread.
@@ -504,18 +513,25 @@ fn levels(pid: u32) -> (Option<u32>, Option<u32>) {
 /// Explorer (`e_hook::refresh`): whether it runs above Arke's level, where Windows passes none of
 /// its keys to Arke's hook, and then its file name, so a report says which program it was
 /// (#1410). Only then: the programs in use at Arke's level are nobody else's business.
-fn describe_used_before(opened: HWND) -> String {
+fn describe_used_before(opened: HWND) -> super::e_hook::UsedBefore {
     let Some(window) = used_before(opened) else {
-        return used_before_text(None, None);
+        return super::e_hook::UsedBefore {
+            above: false,
+            text: used_before_text(None, None),
+        };
     };
     let pid = window_pid(window);
     let (theirs, ours) = levels(pid);
-    let exe = if leaves_to_explorer(theirs, ours) {
+    let above = leaves_to_explorer(theirs, ours);
+    let exe = if above {
         super::inuse::exe_name(pid)
     } else {
         None
     };
-    used_before_text(Some((theirs, ours)), exe.as_deref())
+    super::e_hook::UsedBefore {
+        above,
+        text: used_before_text(Some((theirs, ours)), exe.as_deref()),
+    }
 }
 
 /// The words of [`describe_used_before`]: `found` are the program's and Arke's integrity levels
@@ -821,13 +837,15 @@ impl Watch {
                 let located = read_location(&c.browser)
                     .map(|(parsing, attrs, _)| (parsing, attrs, Some(now)))
                     .or_else(|| {
-                        navigation_path(&c.browser).map(|path| {
-                            let attrs = ShellAttrs {
-                                filesystem: true,
-                                stream: false,
-                            };
-                            (path, attrs, None)
-                        })
+                        // Through an archive the URL can't tell a folder from a file: that waits
+                        // for the view.
+                        let path = navigation_path(&c.browser)
+                            .filter(|path| !takeover::may_be_in_archive(path))?;
+                        let attrs = ShellAttrs {
+                            filesystem: true,
+                            stream: false,
+                        };
+                        Some((path, attrs, None))
                     });
                 let Some((parsing, attrs, view_ready)) = located else {
                     let gave_up = now.duration_since(c.first_seen) > VIEW_TIMEOUT;

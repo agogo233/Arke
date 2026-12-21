@@ -25,12 +25,15 @@ static SHOW_EXTENSION: AtomicBool = AtomicBool::new(false);
 static SHOW_ATTRIBUTES: AtomicBool = AtomicBool::new(false);
 static SHOW_LINK_TARGET: AtomicBool = AtomicBool::new(false);
 static SHOW_DIMENSIONS: AtomicBool = AtomicBool::new(false);
+static SHOW_LENGTH: AtomicBool = AtomicBool::new(false);
 static SINGLE_CLICK: AtomicBool = AtomicBool::new(false);
 static POINT_TO_SELECT: AtomicBool = AtomicBool::new(true);
 /// Dragged column widths (px, 0 = default), in [`Col`] order
 static WIDTHS: [AtomicU32; Col::ALL.len()] = [const { AtomicU32::new(0) }; Col::ALL.len()];
 /// Dragged preview pane width (px, 0 = automatic).
 static PREVIEW_W: AtomicU32 = AtomicU32::new(0);
+/// The room the preview pane had when it was dragged to [`PREVIEW_W`] (0: not known).
+static PREVIEW_ROOM: AtomicU32 = AtomicU32::new(0);
 /// Dragged share of the preview pane's height for its content (thousandths, 0 = automatic).
 static PREVIEW_SPLIT: AtomicU32 = AtomicU32::new(0);
 /// The preview pane's details are folded away, so the preview takes their room (#180).
@@ -77,13 +80,23 @@ pub(crate) enum Col {
     LinkTarget,
     /// A picture's width and height ("4000 × 3000"), read from its header in the background.
     Dimensions,
+    /// A video's or audio file's length ("3:07"), read from the file in the background.
+    Length,
     /// The folder a search hit is in. Only search results have it: it isn't toggled or moved,
     /// but it is sized like the others.
     Location,
+    /// The size a file has inside the zip shown, and what compressing it saves. Only zips have
+    /// them, as in File Explorer: after the others, and like Location sized but neither toggled
+    /// nor moved.
+    Packed,
+    Ratio,
 }
 
 impl Col {
-    pub(crate) const ALL: [Self; 10] = [
+    /// The columns only a zip has, after the others.
+    pub(crate) const OF_ZIP: [Self; 2] = [Self::Packed, Self::Ratio];
+
+    pub(crate) const ALL: [Self; 13] = [
         Self::Name,
         Self::Modified,
         Self::Created,
@@ -93,12 +106,15 @@ impl Col {
         Self::Attributes,
         Self::LinkTarget,
         Self::Dimensions,
+        Self::Length,
         Self::Location,
+        Self::Packed,
+        Self::Ratio,
     ];
 
     /// The columns after Name in their default order. Size comes last, where it has always been;
     /// the newer ones sit between Type and Size.
-    pub(crate) const MOVABLE: [Self; 8] = [
+    pub(crate) const MOVABLE: [Self; 9] = [
         Self::Modified,
         Self::Created,
         Self::Type,
@@ -106,6 +122,7 @@ impl Col {
         Self::Attributes,
         Self::LinkTarget,
         Self::Dimensions,
+        Self::Length,
         Self::Size,
     ];
 
@@ -125,7 +142,10 @@ impl Col {
             Self::Attributes => "attributes",
             Self::LinkTarget => "link_target",
             Self::Dimensions => "dimensions",
+            Self::Length => "length",
             Self::Location => "location",
+            Self::Packed => "packed",
+            Self::Ratio => "ratio",
         }
     }
 
@@ -146,13 +166,17 @@ impl Col {
             Self::Attributes => attributes_title(),
             Self::LinkTarget => t!("col.link_target"),
             Self::Dimensions => t!("col.dimensions"),
+            // The preview's "Length" row names it already.
+            Self::Length => t!("preview.duration"),
             Self::Location => t!("col.location"),
+            Self::Packed => t!("col.packed"),
+            Self::Ratio => t!("col.ratio"),
         }
     }
 
     /// The sort order this column's header picks; `None` for Link target (its values are read in
-    /// the background, so there's nothing to sort the listing by yet). Dimensions sorts once every
-    /// picture's header has been read (`explorer/dimensions.rs`).
+    /// the background, so there's nothing to sort the listing by yet). Dimensions and Length sort
+    /// once every file's header has been read (`explorer/dimensions.rs`, `explorer/length.rs`).
     pub(crate) const fn sort_column(self) -> Option<arke_core::SortColumn> {
         use arke_core::SortColumn as S;
         Some(match self {
@@ -164,7 +188,8 @@ impl Col {
             Self::Extension => S::Extension,
             Self::Attributes => S::Attributes,
             Self::Dimensions => S::Dimensions,
-            Self::LinkTarget | Self::Location => return None,
+            Self::Length => S::Length,
+            Self::LinkTarget | Self::Location | Self::Packed | Self::Ratio => return None,
         })
     }
 
@@ -180,7 +205,8 @@ impl Col {
             Self::Attributes => SHOW_ATTRIBUTES.load(Ordering::Relaxed),
             Self::LinkTarget => SHOW_LINK_TARGET.load(Ordering::Relaxed),
             Self::Dimensions => SHOW_DIMENSIONS.load(Ordering::Relaxed),
-            Self::Location => false,
+            Self::Length => SHOW_LENGTH.load(Ordering::Relaxed),
+            Self::Location | Self::Packed | Self::Ratio => false,
         }
     }
 
@@ -196,14 +222,15 @@ impl Col {
             Self::Attributes => settings.show_attributes,
             Self::LinkTarget => settings.show_link_target,
             Self::Dimensions => settings.show_dimensions,
-            Self::Location => false,
+            Self::Length => settings.show_length,
+            Self::Location | Self::Packed | Self::Ratio => false,
         }
     }
 
     /// The setting behind [`Self::shown`]; `None` for Name, which can't be hidden.
     pub(crate) const fn setting(self, settings: &mut Settings) -> Option<&mut bool> {
         Some(match self {
-            Self::Name | Self::Location => return None,
+            Self::Name | Self::Location | Self::Packed | Self::Ratio => return None,
             Self::Modified => &mut settings.show_modified,
             Self::Created => &mut settings.show_created,
             Self::Type => &mut settings.show_type,
@@ -212,6 +239,7 @@ impl Col {
             Self::Attributes => &mut settings.show_attributes,
             Self::LinkTarget => &mut settings.show_link_target,
             Self::Dimensions => &mut settings.show_dimensions,
+            Self::Length => &mut settings.show_length,
         })
     }
 
@@ -230,7 +258,10 @@ impl Col {
             Self::Attributes => theme::col_attributes(),
             Self::LinkTarget => theme::col_link_target(),
             Self::Dimensions => theme::col_dimensions(),
+            Self::Length => theme::col_length(),
             Self::Location => theme::col_location(),
+            Self::Packed => theme::col_packed(),
+            Self::Ratio => theme::col_ratio(),
         }
     }
 
@@ -269,18 +300,19 @@ impl FolderColumns {
         }
     }
 
-    /// Whether `col` is switched on. Name always is; Location only exists in search results.
+    /// Whether `col` is switched on. Name always is; Location only exists in search results, and
+    /// a zip's columns only in one.
     pub(crate) const fn shown(&self, col: Col) -> bool {
         match col {
             Col::Name => true,
-            Col::Location => false,
+            Col::Location | Col::Packed | Col::Ratio => false,
             _ => self.shown[col as usize],
         }
     }
 
-    /// Switches `col` on or off (Name and Location stay as they are).
+    /// Switches `col` on or off (those that aren't toggled stay as they are).
     pub(crate) const fn set_shown(&mut self, col: Col, on: bool) {
-        if !matches!(col, Col::Name | Col::Location) {
+        if !matches!(col, Col::Name | Col::Location | Col::Packed | Col::Ratio) {
             self.shown[col as usize] = on;
         }
     }
@@ -423,6 +455,30 @@ pub(crate) fn set_preview_width(width: Option<Pixels>, cx: &mut App) {
     if PREVIEW_W.swap(value, Ordering::Relaxed) != value {
         note_change(cx);
     }
+}
+
+/// The room (the pane's width) the preview was dragged in, with its width kept as a share of it
+/// (`None`: automatic, or saved without it).
+pub(crate) fn preview_room() -> Option<Pixels> {
+    match PREVIEW_ROOM.load(Ordering::Relaxed) {
+        0 => None,
+        w => Some(px(w as f32)),
+    }
+}
+
+/// Sets the room the preview width was dragged in, together with [`set_preview_width`].
+pub(crate) fn set_preview_room(room: Option<Pixels>, cx: &mut App) {
+    let value = room.map_or(0, |w| f32::from(w).round().max(1.) as u32);
+    if PREVIEW_ROOM.swap(value, Ordering::Relaxed) != value {
+        note_change(cx);
+    }
+}
+
+/// Current room of the dragged preview width for saving (`None` if not known).
+pub(crate) fn stored_preview_room() -> Option<u16> {
+    u16::try_from(PREVIEW_ROOM.load(Ordering::Relaxed))
+        .ok()
+        .filter(|&w| w != 0)
 }
 
 /// Smallest and largest share (thousandths) of the preview pane's height the content may take
@@ -619,6 +675,7 @@ pub(crate) fn apply(settings: &Settings, cx: &mut App) {
         (&SHOW_ATTRIBUTES, settings.show_attributes),
         (&SHOW_LINK_TARGET, settings.show_link_target),
         (&SHOW_DIMENSIONS, settings.show_dimensions),
+        (&SHOW_LENGTH, settings.show_length),
     ] {
         changed |= slot.swap(value, Ordering::Relaxed) != value;
     }
@@ -632,6 +689,8 @@ pub(crate) fn apply(settings: &Settings, cx: &mut App) {
     }
     let preview = settings.preview_width.map_or(0, u32::from);
     changed |= PREVIEW_W.swap(preview, Ordering::Relaxed) != preview;
+    let room = settings.preview_room.map_or(0, u32::from);
+    changed |= PREVIEW_ROOM.swap(room, Ordering::Relaxed) != room;
     // Clamped like a drag: a hand-edited value can't hide the name and details or the content.
     let split = settings.preview_split.map_or(0, |v| {
         u32::from(v).clamp(PREVIEW_SPLIT_RANGE.0, PREVIEW_SPLIT_RANGE.1)
@@ -752,6 +811,7 @@ mod tests {
                 Col::Attributes,
                 Col::LinkTarget,
                 Col::Dimensions,
+                Col::Length,
                 Col::Modified,
                 Col::Created,
             ]

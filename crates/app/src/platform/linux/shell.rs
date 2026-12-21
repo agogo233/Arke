@@ -525,6 +525,11 @@ impl Shell for SystemShell {
         default_entry(path).is_some_and(|e| e.id == arke_platform::linux::DESKTOP_ID)
     }
 
+    /// No app for the type, or one that opens folders too: a file manager.
+    fn opens_as_folder(&self, path: &Path) -> bool {
+        default_entry(path).is_none_or(|e| e.mime_types.iter().any(|t| t == mime::DIRECTORY))
+    }
+
     fn open_many(
         &self,
         paths: &[PathBuf],
@@ -547,7 +552,10 @@ impl Shell for SystemShell {
                 .and_then(|i| entries[i].clone())
         };
         let mut failed = Vec::new();
-        for group in open_groups(paths, |p| entry_at(p).map(|e| e.id)) {
+        // One call per program and folder, as before. (On Windows one program gets the files of
+        // several folders in one call, #1979.)
+        let key = |p: &Path| entry_at(p).map(|e| (p.parent().map(Path::to_path_buf), e.id));
+        for group in open_groups(paths, key) {
             let result = group
                 .first()
                 .and_then(|first| entry_at(first))

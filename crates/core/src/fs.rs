@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use crate::archive_fs::FolderFacts;
 use crate::entry::{Entry, EntryKind};
 
 /// Directory listing stream; each item is one entry or a per-entry error.
@@ -107,10 +108,42 @@ pub enum SizeItem {
     Skip,
 }
 
+/// Says whether a listing isn't wanted any more ([`Fs::read_dir_until`]).
+pub type Stale = Box<dyn Fn() -> bool + Send + Sync>;
+
+/// Says whether what a listing was read from is in another state by now ([`Listed::outdated`]).
+/// Reads the disk.
+pub type Outdated = Box<dyn Fn() -> bool + Send>;
+
+/// The listing of a folder the user opened ([`Fs::read_dir_until`]).
+pub struct Listed {
+    /// Its items.
+    pub entries: DirIter,
+    /// For a folder that is listed from one state of a file, as those in archives are: asked once
+    /// the folder's watch is open, since that opens after the file was looked at and hears nothing
+    /// of a change in between.
+    pub outdated: Option<Outdated>,
+}
+
+impl From<DirIter> for Listed {
+    fn from(entries: DirIter) -> Self {
+        Self {
+            entries,
+            outdated: None,
+        }
+    }
+}
+
 /// File system operations used by the directory service, search and previews.
 pub trait Fs: Send + Sync + 'static {
     /// Starts listing. The iterator is consumed on a background thread.
     fn read_dir(&self, path: &Path) -> io::Result<DirIter>;
+    /// [`Fs::read_dir`] for a folder the user opened: where waiting for an item can take long
+    /// (a compressed archive is read through for it), the wait ends once `stale` says so.
+    fn read_dir_until(&self, path: &Path, stale: Stale) -> io::Result<Listed> {
+        drop(stale);
+        self.read_dir(path).map(Listed::from)
+    }
     /// Stats a single entry without following symlinks.
     fn stat(&self, path: &Path) -> io::Result<Entry>;
     /// The name `path`'s item has in its folder, when it differs from the last part of `path`: a
@@ -169,11 +202,39 @@ pub trait Fs: Send + Sync + 'static {
     fn scan_sizes(&self, dir: &Path, each: &mut dyn FnMut(SizeItem)) -> io::Result<()> {
         scan_sizes_by_listing(self, dir, each)
     }
+    /// What the archive says of the folder `folder` in it and of its items
+    /// ([`crate::archive_fs::ArchiveFs::facts`]). Only places in archives have any.
+    fn archive_facts(&self, folder: &Path) -> io::Result<FolderFacts> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            format!("archive_facts({})", folder.display()),
+        ))
+    }
     /// Watches a whole tree (recursive, used by the global search index). The default only
     /// watches one level, like [`Fs::watch`].
     fn watch_tree(&self, path: &Path, on_event: WatchCallback) -> io::Result<Box<dyn Send>> {
         self.watch(path, on_event)
     }
+    /// Why what was asked at `path` has had no answer for a while, when the place knows: the UI
+    /// says so instead of only "Loading" (`explorer/held_up.rs`). Memory only, for the UI thread;
+    /// `None` when nothing is known to hold it up.
+    fn held_up(&self, path: &Path) -> Option<HeldUp> {
+        let _ = path;
+        None
+    }
+    /// The user stopped waiting for `path` (left the folder) while it was [`Fs::held_up`]: what
+    /// only looked at it may be withdrawn where the place can. Returns at once.
+    fn give_up(&self, path: &Path) {
+        let _ = path;
+    }
+}
+
+/// What holds up a place that has stopped answering ([`Fs::held_up`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeldUp {
+    /// Windows is reading everything on a phone or other portable device again, which takes
+    /// minutes on a full one; it answers nothing else meanwhile.
+    DeviceRereading,
 }
 
 /// [`Fs::scan_sizes`] over [`Fs::read_dir`]: what the trait does unless the file system has a
@@ -225,6 +286,20 @@ pub fn is_network_path(path: &Path) -> bool {
         let _ = path;
         false
     }
+}
+
+/// Whether folders are listed the way they were before 0.14 (`ARKE_OLD_LISTING=1`): with
+/// `FindFirstFileExW` instead of by their handle, and not before their window is there. For a
+/// PC where the new way goes wrong, until that is fixed. Windows only; read once.
+pub fn old_listing() -> bool {
+    static ASKED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    cfg!(windows)
+        && *ASKED.get_or_init(|| asks_for_old_listing(std::env::var_os("ARKE_OLD_LISTING")))
+}
+
+/// Whether the variable's `value` turns it on: anything but nothing and `0`.
+fn asks_for_old_listing(value: Option<OsString>) -> bool {
+    value.is_some_and(|value| !value.is_empty() && value != "0")
 }
 
 /// Replaces `path` with `bytes` so that it is always either the old file or the whole new one:
@@ -799,6 +874,21 @@ mod folds_case_tests {
         });
         if on_fat {
             assert!(RealFs.folds_case(efi));
+        }
+    }
+}
+
+#[cfg(test)]
+mod old_listing_tests {
+    use super::asks_for_old_listing;
+
+    #[test]
+    fn the_old_listing_is_asked_for_with_anything_but_0() {
+        for value in [None, Some(""), Some("0")] {
+            assert!(!asks_for_old_listing(value.map(Into::into)), "{value:?}");
+        }
+        for value in ["1", "true"] {
+            assert!(asks_for_old_listing(Some(value.into())), "{value}");
         }
     }
 }

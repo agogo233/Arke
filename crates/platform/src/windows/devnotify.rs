@@ -8,7 +8,9 @@
 //! window first: it closes its own handle and every watcher on the drive
 //! (`arke_core::watches::release_volume`, which waits until the handles are gone) before
 //! answering, and tells the UI to move tabs on that drive to the home folder like Arke's own
-//! eject does. If the removal or lock is cancelled, everything is reopened and rescanned.
+//! eject does. If the removal or lock is cancelled, everything is reopened and rescanned. Some
+//! drives send none of this, or only that they are dismounted: the app looks for those itself
+//! (`crates/app/src/drive_check.rs`, #1782).
 //!
 //! The same window is registered for the shell's folder rename notices (`SHCNE_RENAMEFOLDER`), so
 //! a tab can follow its folder, or one above it, to the new name (#690). Only renames are asked
@@ -315,6 +317,9 @@ impl Watcher {
                 Step::Forget => {}
             }
         }
+        if event == DevEvent::Dismount && !steps.is_empty() {
+            let _ = self.events.send(DriveEvent::Dismounted);
+        }
         // Reopening needs `self` (the window), so it happens after the volume borrow ends.
         if steps.contains(&Step::Rearm) {
             match self.open(letter) {
@@ -330,6 +335,18 @@ impl Watcher {
             }
         }
         if steps.contains(&Step::Forget) {
+            self.forget(letter);
+        }
+    }
+
+    /// A drive arrives at `letter`: one dismounted there before whose removal was never told (an
+    /// image another program ejected, #1782) is forgotten, or the new one would not be watched.
+    fn forget_dismounted(&mut self, letter: char) {
+        if self
+            .volumes
+            .get(&letter)
+            .is_some_and(|volume| volume.state == VolState::Dismounted)
+        {
             self.forget(letter);
         }
     }
@@ -365,7 +382,10 @@ fn on_device_change(wparam: WPARAM, lparam: LPARAM) {
             let volume = unsafe { &*(lparam.0 as *const DEV_BROADCAST_VOLUME) };
             for letter in letters(volume.dbcv_unitmask) {
                 match kind {
-                    DBT_DEVICEARRIVAL => watcher.watch(letter),
+                    DBT_DEVICEARRIVAL => {
+                        watcher.forget_dismounted(letter);
+                        watcher.watch(letter);
+                    }
                     DBT_DEVICEREMOVECOMPLETE => watcher.apply(letter, DevEvent::Removed),
                     _ => {}
                 }
@@ -389,7 +409,18 @@ fn on_device_change(wparam: WPARAM, lparam: LPARAM) {
             };
             if let (Some(event), Some(letter)) = (event, watcher.letter_of(notice.dbch_hdevnotify))
             {
+                let was_gone = watcher
+                    .volumes
+                    .get(&letter)
+                    .is_some_and(|volume| volume.state == VolState::Gone);
                 watcher.apply(letter, event);
+                // The device told our handle it is gone, which a drive a program provides (a virtual
+                // disc drive) may do without the broadcast about its letter, and its letter goes a
+                // moment later: the drives are looked at then, as after a dismount, and a repeat of
+                // what was told already is no new change (#2111).
+                if event == DevEvent::Removed && !was_gone {
+                    let _ = watcher.events.send(DriveEvent::Dismounted);
+                }
             }
         }
     });

@@ -34,6 +34,7 @@ pub mod menu_parts;
 pub mod net;
 pub mod open_together;
 pub mod open_with;
+pub mod open_with_launcher;
 pub mod openinfolder;
 pub mod optical;
 pub mod packaged;
@@ -60,6 +61,7 @@ pub mod to_explorer;
 pub mod tray;
 pub mod video;
 pub mod viewsite;
+pub mod virtual_desktop;
 pub mod virtual_drop;
 
 use std::os::windows::ffi::OsStrExt;
@@ -89,11 +91,7 @@ const DRIVE_FIXED: u32 = 3;
 
 /// Lowers this thread's I/O, CPU and memory priority so index builds don't compete for the disk.
 pub fn lower_io_priority() {
-    use windows::Win32::System::Threading::{
-        SetThreadInformation, THREAD_POWER_THROTTLING_CURRENT_VERSION,
-        THREAD_POWER_THROTTLING_EXECUTION_SPEED, THREAD_POWER_THROTTLING_STATE,
-        THREAD_PRIORITY_LOWEST, ThreadPowerThrottling,
-    };
+    use windows::Win32::System::Threading::THREAD_PRIORITY_LOWEST;
     // Background mode lowers I/O and memory priority only, so CPU is lowered separately; EcoQoS
     // keeps the thread on efficiency cores. Each is a hint: the index builds either way.
     // SAFETY: GetCurrentThread returns a pseudo handle that needs no closing.
@@ -106,22 +104,49 @@ pub fn lower_io_priority() {
     if let Err(err) = unsafe { SetThreadPriority(thread, THREAD_PRIORITY_LOWEST) } {
         log::debug!("could not lower CPU priority: {err}");
     }
+    if let Err(err) = set_thread_ecoqos(true) {
+        log::debug!("could not turn on EcoQoS: {err}");
+    }
+}
+
+/// Takes this thread out of EcoQoS, which the whole process is in while Arke waits in the
+/// background (`process::set_background_priority`): for a thread that other programs wait on, which
+/// sleeps until they ask and must answer at once then. A hint; `who` names the thread in the log
+/// line when Windows turns it down.
+pub(crate) fn opt_out_of_ecoqos(who: &str) {
+    if let Err(err) = set_thread_ecoqos(false) {
+        log::debug!("{who}: could not opt out of EcoQoS: {err}");
+    }
+}
+
+/// This thread in EcoQoS (`on`), or explicitly not, whatever the process asks for: the control bit
+/// set, with the state bit set or clear.
+fn set_thread_ecoqos(on: bool) -> windows::core::Result<()> {
+    use windows::Win32::System::Threading::{
+        SetThreadInformation, THREAD_POWER_THROTTLING_CURRENT_VERSION,
+        THREAD_POWER_THROTTLING_EXECUTION_SPEED, THREAD_POWER_THROTTLING_STATE,
+        ThreadPowerThrottling,
+    };
     let state = THREAD_POWER_THROTTLING_STATE {
         Version: THREAD_POWER_THROTTLING_CURRENT_VERSION,
         ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
-        StateMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+        StateMask: if on {
+            THREAD_POWER_THROTTLING_EXECUTION_SPEED
+        } else {
+            0
+        },
     };
-    // SAFETY: as above; state is a valid THREAD_POWER_THROTTLING_STATE of the size passed.
-    let throttled = unsafe {
+    // SAFETY: a pseudo handle for this thread, which needs no closing.
+    let me = unsafe { GetCurrentThread() };
+    // SAFETY: only this thread changes; state is a valid THREAD_POWER_THROTTLING_STATE of the
+    // size passed.
+    unsafe {
         SetThreadInformation(
-            thread,
+            me,
             ThreadPowerThrottling,
             (&raw const state).cast(),
             u32::try_from(size_of::<THREAD_POWER_THROTTLING_STATE>()).unwrap_or(12),
         )
-    };
-    if let Err(err) = throttled {
-        log::debug!("could not turn on EcoQoS: {err}");
     }
 }
 
@@ -495,10 +520,8 @@ pub fn supports_mica() -> bool {
     status.is_ok() && info.dwMajorVersion >= 10 && info.dwBuildNumber >= 22000
 }
 
-/// UI language: `ARKE_LANG` wins, otherwise Windows' display language. Traditional Chinese locales
-/// (TW, HK, MO, Hant) map to zh-TW, other Chinese ones (CN, SG, Hans, plain zh) to zh-CN,
-/// Japanese, German, Spanish and Portuguese ones to ja, de, es and pt-BR, Russian, French,
-/// Korean and Thai ones to ru, fr, ko and th, everything else to English.
+/// UI language: `ARKE_LANG` wins, otherwise Windows' display language, as one of the languages of
+/// `arke_lang` (`locale::display_locale_for`), English for any other.
 pub fn ui_locale() -> String {
     if let Ok(lang) = std::env::var("ARKE_LANG") {
         return lang;
@@ -588,7 +611,58 @@ pub fn listed_drives() -> u32 {
     // SAFETY: no arguments; reads the current drive letter bitmask.
     let drives = unsafe { GetLogicalDrives() };
     // SAFETY: plain query; the shell reads the policy, the machine's before the user's.
-    drives & !unsafe { SHRestricted(REST_NODRIVES) }
+    let shown = drives & !unsafe { SHRestricted(REST_NODRIVES) };
+    with_a_root(
+        shown,
+        |letter| {
+            let w = wide(format!("{letter}:\\"));
+            // SAFETY: w is a NUL-terminated "X:\" wide string; reads the recorded drive type only.
+            unsafe { GetDriveTypeW(PCWSTR(w.as_ptr())) }
+        },
+        net::remembered_unconnected,
+    )
+}
+
+/// `GetDriveTypeW`: the type can't be determined.
+const DRIVE_UNKNOWN: u32 = 0;
+/// `GetDriveTypeW`: the letter has no root directory (a leftover of a drive that is gone).
+const DRIVE_NO_ROOT_DIR: u32 = 1;
+
+/// `mask` (a bit per letter) without the letters whose drive type says there is nothing behind
+/// them: a program that provides drives can leave a letter assigned when its drive goes, which
+/// File Explorer doesn't list and which can't be opened. `drive_type` gives a letter's
+/// `GetDriveTypeW` number. A mapped drive Windows remembers but hasn't connected (`remembered`,
+/// whatever its network provider) has no root either, and stays: File Explorer lists it with a red
+/// cross, and opening it reconnects it.
+fn with_a_root(
+    mask: u32,
+    drive_type: impl Fn(char) -> u32,
+    remembered: impl Fn(char) -> bool,
+) -> u32 {
+    (0..26u8)
+        .filter(|i| mask & (1 << i) != 0)
+        .filter(|i| {
+            let letter = char::from(b'A' + i);
+            !matches!(drive_type(letter), DRIVE_UNKNOWN | DRIVE_NO_ROOT_DIR) || remembered(letter)
+        })
+        .fold(0u32, |kept, i| kept | (1u32 << i))
+}
+
+/// The drives to list ([`listed_drives`]), each root (`C:\`) with its `GetDriveTypeW` number: what
+/// Windows records about them, no disk access. `None` when Windows lists none (it can't say).
+pub fn drives_now() -> Option<Vec<(PathBuf, u32)>> {
+    let mask = listed_drives();
+    let drives: Vec<(PathBuf, u32)> = (0..26u8)
+        .filter(|i| mask & (1 << i) != 0)
+        .map(|i| {
+            let root = format!("{}:\\", char::from(b'A' + i));
+            let w = wide(&root);
+            // SAFETY: w is a NUL-terminated "X:\" wide string; reads the recorded drive type only.
+            let kind = unsafe { GetDriveTypeW(PCWSTR(w.as_ptr())) };
+            (PathBuf::from(root), kind)
+        })
+        .collect();
+    (!drives.is_empty()).then_some(drives)
 }
 
 /// Fixed drive roots (`C:\`). Only asks for the drive type, no disk access; fine on the UI thread.
@@ -834,4 +908,43 @@ pub fn reg_value_names(root: windows::Win32::System::Registry::HKEY, key: &str) 
         out.push(String::from_utf16_lossy(&buf[..len as usize]));
     }
     out
+}
+
+#[cfg(test)]
+mod drive_letter_tests {
+    use super::*;
+
+    #[test]
+    fn a_letter_with_nothing_behind_it_is_not_listed() {
+        let kinds = |letter: char| match letter {
+            'C' | 'D' => DRIVE_FIXED,
+            'E' => 5,
+            'G' => DRIVE_NO_ROOT_DIR,
+            _ => DRIVE_UNKNOWN,
+        };
+        let mask = (1 << 2) | (1 << 3) | (1 << 4) | (1 << 6) | (1 << 7);
+        let none_remembered = |_: char| false;
+        assert_eq!(
+            with_a_root(mask, kinds, none_remembered),
+            (1 << 2) | (1 << 3) | (1 << 4)
+        );
+        assert_eq!(with_a_root(0, kinds, none_remembered), 0);
+    }
+
+    #[test]
+    fn a_remembered_unconnected_mapped_drive_is_listed_whatever_its_provider() {
+        let kinds = |letter: char| match letter {
+            'C' => DRIVE_FIXED,
+            'G' => DRIVE_NO_ROOT_DIR,
+            _ => DRIVE_UNKNOWN,
+        };
+        // G: and H: are remembered mappings (one SMB, one from another provider); I: is a letter
+        // left behind with no mapping.
+        let remembered = |letter: char| matches!(letter, 'G' | 'H');
+        let mask = (1 << 2) | (1 << 6) | (1 << 7) | (1 << 8);
+        assert_eq!(
+            with_a_root(mask, kinds, remembered),
+            (1 << 2) | (1 << 6) | (1 << 7)
+        );
+    }
 }

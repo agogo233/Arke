@@ -397,7 +397,7 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let dir = arke_core::remote::canonical(dir);
+        let dir = arke_core::site::canonical(dir);
         let here = self.current_path() == Some(dir.as_path());
         self.search.within = (!here).then_some(dir);
         // Walk again from the new root.
@@ -424,13 +424,10 @@ impl Explorer {
             .filter(|rel| !rel.as_os_str().is_empty());
         Some(below.map_or_else(
             || {
-                if let Some(name) = crate::place_names::shown_name(&self.display.place_names, dir) {
+                if let Some(name) = self.place_name(dir) {
                     return name;
                 }
-                dir.file_name().map_or_else(
-                    || dir.display().to_string(),
-                    |n| n.to_string_lossy().into_owned(),
-                )
+                arke_core::path::shown_name(dir)
             },
             |rel| rel.display().to_string(),
         ))
@@ -976,20 +973,16 @@ impl Explorer {
         self.panel.strip_open = false;
     }
 
-    /// The name of the folder this pane shows (a drive's full path).
+    /// The name of the folder this pane shows ([`Self::path_label`]: a drive's full path, a known
+    /// folder's own name wherever it was moved).
     pub(super) fn folder_label(&self) -> Option<String> {
-        self.display_path().map(|p| {
-            p.file_name().map_or_else(
-                || p.display().to_string(),
-                |n| n.to_string_lossy().into_owned(),
-            )
-        })
+        self.display_path().map(|path| self.path_label(path))
     }
 
     /// The search box's placeholder for the scope in use, always starting with the same verb:
     /// "Search <folder> (Ctrl+F)", "Search subfolders of <folder>", "Search this PC". `short`
     /// drops the folder's name, for a box too narrow for it.
-    pub(crate) fn filter_placeholder(&self, locale: &str, short: bool) -> String {
+    pub(crate) fn filter_placeholder(&self, locale: &str, short: bool, cx: &App) -> String {
         let name = if short {
             None
         } else if self.scope() == Scope::Subfolders {
@@ -998,9 +991,22 @@ impl Explorer {
             self.folder_label()
         };
         match (self.scope(), name) {
-            (Scope::Here, None) => t!("filter.placeholder", locale = locale),
+            // Ctrl+F, or what the user gave "Find in this folder" instead.
+            (Scope::Here, None) => {
+                return crate::commands::with_key_in(
+                    t!("filter.placeholder", locale = locale),
+                    "focus_filter",
+                    locale,
+                    cx,
+                );
+            }
             (Scope::Here, Some(folder)) => {
-                t!("filter.placeholder_in", folder = folder, locale = locale)
+                return crate::commands::with_key_in(
+                    t!("filter.placeholder_in", folder = folder, locale = locale),
+                    "focus_filter",
+                    locale,
+                    cx,
+                );
             }
             (Scope::Subfolders, None) => t!("filter.search_placeholder", locale = locale),
             (Scope::Subfolders, Some(name)) => {
@@ -1311,8 +1317,9 @@ impl crate::page_filter::FilterPage for Explorer {
         (self.scope().icon(), self.scope_chip_label().into())
     }
 
-    fn search_placeholder(&self) -> SharedString {
-        self.filter_placeholder(&rust_i18n::locale(), false).into()
+    fn search_placeholder(&self, cx: &App) -> SharedString {
+        self.filter_placeholder(&rust_i18n::locale(), false, cx)
+            .into()
     }
 
     fn search_box(&self) -> Option<gpui::Entity<crate::page_filter::SearchBox>> {

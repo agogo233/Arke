@@ -757,6 +757,33 @@ fn a_locked_drive_page_has_unlock(cx: &mut TestAppContext) {
     });
 }
 
+/// A drive Windows can't read (an unformatted stick) says why on its page, not just that opening
+/// failed (#1516).
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn an_unformatted_drive_says_why_on_its_page(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_many(r"C:\home", 1);
+    let shell = Arc::new(FakeShell::default());
+    shell
+        .broken_drives
+        .lock()
+        .push((PathBuf::from(r"E:\"), crate::shell::DriveFault::Unformatted));
+    let (view, cx) = setup(cx, fs, shell, r"E:\");
+    wait_until(cx, &view, "the reason", |v| {
+        v.failed
+            .as_ref()
+            .is_some_and(|f| f.reason == t!("error.drive_unformatted"))
+    });
+    // Try again is the page's action; Format sits beside it.
+    view.update(cx, |v, _| {
+        assert!(matches!(
+            v.error_action,
+            Some(crate::explorer::ErrorAction::BrokenDrive(_))
+        ));
+    });
+}
+
 /// A locked drive opened from another folder lands on the drive's own page with Unlock, instead
 /// of staying on the folder it was opened from; the step is in the history (#623).
 #[gpui::test]
@@ -955,8 +982,7 @@ fn a_no_at_the_prompt_keeps_the_offer(cx: &mut TestAppContext) {
     assert_eq!(shell.access_asked.lock().len(), 1);
 }
 
-/// One of Windows' own folders gets no button: its page says Windows doesn't allow opening it,
-/// and that File Explorer can't either.
+/// One of the folders Windows keeps to itself gets no button: its page says whose it is.
 #[gpui::test]
 fn windows_own_folder_says_so_without_a_button(cx: &mut TestAppContext) {
     let (fs, shell) = refused_folder(crate::shell::FolderAccess::Protected, None);
@@ -1058,6 +1084,55 @@ fn marquee_selects_rows(cx: &mut TestAppContext) {
     // Click on empty space clears the selection.
     cx.simulate_click(start, Modifiers::none());
     assert!(view.update(cx, |v, _| v.selection.is_empty()));
+}
+
+/// #1950: dragging a box with Ctrl flips what it reaches (Explorer's way): selected items inside
+/// it are unselected, unselected ones selected, and ones it stops reaching go back to how they
+/// were when the drag began.
+#[gpui::test]
+fn a_ctrl_marquee_flips_what_it_reaches(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, point, px};
+    let fs = FakeFs::new();
+    fs.insert_many(r"C:\m", 6);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\m");
+    wait_until(cx, &view, "load", loaded(r"C:\m"));
+    cx.run_until_parked();
+    let (bounds, row) = view.update(cx, |v, _| (v.list_bounds_for_test(), v.row_height()));
+    // The items in the order the rows show them.
+    let all: Vec<String> = view.update(cx, |v, _| {
+        v.view()
+            .map_or_default(|view| view.iter().map(|e| e.name.to_string()).collect())
+    });
+    assert_eq!(all.len(), 6, "{all:?}");
+    // The first four rows are selected before the drag.
+    view.update(cx, |v, _| {
+        v.selection
+            .select_names(all[..4].iter().map(|n| Arc::from(n.as_str())));
+    });
+    let x = bounds.left() + px(200.);
+    let at = |rows: f32| point(x, bounds.top() + row * rows);
+    let pick = |ixs: &[usize]| -> Vec<String> { ixs.iter().map(|&i| all[i].clone()).collect() };
+    // From the empty space below the rows up to the middle of the third row: the box reaches
+    // rows 3 and 4 (selected, so they leave the selection) and 5 and 6 (they join it).
+    cx.simulate_mouse_down(at(6.5), MouseButton::Left, Modifiers::control());
+    cx.simulate_mouse_move(at(2.5), Some(MouseButton::Left), Modifiers::control());
+    assert_eq!(
+        view.update(cx, |v, _| selected_names(v)),
+        pick(&[0, 1, 4, 5])
+    );
+    // The box shrinks to rows 5 and 6: rows 3 and 4 are selected again, 5 and 6 flipped.
+    cx.simulate_mouse_move(at(4.5), Some(MouseButton::Left), Modifiers::control());
+    assert_eq!(
+        view.update(cx, |v, _| selected_names(v)),
+        pick(&[0, 1, 2, 3, 4, 5])
+    );
+    // And to rows 4 to 6: row 4 leaves the selection, 5 and 6 join it.
+    cx.simulate_mouse_move(at(3.5), Some(MouseButton::Left), Modifiers::control());
+    cx.simulate_mouse_up(at(3.5), MouseButton::Left, Modifiers::control());
+    assert_eq!(
+        view.update(cx, |v, _| selected_names(v)),
+        pick(&[0, 1, 2, 4, 5])
+    );
 }
 
 /// Details rows end with their last column, like Explorer's: the row (and its selection wash)
@@ -1460,7 +1535,15 @@ fn grouped_details_have_clickable_headers(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\g");
     wait_until(cx, &view, "load", loaded(r"C:\g"));
     cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.group_rows = true, cx));
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| {
+                    st.group_rows = true;
+                    st.group_folders_own = true;
+                },
+                cx,
+            );
+        });
     });
     cx.run_until_parked();
     let rows = view.update(cx, |v, _| v.groups().map(|g| g.rows.len()));
@@ -1712,4 +1795,59 @@ fn a_name_cut_after_its_dash_keeps_the_dash(cx: &mut TestAppContext) {
     let (shown, _) =
         wrapper.truncate_line("-Attack".into(), room, "…", &runs, gpui::TruncateFrom::End);
     assert_eq!(&*shown, "-…");
+}
+
+/// The status row's "hidden" hint names the key "Show hidden items" has now, not the one it had
+/// by default, and says nothing of a key when the user cleared it (#1778).
+#[gpui::test]
+fn the_hidden_hint_names_the_key_it_has_now(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\h",
+        vec![
+            file("a.txt", 1),
+            Entry::new("h.txt", EntryKind::File, 1, None, 0x2),
+        ],
+    );
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\h");
+    cx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(800.)));
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\h"));
+    // Drawn, so the pane has its width and the bar isn't the compact one.
+    for _ in 0..2 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    let status = |cx: &mut VisualTestContext| view.update(cx, |v, cx| v.info_parts(cx)).join(" | ");
+    let rebind = |cx: &mut VisualTestContext, keys: &[&str]| {
+        let keys: Vec<String> = keys.iter().map(|k| (*k).to_owned()).collect();
+        cx.update(|_, cx| {
+            crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+                s.update(
+                    |st| {
+                        st.shortcuts.insert("toggle_hidden".to_owned(), keys);
+                    },
+                    cx,
+                );
+            });
+        });
+        cx.run_until_parked();
+    };
+
+    let by_default = status(cx);
+    assert!(by_default.contains("1 hidden (Ctrl+H"), "{by_default}");
+
+    rebind(cx, &["ctrl-alt-h"]);
+    let moved = status(cx);
+    assert!(
+        moved.contains("Ctrl+Alt+H") && !moved.contains("Ctrl+H"),
+        "the key it has now: {moved}"
+    );
+
+    rebind(cx, &[]);
+    let cleared = status(cx);
+    assert!(
+        cleared.contains("1 hidden") && !cleared.contains('('),
+        "no key, no hint: {cleared}"
+    );
 }

@@ -10,7 +10,8 @@ use arke_core::takeover::{REPEAT_LIMIT, REPEAT_WINDOW, Repeat, Repeats, Target, 
 use gpui::App;
 
 use crate::app_windows::{
-    Asked, bring_to_front, home_folder, last_window, open_explorer_window, open_in_front,
+    Asked, bring_to_front, home_folder, last_window, last_window_here, open_explorer_window,
+    open_in_front,
 };
 use crate::bench::Bench;
 use crate::cli::Args;
@@ -23,6 +24,31 @@ pub(crate) fn unix_ms_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// How long a launch waits to learn whether what it was given is an archive.
+const ARCHIVE_PROBE_WAIT: Duration = Duration::from_secs(1);
+
+/// What `arke.exe <path>` opens: an archive, or a path through one, as the place in it. Arke was
+/// asked to open it ("Open with", a type that opens with Arke, #1063), so what else opens the type
+/// doesn't matter. Any other path comes back as it is, and so does one on a share that doesn't
+/// answer in time: the tab finds out what it is. Only a name an archive could have is looked at.
+pub(crate) fn into_archive(path: PathBuf) -> PathBuf {
+    let named_so = path
+        .iter()
+        .any(|name| arke_core::archive::archive_kind(&name.to_string_lossy()).is_some());
+    if !named_so || arke_core::site::off_disk(&path) {
+        return path;
+    }
+    let (tx, rx) = flume::bounded(1);
+    let asked = path.clone();
+    explorer::spawn_thread("archive-probe", move || {
+        let _ = tx.send(explorer::enter::place_through(&asked));
+    });
+    rx.recv_timeout(ARCHIVE_PROBE_WAIT)
+        .ok()
+        .flatten()
+        .unwrap_or(path)
 }
 
 /// Convert another process's launch time to an `Instant` here, so measurements start at launch.
@@ -383,8 +409,8 @@ fn open_target_in(
 }
 
 /// The window a folder from another program, Win+E or Arke started again open in as a tab: the
-/// one used last, else the newest. `None` (open a window) when no window is open or single window
-/// mode is off.
+/// one used last, else the newest, on the virtual desktop in use ([`last_window_here`]). `None`
+/// (open a window) when no window is open there or single window mode is off.
 fn tab_host(cx: &mut App) -> Option<gpui::WindowHandle<Workspace>> {
     if !settings::SettingsStore::global(cx)
         .read(cx)
@@ -393,7 +419,7 @@ fn tab_host(cx: &mut App) -> Option<gpui::WindowHandle<Workspace>> {
     {
         return None;
     }
-    last_window(cx)
+    last_window_here(cx)
 }
 
 /// Shows `target` as a tab in `host` and brings it to the front; `false` if the window is gone.
@@ -489,11 +515,11 @@ pub(crate) fn handle_search(
     true
 }
 
-/// The global hotkey (#293): the window used last comes forward with the cursor in "Search this
-/// PC" (what is typed there stays); with no window (Arke in the background) a window of its own
-/// opens for it.
+/// The global hotkey (#293): the window used last on this virtual desktop comes forward with the
+/// cursor in "Search this PC" (what is typed there stays); with no window there (Arke in the
+/// background, or its windows on other desktops, #664) a window of its own opens for it.
 pub(crate) fn bring_forward_to_search(cx: &mut App, services: &Services) {
-    if let Some(host) = last_window(cx) {
+    if let Some(host) = last_window_here(cx) {
         let shown = host.update(cx, |workspace, window, cx| {
             bring_to_front(window, None);
             workspace.focus_computer_search(window, cx);
@@ -632,6 +658,31 @@ pub(crate) fn show_properties(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `arke.exe x.zip` goes into the archive, also given a path through it; a folder called like
+    /// one and any other file stay what they are (#1063).
+    #[test]
+    fn an_archive_on_the_command_line_is_gone_into() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        std::fs::write(at("pack.zip"), b"PK").unwrap();
+        std::fs::write(at("a.txt"), b"a").unwrap();
+        std::fs::create_dir(at("folder.zip")).unwrap();
+        let place = |inner| {
+            let place = arke_core::archive_path::ArchivePath::new(&at("pack.zip"), inner);
+            place.unwrap().to_path()
+        };
+        assert_eq!(into_archive(at("pack.zip")), place(""));
+        assert_eq!(
+            into_archive(at("pack.zip").join("in").join("b")),
+            place("in/b")
+        );
+        // `arke.exe "C:\docs\pack.zip\"`: Windows finds no file by that.
+        assert_eq!(into_archive(at("pack.zip").join("")), place(""));
+        for same in [at("a.txt"), at("folder.zip"), at("gone.zip"), place("in")] {
+            assert_eq!(into_archive(same.clone()), same);
+        }
+    }
 
     /// The log names a relative path in full, so the report can hide its names (#1409).
     #[cfg(windows)]

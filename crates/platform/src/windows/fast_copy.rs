@@ -30,6 +30,12 @@
 //! - Everything taken fits in the free space of the destination drive, counting a cluster for
 //!   every file and folder; otherwise the engine asks, as it does today.
 //!
+//! What the engine fails on for a path past `MAX_PATH` is the exception to the drive rules (#1905):
+//! it can't copy those at all, so after it ran, `perform.rs` hands each such failure to
+//! [`copy_too_long`], which copies it here to any drive, one file at a time as the engine would, by
+//! the same steps below, so attributes, times and the rest come out as in any other copy made here.
+//! Nothing is looked at beforehand, so a copy with no long path costs nothing more.
+//!
 //! How it copies, with `min(8, cores)` threads:
 //!
 //! 1. Folders are made level by level with `CreateDirectoryExW`, with the source folder as the
@@ -38,7 +44,8 @@
 //!    nothing of its placeholder can come along: it gets a plain folder with its attributes.
 //! 2. Files are copied with `CopyFile2`, which fails rather than replaces
 //!    (`COPY_FILE_FAIL_IF_EXISTS`) and goes past the cache for very large files
-//!    (`COPY_FILE_NO_BUFFERING`).
+//!    (`COPY_FILE_NO_BUFFERING`). Where a drive refuses that, the file is copied again without it
+//!    ([`copy_one`]).
 //! 3. Each folder gets its source's modified time back: adding its contents changed it.
 //!
 //! Items in a WSL distro (`\\wsl$\...`, `\\wsl.localhost\...`) going to a local drive are copied
@@ -268,6 +275,49 @@ fn copy_watched(
         out.rest = everything();
         return out;
     };
+    copy_to(sources, dest, progress, (target, volumes), local, false, io)
+}
+
+/// Copies `sources`, items the Windows engine failed on because their path is past `MAX_PATH`
+/// (#1905), into the folder `dest`, here: to any local drive or share, a hard disk or a file system
+/// without streams too, one file at a time like the engine. What it can't take (a link in the
+/// tree, a name that is taken) is left in [`Copied::rest`]. Nothing is listed or looked at unless
+/// the engine failed first. Background thread.
+pub(crate) fn copy_too_long(sources: &[PathBuf], dest: &Path, progress: &OpProgress) -> Copied {
+    let io = IoThreads::default();
+    crate::windows::stuck_io::watch(&progress.cancel, &io, || {
+        let _entered = io.enter();
+        match Target::find_long(dest) {
+            Some(target) => copy_to(
+                sources,
+                dest,
+                progress,
+                (target, Volumes::new(false)),
+                true,
+                true,
+                &io,
+            ),
+            None => Copied {
+                rest: sources.iter().cloned().enumerate().collect(),
+                ..Copied::default()
+            },
+        }
+    })
+}
+
+/// [`copy_watched`] once the destination `target` is known (with the `volumes` looked up so far).
+/// `one_at_a_time`: a single thread, for a drive that doesn't take parallel writes.
+fn copy_to(
+    sources: &[PathBuf],
+    dest: &Path,
+    progress: &OpProgress,
+    (target, volumes): (Target, Volumes),
+    local: bool,
+    one_at_a_time: bool,
+    io: &IoThreads,
+) -> Copied {
+    let mut out = Copied::default();
+    let everything = || sources.iter().cloned().enumerate().collect::<Vec<_>>();
     let mut admit = Admit {
         volumes,
         local,
@@ -318,7 +368,12 @@ fn copy_watched(
     }
     let started = std::time::Instant::now();
     let network = on_share(dest) || sources.iter().any(|source| on_share(source));
-    let (mut failed, denied) = plan.run(progress, threads_for(network, threads()), sources, io);
+    let count = if one_at_a_time {
+        1
+    } else {
+        threads_for(network, threads())
+    };
+    let (mut failed, denied) = plan.run(progress, count, sources, io);
     failed.extend(plan.linux.iter().map(|path| linux_special_failure(path)));
     progress.log.ran("fast copy");
     log::info!(
@@ -481,6 +536,19 @@ struct Target {
 
 impl Target {
     fn find(dest: &Path, volumes: &mut Volumes) -> Option<Self> {
+        Self::find_with(dest, volumes, true)
+    }
+
+    /// The destination for what the engine can't copy at all, paths past `MAX_PATH` (#1905): any
+    /// local drive or share, a hard disk, and a file system that keeps no alternate data streams
+    /// too (a file's streams are left behind there, as the engine leaves them once it was told to
+    /// go on).
+    fn find_long(dest: &Path) -> Option<Self> {
+        Self::find_with(dest, &mut Volumes::new(false), false)
+    }
+
+    /// `streams`: the destination must keep alternate data streams.
+    fn find_with(dest: &Path, volumes: &mut Volumes, streams: bool) -> Option<Self> {
         let real = if local_letter(dest) {
             real_path(dest)?
         } else if on_share(dest) {
@@ -492,7 +560,7 @@ impl Target {
             return None;
         }
         let volume = volumes.usable(&real)?;
-        if volume.flags & FILE_NAMED_STREAMS == 0 {
+        if streams && volume.flags & FILE_NAMED_STREAMS == 0 {
             return None;
         }
         let root = HSTRING::from(volume.root.as_os_str());
@@ -947,6 +1015,15 @@ struct Plan {
     linux: Vec<PathBuf>,
 }
 
+/// How much a [`Plan`] held at some point.
+struct Mark {
+    items: usize,
+    folders: usize,
+    files: usize,
+    bytes: u64,
+    linux: usize,
+}
+
 /// How listing an item ended.
 enum Walk {
     Taken,
@@ -973,13 +1050,9 @@ impl Plan {
             self.linux.push(real);
             return Walk::Taken;
         }
-        let (items, folders, files, bytes, linux) = (
-            self.items.len(),
-            self.folders.len(),
-            self.files.len(),
-            self.bytes,
-            self.linux.len(),
-        );
+        let mark = self.mark();
+        let items = mark.items;
+        let folders = mark.folders;
         let copy = target.real.join(&entry.name);
         self.items.push(Item {
             index,
@@ -1011,13 +1084,29 @@ impl Plan {
             Walk::Taken
         };
         if !matches!(walked, Walk::Taken) {
-            self.items.truncate(items);
-            self.folders.truncate(folders);
-            self.files.truncate(files);
-            self.bytes = bytes;
-            self.linux.truncate(linux);
+            self.rewind(&mark);
         }
         walked
+    }
+
+    /// How much is in the plan now, to go back to ([`Self::rewind`]).
+    fn mark(&self) -> Mark {
+        Mark {
+            items: self.items.len(),
+            folders: self.folders.len(),
+            files: self.files.len(),
+            bytes: self.bytes,
+            linux: self.linux.len(),
+        }
+    }
+
+    /// Takes out what was added since `mark`.
+    fn rewind(&mut self, mark: &Mark) {
+        self.items.truncate(mark.items);
+        self.folders.truncate(mark.folders);
+        self.files.truncate(mark.files);
+        self.bytes = mark.bytes;
+        self.linux.truncate(mark.linux);
     }
 
     /// Lists the tree under the folder `root`, adding its folders and files (and, `wsl`, its
@@ -1163,10 +1252,13 @@ impl Plan {
                 .collect(),
             failed: Mutex::new(Vec::new()),
             full: AtomicBool::new(false),
+            refused: Refused::default(),
         };
-        progress.work_done.store(0, Ordering::Relaxed);
-        progress.work_in_bytes.store(true, Ordering::Relaxed);
-        progress.work_total.store(self.work(), Ordering::Relaxed);
+        progress.set_work(crate::types::Work {
+            done: 0,
+            total: self.work(),
+            in_bytes: true,
+        });
         for level in self.levels() {
             parallel(&level, threads, io, |&at| self.make_folder(at, &state));
         }
@@ -1274,7 +1366,7 @@ impl Plan {
         };
         let compress = self.compress && worth_compressing(&src);
         let began = std::time::Instant::now();
-        let copied = copy_one(&src, &dst, file.size, compress, &chunks);
+        let copied = copy_one(&src, &dst, file.size, compress, &chunks, &state.refused);
         // Counted, not logged: the operation's summary line reads the spread when it ends.
         if copied.is_ok() {
             state.progress.log.files.record(began.elapsed());
@@ -1292,10 +1384,7 @@ impl Plan {
             Err(_) if state.cancelled() => {}
             Err(error) => {
                 state.fail(file.item, file.folder, &src, &error);
-                state
-                    .progress
-                    .work_done
-                    .fetch_add(ITEM_WORK + left, Ordering::Relaxed);
+                state.progress.add_work_done(ITEM_WORK + left);
             }
         }
     }
@@ -1320,6 +1409,8 @@ struct State<'a> {
     failed: Mutex<Vec<Fail>>,
     /// The destination drive is full: nothing more is started.
     full: AtomicBool,
+    /// Flags the volumes copied between don't take.
+    refused: Refused,
 }
 
 impl State<'_> {
@@ -1334,7 +1425,7 @@ impl State<'_> {
     /// A file or folder is done, worth `work`.
     fn finished(&self, work: u64) {
         self.progress.done.fetch_add(1, Ordering::Relaxed);
-        self.progress.work_done.fetch_add(work, Ordering::Relaxed);
+        self.progress.add_work_done(work);
     }
 
     /// `path` (a source, `\\?\`, see [`Fail`]) failed. A full drive stops the rest.
@@ -1451,6 +1542,27 @@ fn refuse_for_test(src: &Path) -> windows::core::Result<()> {
     Ok(())
 }
 
+/// Part of a target's path that makes it a drive that refuses flags in tests, as one redirected
+/// over Remote Desktop does (#1804).
+#[cfg(test)]
+const PLAIN_ONLY: &str = "arke-plain-only";
+
+/// Fails a copy to a [`PLAIN_ONLY`] place that asks for more than not to replace, and leaves
+/// `<copy>.refused` beside it, so that a test can count how often that was asked.
+#[cfg(test)]
+fn refuse_flags_for_test(dst: &Path, flags: COPYFILE_FLAGS) -> windows::core::Result<()> {
+    if flags == COPY_FILE_FAIL_IF_EXISTS || !dst.to_string_lossy().contains(PLAIN_ONLY) {
+        return Ok(());
+    }
+    let mut note = dst.as_os_str().to_owned();
+    note.push(".refused");
+    // Ignored: the test that counts these files fails without it.
+    let _ = std::fs::write(PathBuf::from(note), b"");
+    Err(windows::Win32::Foundation::ERROR_INVALID_PARAMETER
+        .to_hresult()
+        .into())
+}
+
 /// Makes the copy of `folder`, empty.
 fn create_folder(folder: &Folder) -> windows::core::Result<()> {
     #[cfg(test)]
@@ -1478,11 +1590,11 @@ fn create_folder(folder: &Folder) -> windows::core::Result<()> {
 }
 
 /// Progress of one big file, for [`on_chunk`].
-struct Chunks<'a> {
-    progress: &'a OpProgress,
-    size: u64,
+pub(crate) struct Chunks<'a> {
+    pub(crate) progress: &'a OpProgress,
+    pub(crate) size: u64,
     /// Bytes of the file already added to the progress.
-    sent: Cell<u64>,
+    pub(crate) sent: Cell<u64>,
 }
 
 /// Whether a copy of `size` bytes goes past the cache. Not on one ReFS volume: there Windows can
@@ -1574,26 +1686,120 @@ const fn with_compression(base: COPYFILE_FLAGS, compress: bool, build_ok: bool) 
     }
 }
 
+/// The volumes a file is copied between, by where they are mounted.
+type Ends = (Option<PathBuf>, Option<PathBuf>);
+
+/// Flags that can be done without and that the volumes of one operation refused, so its next
+/// files there don't ask for them again (#1804). Nothing is looked up until one was.
+#[derive(Default)]
+pub(crate) struct Refused {
+    any: AtomicBool,
+    flags: Mutex<Vec<(Ends, COPYFILE_FLAGS)>>,
+}
+
+impl Refused {
+    fn ends(src: &Path, dst: &Path) -> Ends {
+        (volume_root(src), volume_root(dst))
+    }
+
+    /// `flags` without those refused between the volumes of `src` and `dst`.
+    fn allowed(&self, flags: COPYFILE_FLAGS, src: &Path, dst: &Path) -> COPYFILE_FLAGS {
+        if !self.any.load(Ordering::Relaxed) {
+            return flags;
+        }
+        let ends = Self::ends(src, dst);
+        self.flags
+            .lock()
+            .iter()
+            .filter(|(refused_by, _)| *refused_by == ends)
+            .fold(flags, |left, (_, refused)| left & !*refused)
+    }
+
+    fn note(&self, flags: COPYFILE_FLAGS, src: &Path, dst: &Path) {
+        self.flags.lock().push((Self::ends(src, dst), flags));
+        self.any.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Whether a copy that failed with `error` may have failed for a flag an end doesn't take: the
+/// errors a driver's "invalid parameter", "not supported" and "invalid device request" or "not
+/// implemented" arrive as.
+fn refuses_flags(error: &windows::core::Error) -> bool {
+    use windows::Win32::Foundation::{
+        ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED,
+    };
+    [
+        ERROR_INVALID_PARAMETER,
+        ERROR_NOT_SUPPORTED,
+        ERROR_INVALID_FUNCTION,
+    ]
+    .iter()
+    .any(|refusal| error.code() == refusal.to_hresult())
+}
+
 /// Copies the file `src` to `dst` (both `\\?\`), which must not exist. Big files report their
 /// bytes to `chunks` as they go. `compress` asks for SMB compression (see [`wants_compression`]).
-fn copy_one(
+///
+/// That request and going past the cache only make the copy better, and a drive redirected over
+/// Remote Desktop refuses the second (#1804): where one is refused the file is copied again
+/// without, and `refused` keeps the operation from asking there again.
+pub(crate) fn copy_one(
     src: &Path,
     dst: &Path,
     size: u64,
     compress: bool,
     chunks: &Chunks<'_>,
+    refused: &Refused,
 ) -> windows::core::Result<()> {
     #[cfg(test)]
     refuse_for_test(src)?;
-    let mut flags = with_compression(
-        COPY_FILE_FAIL_IF_EXISTS,
+    let mut extra = with_compression(
+        COPYFILE_FLAGS(0),
         compress,
         compress && os_takes_compression(),
     );
     // Only the rare huge file asks about the volume (cached), so small files pay nothing.
     if size >= UNBUFFERED_FILE && no_buffering(size, same_refs_volume(src, dst)) {
-        flags |= COPY_FILE_NO_BUFFERING;
+        extra |= COPY_FILE_NO_BUFFERING;
     }
+    let extra = refused.allowed(extra, src, dst);
+    let copied = copy_asking(src, dst, size, extra, chunks);
+    match copied {
+        // `CopyFile2` removes what it wrote before it fails; where something is at `dst` all the
+        // same, it stays and the failure is reported. What was counted isn't counted again:
+        // `on_chunk` adds only what goes beyond it.
+        Err(error)
+            if extra != COPYFILE_FLAGS(0)
+                && refuses_flags(&error)
+                && !chunks.progress.cancel.load(Ordering::Relaxed)
+                && absent(dst) =>
+        {
+            copy_asking(src, dst, size, COPYFILE_FLAGS(0), chunks)?;
+            // Only now is it known that the flags were the reason.
+            log::info!(
+                "fast copy: flags {:#x} refused ({:#010x}), copied without: {}",
+                extra.0,
+                error.code().0,
+                dst.display()
+            );
+            refused.note(extra, src, dst);
+            Ok(())
+        }
+        copied => copied,
+    }
+}
+
+/// One try of [`copy_one`], asking for `extra` besides not replacing anything.
+fn copy_asking(
+    src: &Path,
+    dst: &Path,
+    size: u64,
+    extra: COPYFILE_FLAGS,
+    chunks: &Chunks<'_>,
+) -> windows::core::Result<()> {
+    let flags = COPY_FILE_FAIL_IF_EXISTS | extra;
+    #[cfg(test)]
+    refuse_flags_for_test(dst, flags)?;
     let params = COPYFILE2_EXTENDED_PARAMETERS {
         dwSize: size_of::<COPYFILE2_EXTENDED_PARAMETERS>() as u32,
         dwCopyFlags: flags,
@@ -1639,10 +1845,7 @@ unsafe extern "system" fn on_chunk(
         let now = total.min(chunks.size).max(chunks.sent.get());
         let added = now - chunks.sent.replace(now);
         chunks.progress.bytes.fetch_add(added, Ordering::Relaxed);
-        chunks
-            .progress
-            .work_done
-            .fetch_add(added, Ordering::Relaxed);
+        chunks.progress.add_work_done(added);
     }
     COPYFILE2_PROGRESS_CONTINUE
 }
@@ -1981,6 +2184,49 @@ mod tests {
         assert_eq!(plan.files.len(), 1, "a plain file from WSL is copied");
     }
 
+    /// #1905: an item the engine failed on for a path past `MAX_PATH` is copied here to any
+    /// drive: its files and folders with their contents and times. One whose name is taken is
+    /// left alone.
+    #[test]
+    fn items_the_engine_failed_on_for_a_long_path_are_copied_here() {
+        let sb = Scratch::new("long");
+        let top_name = "a".repeat(arke_core::path::NAME_MAX);
+        let inner = "b".repeat(100);
+        let top = sb.src(&top_name);
+        let deep = top.join(&inner);
+        fs::create_dir_all(arke_core::path::verbatim(&deep)).unwrap();
+        let file = deep.join("x.txt");
+        fs::write(arke_core::path::verbatim(&file), b"deep").unwrap();
+        assert!(arke_core::path::over_max_path(&file));
+        let old = SystemTime::UNIX_EPOCH + Duration::from_hours(416_666);
+        set_written(&arke_core::path::verbatim(&file), old);
+        let taken = sb.file("taken.txt", b"mine");
+        fs::write(sb.dst("taken.txt"), b"there already").unwrap();
+        let sources = [top, taken.clone()];
+        let dest = sb.dst("");
+
+        let progress = OpProgress::default();
+        let copied = copy_too_long(&sources, &dest, &progress);
+        assert_eq!(copied.rest, [(1, taken)], "a taken name is left alone");
+        assert!(
+            copied.failed.is_empty() && copied.denied.is_empty(),
+            "{:?}",
+            copied.failed
+        );
+        assert_eq!(copied.made.len(), 1);
+        assert_eq!(copied.made[0].0, 0);
+        let copy = sb.dst(&top_name).join(&inner).join("x.txt");
+        let copy = arke_core::path::verbatim(&copy);
+        assert_eq!(fs::read(&copy).unwrap(), b"deep");
+        assert_eq!(fs::metadata(&copy).unwrap().modified().unwrap(), old);
+        assert_eq!(fs::read(sb.dst("taken.txt")).unwrap(), b"there already");
+        assert_eq!(
+            progress.done.load(Ordering::Relaxed),
+            3,
+            "two folders and a file"
+        );
+    }
+
     #[test]
     fn with_fast_copy_off_local_items_go_to_the_engine() {
         let sb = Scratch::new("off");
@@ -2010,6 +2256,76 @@ mod tests {
         assert!(no_buffering(UNBUFFERED_FILE, false));
         assert!(!no_buffering(UNBUFFERED_FILE, true));
         assert!(!no_buffering(UNBUFFERED_FILE - 1, false));
+    }
+
+    /// Only an error that can mean "not supported here" has a file copied again without the flags.
+    #[test]
+    fn only_a_refusal_is_tried_again_without_flags() {
+        use windows::Win32::Foundation::WIN32_ERROR;
+        let refusal = |code: u32| refuses_flags(&WIN32_ERROR(code).to_hresult().into());
+        for code in [1, 50, 87] {
+            assert!(refusal(code), "{code}");
+        }
+        // Access denied, in use, network gone, file exists, disk full, cancelled.
+        for code in [5, 32, 59, 64, 80, 112, 995, 1235] {
+            assert!(!refusal(code), "{code}");
+        }
+    }
+
+    /// #1804: a drive redirected over Remote Desktop refuses what a huge file is asked to be
+    /// copied with ("the parameter is incorrect"). The file is copied without it, counted once,
+    /// and the next file of the operation doesn't ask again.
+    #[test]
+    fn a_drive_that_refuses_a_flag_gets_its_files_without_it() {
+        let sb = Scratch::new("plain");
+        let sources = [sb.file("a.txt", b"first"), sb.file("b.txt", b"second")];
+        fs::write(sb.src("a.txt:extra"), b"hidden").unwrap();
+        let old = SystemTime::UNIX_EPOCH + Duration::from_hours(416_666);
+        set_written(&sources[0], old);
+        let dest = sb.dst(PLAIN_ONLY);
+        fs::create_dir_all(&dest).unwrap();
+        let target = Target {
+            real: real_path(&dest).unwrap(),
+            encrypts: true,
+            free: u64::MAX,
+        };
+        // Asks for both flags, where this Windows and this disk take them: small files that say
+        // they are huge, with an end said to be on a share.
+        let mut plan = Plan {
+            compress: true,
+            ..Plan::default()
+        };
+        let never = AtomicBool::new(false);
+        for (index, source) in sources.iter().enumerate() {
+            let real = real_path(source).unwrap();
+            let entry = find_one(&real).unwrap();
+            let walked = plan.add(index, real, &dest, &target, entry, false, &never);
+            assert!(matches!(walked, Walk::Taken));
+        }
+        for file in &mut plan.files {
+            file.size = UNBUFFERED_FILE;
+        }
+        plan.bytes = 2 * UNBUFFERED_FILE;
+
+        let progress = OpProgress::default();
+        let (failed, denied) = plan.run(&progress, 1, &sources, &IoThreads::default());
+        assert!(failed.is_empty() && denied.is_empty(), "{failed:?}");
+        assert_eq!(fs::read(dest.join("a.txt")).unwrap(), b"first");
+        assert_eq!(fs::read(dest.join("b.txt")).unwrap(), b"second");
+        assert_eq!(fs::read(dest.join("a.txt:extra")).unwrap(), b"hidden");
+        let written = fs::metadata(dest.join("a.txt")).unwrap().modified();
+        assert_eq!(written.unwrap(), old, "the file keeps its time");
+        assert_eq!(
+            progress.bytes.load(Ordering::Relaxed),
+            2 * UNBUFFERED_FILE,
+            "counted once"
+        );
+        assert!(progress.work().is_complete());
+        assert!(dest.join("a.txt.refused").exists(), "a flag was asked for");
+        assert!(
+            !dest.join("b.txt.refused").exists(),
+            "and not again for the next file"
+        );
     }
 
     /// Sets the last write time of a file or folder.
@@ -2093,10 +2409,7 @@ mod tests {
             222,
             "files and folders"
         );
-        assert_eq!(
-            progress.work_done.load(Ordering::Relaxed),
-            progress.work_total.load(Ordering::Relaxed)
-        );
+        assert!(progress.work().is_complete());
         assert_eq!(progress.bytes_total.load(Ordering::Relaxed), bytes);
     }
 

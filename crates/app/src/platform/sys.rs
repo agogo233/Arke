@@ -38,13 +38,13 @@ pub(crate) const fn search_service_from_config() -> bool {
 }
 
 // Remote places: where remembered passwords go (Windows: Credential Manager), and phones and
-// other portable devices (Windows: WPD)
+// other portable devices (Windows: WPD, in a process of its own, `phone_host.rs`)
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{SystemPortable, SystemSecrets};
 #[cfg(windows)]
-pub(crate) use arke_remote::{
-    creds::CredentialManager as SystemSecrets, wpd::Wpd as SystemPortable,
-};
+pub(crate) use crate::phone_host::PhoneHost as SystemPortable;
+#[cfg(windows)]
+pub(crate) use arke_remote::creds::CredentialManager as SystemSecrets;
 
 // Text: bytes in a code page to and from Unicode (`None`: a character has no place in it), and
 // an indirect string such as `@%SystemRoot%\system32\shell32.dll,-21769` resolved (empty when it
@@ -89,13 +89,19 @@ pub(crate) use super::port::sys::serve_window_requests;
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::windows_front_to_back;
 #[cfg(not(windows))]
-pub(crate) use super::port::sys::{bring_to_front, move_window, restore_window};
+pub(crate) use super::port::sys::{bring_to_front, move_window, restore_window, stack_windows};
 #[cfg(windows)]
 pub(crate) use super::windows::windows_front_to_back;
 #[cfg(windows)]
-pub(crate) use super::windows::{bring_to_front, move_window, restore_window};
+pub(crate) use super::windows::{bring_to_front, move_window, restore_window, stack_windows};
 #[cfg(windows)]
 pub(crate) use gpui_windows::set_copydata_handler as serve_window_requests;
+// Whether each of Arke's windows is on the virtual desktop in use, so a request from outside reuses
+// only a window there (#664; where there are no virtual desktops, every window is)
+#[cfg(not(windows))]
+pub(crate) use super::port::sys::on_current_desktop;
+#[cfg(windows)]
+pub(crate) use super::windows::virtual_desktop::on_current_desktop;
 // What the UI thread is busy with, as the message loop marks it, for the stall log (`ui_stall.rs`;
 // `None` while the mark is being changed, or always where no mark is kept)
 #[cfg(not(windows))]
@@ -181,6 +187,12 @@ pub(crate) use super::windows::is_virtual_drop;
 pub(crate) use super::port::sys::{drop_for_shell, is_shell_drop};
 #[cfg(windows)]
 pub(crate) use super::windows::{drop_for_shell, is_shell_drop};
+// A program's placeholder folders let go on a folder: copied through the shell's copy engine before
+// the drop returns, for the program's copy hook to see where (#699)
+#[cfg(not(windows))]
+pub(crate) use super::port::sys::copy_placeholders;
+#[cfg(windows)]
+pub(crate) use super::windows::placeholders::copy_placeholders;
 // The menu host's side of a drop for the shell: dropping the marshaled data object on the folder
 #[cfg(windows)]
 pub(crate) use super::windows::shell_drop::drop_on_folder as drop_marshaled_on_folder;
@@ -198,14 +210,14 @@ pub(crate) use super::windows::eject::run_shell_verb;
 pub(crate) use super::port::sys::take_virtual_drop;
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{
-    ask_for_clipboard_files, bring_over_files, clipboard_thread, drop_thread,
+    ask_for_clipboard_files, bring_over_files, cancel_source_calls, clipboard_thread, drop_thread,
     paste_clipboard_object,
 };
 #[cfg(windows)]
 pub(crate) use super::windows::take_virtual_drop;
 #[cfg(windows)]
 pub(crate) use super::windows::{
-    ask_for_clipboard_files, bring_over_files, clipboard_thread, drop_thread,
+    ask_for_clipboard_files, bring_over_files, cancel_source_calls, clipboard_thread, drop_thread,
     paste_clipboard_object,
 };
 // Drags from other programs: what a drop where the cursor is would do, shown on the cursor (while
@@ -222,6 +234,12 @@ pub(crate) use super::port::sys::dropped_with_right_button;
 pub(crate) use super::windows::dropped_with_right_button;
 #[cfg(all(windows, test))]
 pub(crate) use super::windows::set_right_button_drop;
+// Tests: what the drag from another program allows (copy, move, link)
+#[cfg(all(windows, test))]
+pub(crate) use super::windows::set_drop_allowed;
+// Tests: the copies of a program's placeholder folders through the shell, recorded instead of made
+#[cfg(all(windows, test))]
+pub(crate) use super::windows::placeholders::{record_placeholder_copies, take_placeholder_copies};
 // Tests: what the cursor of a drag from another program last showed
 #[cfg(all(windows, test))]
 pub(crate) use super::windows::take_shown_drop_effect;
@@ -289,11 +307,12 @@ pub(crate) use arke_platform::windows::diagnostics::drive_type_of as drive_type;
 #[cfg(all(windows, test))]
 pub(crate) use super::windows::{long_tempdir, profile_label};
 
-// Arke's process: what the system needs as it starts and before it ends
+// Arke's process: what the system needs as it starts, once it waits in the background with no
+// window, and before it ends
 #[cfg(not(windows))]
-pub(crate) use super::port::sys::before_quit;
+pub(crate) use super::port::sys::{before_background, before_quit};
 #[cfg(windows)]
-pub(crate) use super::windows::before_quit;
+pub(crate) use super::windows::{before_background, before_quit};
 // The platform's one-shot helper commands of arke.exe (`None`: not one of them)
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::run_helper;
@@ -332,6 +351,14 @@ pub(crate) use super::windows::redirection_guard::{
 };
 
 // Arke's processes: priority and memory while waiting in the background, and starting helpers
+/// The program that replaced the running one on disk while it ran (a package manager's upgrade):
+/// Linux only. Windows' installer closes Arke before it replaces the file.
+#[cfg(not(windows))]
+pub(crate) use super::port::sys::replaced_program;
+#[cfg(windows)]
+pub(crate) const fn replaced_program() -> Option<std::path::PathBuf> {
+    None
+}
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{
     Crash, attach_parent_console, end_with_arke, memory_use, on_crash, process_running,

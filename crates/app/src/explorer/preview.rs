@@ -79,6 +79,8 @@ mod video;
 mod zoom;
 use crate::splitter::{DragEnd, Splitter};
 use crate::theme;
+// The Length column reads lengths the way the preview's details do (`explorer/length.rs`).
+pub(super) use load::media_details_of;
 pub(super) use pane::preview_frame;
 pub(crate) use pane::{PreviewEvent, PreviewIcon, PreviewPane, PreviewProps};
 pub(crate) use pdf_pane::RenderedPage;
@@ -238,6 +240,9 @@ pub(crate) enum PreviewBody {
     /// An archive that can't be listed, with the localized reason (e.g. a RAR on a Windows without
     /// a RAR reader), so it doesn't look like an empty preview
     Unreadable(SharedString),
+    /// In an archive whose password isn't given yet, with a button to give it: looking at a file
+    /// never asks by itself
+    Locked,
 }
 
 /// A picture a Markdown file shows from its own folder, decoded.
@@ -303,6 +308,7 @@ pub(crate) enum PreviewData {
     },
     Apk(arke_core::apk::ApkInfo),
     Unreadable(String),
+    Locked,
     Nothing,
 }
 
@@ -523,7 +529,9 @@ impl Explorer {
             self.measured.ui_scale,
         );
         let key = if self.media_ok(&dir, cx) {
-            crate::media::MediaKey::at(path.clone(), &entry, None)
+            self.media.update(cx, |media, cx| {
+                media.shown_key(path.clone(), &entry, None, cx)
+            })
         } else {
             crate::media::MediaKey::unread(&dir, &entry, false)
         };
@@ -559,6 +567,12 @@ impl Explorer {
             return;
         }
         let Some((path, entry)) = self.preview_target() else {
+            // A delete in Quick Look has cleared the selection and waits for the list to lose the
+            // item, which then selects the next one: Quick Look stays open for it (it closes by
+            // the check below once that finds nothing left).
+            if self.quick_look.open && self.awaited.reselect.is_some() {
+                return;
+            }
             // Quick Look with nothing to show draws nothing, but left switched on it would pop up
             // again on the next plain click (which moves the cursor). Close it for real.
             self.close_quick_look(cx);
@@ -591,7 +605,8 @@ impl Explorer {
                     self.open_file(path.clone(), cx);
                 }
             }
-            PreviewEvent::OpenWith(path) => self.choose_app(path.clone(), window),
+            PreviewEvent::OpenWith(path) => self.choose_app(path.clone(), window, cx),
+            PreviewEvent::GivePassword(path) => self.give_password(path.clone()),
             PreviewEvent::CopyPath { path, is_dir } => {
                 self.copy_paths(&[(path.clone(), *is_dir)], cx);
             }
@@ -660,8 +675,13 @@ impl Explorer {
     /// to the preview, which redraws on its own (this pane doesn't).
     pub(super) fn preview_result(&mut self, event: AppEvent, cx: &mut Context<Self>) {
         let folder_total = matches!(event, AppEvent::PreviewFolderTotal { .. });
+        if matches!(event, AppEvent::PreviewUnpacked { .. }) {
+            // Quick Look's video starts when the pane is drawn (`sync_video`).
+            cx.notify();
+        }
         self.preview.update(cx, |p, cx| match event {
             AppEvent::Preview { generation, data } => p.handle_preview(generation, data, cx),
+            AppEvent::PreviewUnpacked { generation, copy } => p.unpacked(generation, copy),
             AppEvent::PanePdfPage(page) => p.handle_pane_pdf_page(page, cx),
             AppEvent::PreviewText { generation, update } => {
                 p.handle_preview_text(generation, update, cx);
@@ -758,11 +778,11 @@ impl Explorer {
                 .settings
                 .external_preview,
         );
-        // Servers (SFTP, WebDAV) are Arke's own; another program can't read them.
+        // Servers (SFTP, WebDAV) and archives are Arke's own; another program can't read them.
         let item = (program.is_some() && !self.quick_look.open)
             .then(|| self.item_target(true))
             .flatten()
-            .filter(|(path, _)| !arke_core::remote::is_remote(path));
+            .filter(|(path, _)| !arke_core::site::off_disk(path));
         let (Some(program), Some((item, _))) = (program, item) else {
             self.toggle_quick_look(cx);
             return;
@@ -809,7 +829,7 @@ impl Explorer {
         }
         let Some((path, _)) = self
             .item_target(true)
-            .filter(|(path, _)| !arke_core::remote::is_remote(path))
+            .filter(|(path, _)| !arke_core::site::off_disk(path))
         else {
             return;
         };
@@ -978,6 +998,7 @@ impl Explorer {
                     this.fit_view_column(crate::prefs::ViewColumn::Current, window, cx);
                 } else {
                     crate::prefs::set_preview_width(None, cx);
+                    crate::prefs::set_preview_room(None, cx);
                     this.preview_edge.resized = true;
                     this.save_preview_width(cx);
                 }
@@ -1014,14 +1035,15 @@ impl Explorer {
         let Some((from, start)) = self.preview_edge.drag_start else {
             return;
         };
-        let room = match self.pane.preview_host {
-            Some(shared) if self.hosts_shared_preview() => shared.room,
-            _ => super::layout::preview_room(
-                &self.fit_input(self.measured.paper_width, self.measured.screen.0.width),
-            ),
+        let input = self.fit_input(self.measured.paper_width, self.measured.screen.0.width);
+        let (room, shared_room) = match self.pane.preview_host {
+            Some(shared) if self.hosts_shared_preview() => (shared.room, shared.content),
+            _ => (super::layout::preview_room(&input), input.bar),
         };
         let width = (start + from - x).clamp(super::layout::preview_min(), room);
         crate::prefs::set_preview_width(Some(width), cx);
+        // The width is kept as a share of the room it was dragged in (see `layout::user_width`).
+        crate::prefs::set_preview_room(Some(shared_room), cx);
         self.preview_edge.resized = true;
         cx.notify();
     }
@@ -1032,9 +1054,16 @@ impl Explorer {
             return;
         }
         let width = crate::prefs::stored_preview_width();
-        log::info!("preview pane width: {width:?}");
+        let room = crate::prefs::stored_preview_room();
+        log::info!("preview pane width: {width:?} of {room:?}");
         crate::settings::SettingsStore::global(cx).update(cx, |store, cx| {
-            store.update(|st| st.preview_width = width, cx);
+            store.update(
+                |st| {
+                    st.preview_width = width;
+                    st.preview_room = room;
+                },
+                cx,
+            );
         });
         cx.notify();
     }

@@ -7,10 +7,10 @@
 //!   reads as one box apart from the buttons beside it.
 //! - A segment navigates; a click on the blank end of the bar starts editing (also Ctrl+L, Alt+D).
 //! - A › between segments lists the folders in the level to its left (current one in bold) for
-//!   jumping to siblings; the trailing › lists subfolders. The collapsed "…" lists the hidden
-//!   levels. The › before the first segment lists Home, Documents, every drive with its free space
-//!   and the network shares opened before (#354). The menu opens under the bar, or above it when
-//!   there is no room below.
+//!   jumping to siblings, and the archive the path goes through; the trailing › lists subfolders.
+//!   The collapsed "…" lists the hidden levels. The › before the first segment lists Home,
+//!   Documents, every drive with its free space and the network shares opened before (#354). The
+//!   menu opens under the bar, or above it when there is no room below.
 //! - While typing, matching folders show below: Up/Down to pick, Tab to complete, Enter to go.
 //! - A ⌄ button ends the bar (Alt+Down or F4 in the box): the folders visited or typed lately,
 //!   newest first, each once, up to 20, from the settings' `recent`; its last row clears them.
@@ -29,8 +29,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arke_core::NavKind;
+use arke_core::archive_path::ArchivePath;
 use arke_core::entry::Entry;
 use arke_core::filetype::FileKind;
+use arke_core::path::{folder_of, shown_name, shown_text};
 use gpui::{
     AnimationExt as _, AnyElement, App, Bounds, ClickEvent, Context, Entity, FocusHandle,
     KeyBinding, MouseDownEvent, Pixels, SharedString, Window, actions, anchored, canvas, deferred,
@@ -45,6 +47,7 @@ use super::{
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::components::MenuRow;
+use crate::shell::Place;
 use crate::text_input::TextInput;
 use crate::theme::{self, UiFont as _};
 
@@ -144,10 +147,66 @@ fn recent_locations(recent: &[PathBuf]) -> Vec<PathBuf> {
     shown
 }
 
+/// Columns of text a recent location gets in the menu before its middle is left out (a wide
+/// character, as in Chinese, counts as two). The row still cuts what doesn't fit, so a font wider
+/// than this guesses only loses the end.
+const RECENT_COLUMNS: usize = 36;
+
+/// Width of `text` in columns: wide characters count as two.
+fn columns(text: &str) -> usize {
+    text.chars()
+        .map(|c| if u32::from(c) >= 0x2E80 { 2 } else { 1 })
+        .sum()
+}
+
+/// `text`, a path, with its middle left out when it is longer than `max` columns: the drive (or
+/// the first folder), "…" and the last folders that fit, so rows that start alike still tell their
+/// folders apart. The last folder is always there, cut in its own middle when it alone is too long.
+/// `None` when it fits as it is.
+fn elide_path(text: &str, max: usize) -> Option<String> {
+    if columns(text) <= max {
+        return None;
+    }
+    let sep = if text.contains('\\') { '\\' } else { '/' };
+    let parts: Vec<&str> = text.trim_end_matches(sep).split(sep).collect();
+    // A root (`C:`, `\\server`, `/home`): the empty parts before the first name and that name.
+    let first = parts.iter().take_while(|p| p.is_empty()).count() + 1;
+    if parts.len() < first + 2 {
+        return Some(super::elevate::shorten(text, max));
+    }
+    let mut head = parts[..first].join(sep.to_string().as_str());
+    let room = max.saturating_sub(columns(&head) + 3).max(8);
+    let last = parts[parts.len() - 1];
+    let last = if columns(last) <= room {
+        last.to_owned()
+    } else {
+        super::elevate::shorten(last, room)
+    };
+    let mut used = columns(&last);
+    let mut start = parts.len() - 1;
+    // Folders go back in from the end while they fit, never all of them.
+    while start - 1 > first && used + columns(parts[start - 1]) < room {
+        start -= 1;
+        used += columns(parts[start]) + 1;
+    }
+    head.push(sep);
+    head.push('…');
+    head.push(sep);
+    for part in &parts[start..parts.len() - 1] {
+        head.push_str(part);
+        head.push(sep);
+    }
+    head.push_str(&last);
+    Some(head)
+}
+
 /// A row of the › and "…" menus.
 #[derive(Clone, Debug)]
 struct PopupItem {
+    /// The whole text: what a screen reader reads and the tooltip of a shortened row.
     name: String,
+    /// What the row draws when it isn't `name` (a long path with its middle left out).
+    short: Option<String>,
     go: Go,
     /// `None`: the folder icon.
     icon: Option<Icon>,
@@ -161,11 +220,29 @@ impl PopupItem {
     const fn folder(name: String, path: PathBuf) -> Self {
         Self {
             name,
+            short: None,
             go: Go::Folder(path),
             icon: None,
             detail: None,
             group: false,
         }
+    }
+
+    /// [`Self::folder`] for any location: a drive or a server has the icon of its place.
+    fn location(name: String, path: PathBuf, places: &[Place]) -> Self {
+        Self {
+            icon: crate::workspace::root_icon(&path, places),
+            ..Self::folder(name, path)
+        }
+    }
+
+    /// The archive the path goes through, when `current` is the top of one: a file among the
+    /// folders beside it, after them as in the list.
+    fn archive(current: &Path) -> Option<Self> {
+        let place = ArchivePath::from_path(current).filter(ArchivePath::is_root)?;
+        let mut item = Self::folder(place.name(), current.to_path_buf());
+        item.icon = Some(Icon::Zip);
+        Some(item)
     }
 
     fn path(&self) -> Option<&Path> {
@@ -203,9 +280,25 @@ pub(super) struct PathBar {
     pub(super) home: Option<FocusHandle>,
     /// Width of the title bar slot the bar fills.
     pub(super) slot: SlotWidth,
+    /// The width the slot gets in the frame being drawn, worked out from the row's layout (see
+    /// [`Self::room`]); `None` while the row is squeezed or not measured yet.
+    ahead: std::cell::Cell<Option<Pixels>>,
 }
 
 impl PathBar {
+    /// The room the breadcrumbs fit in: the slot's width this frame when the row's layout says
+    /// it, else the one measured on the frame before. The measured width is a frame late
+    /// when the row's info changes with the folder (going up selects the folder left, which
+    /// swaps the buttons), which made the levels fold wrongly for a frame (#2129).
+    pub(super) fn room(&self) -> Pixels {
+        self.ahead.get().unwrap_or_else(|| self.slot.get())
+    }
+
+    /// Records the slot's width for this frame from the row's layout, or forgets it.
+    pub(super) fn set_ahead(&self, width: Option<Pixels>) {
+        self.ahead.set(width);
+    }
+
     pub(super) fn new(input: Entity<TextInput>) -> Self {
         Self {
             input,
@@ -217,6 +310,7 @@ impl PathBar {
             editing: false,
             home: None,
             slot: SlotWidth::default(),
+            ahead: std::cell::Cell::new(None),
         }
     }
 
@@ -394,7 +488,12 @@ impl Explorer {
         let probe = self.services.shell.net_probe();
         let tx = self.events_tx.clone();
         spawn_thread("path-folders", move || {
-            let mut folders: Vec<Entry> = list_blocking(&*fs, probe.as_deref(), &dir)
+            let listed = list_blocking(&*fs, probe.as_deref(), &dir).or_else(|e| {
+                // Typed through an archive, as another program or the bar itself writes it.
+                let place = ArchivePath::find(&*fs, &dir).ok_or(e)?;
+                list_blocking(&*fs, None, &place.to_path())
+            });
+            let mut folders: Vec<Entry> = listed
                 .unwrap_or_default()
                 .into_iter()
                 .filter(Entry::is_dir_like)
@@ -456,7 +555,7 @@ impl Explorer {
     ) {
         let items = levels
             .into_iter()
-            .map(|(name, path)| PopupItem::folder(name, path))
+            .map(|(name, path)| PopupItem::location(name, path, &self.places))
             .collect();
         let at = window.mouse_position().x;
         // The keyboard stays where the drag started: the list is for the pointer (#795).
@@ -502,9 +601,10 @@ impl Explorer {
             .map(|(_, path)| path)
     }
 
-    /// The › before the first segment clicked (with the keys: `keys`): Home, Documents, every
-    /// drive with its free space, and the network shares opened before, the drive the path is on
-    /// in bold. All of it is already loaded (the sidebar's places), so nothing is read here.
+    /// The › before the first segment clicked (with the keys: `keys`): Home unless it is off,
+    /// Documents, every drive with its free space, and the network shares opened before, the drive
+    /// the path is on in bold. All of it is already loaded (the sidebar's places), so nothing is
+    /// read here.
     pub(crate) fn show_roots(
         &mut self,
         at: Pixels,
@@ -519,13 +619,17 @@ impl Explorer {
 
     fn root_items(&self, cx: &mut App) -> Vec<PopupItem> {
         use crate::shell::{KnownFolder, PlaceKind};
-        let mut items = vec![PopupItem {
-            name: t!("home.title").into_owned(),
-            go: Go::Home,
-            icon: Some(Icon::KfHome),
-            detail: None,
-            group: false,
-        }];
+        let mut items = Vec::new();
+        if crate::workspace::home_on(cx) {
+            items.push(PopupItem {
+                name: t!("home.title").into_owned(),
+                short: None,
+                go: Go::Home,
+                icon: Some(Icon::KfHome),
+                detail: None,
+                group: false,
+            });
+        }
         if let Some(docs) = self
             .places
             .iter()
@@ -641,6 +745,7 @@ impl Explorer {
                     let path = dir.join(&name);
                     PopupItem::folder(name, path)
                 })
+                .chain(popup.current.as_deref().and_then(PopupItem::archive))
                 .collect();
             popup.highlighted = current_row(&items, popup.current.as_deref());
             popup.items = Some(items);
@@ -690,11 +795,21 @@ impl Explorer {
             .clone();
         let mut items: Vec<PopupItem> = recent_locations(&recent)
             .into_iter()
-            .map(|path| PopupItem::folder(path.display().to_string(), path))
+            .map(|path| {
+                let name = shown_text(&path);
+                // A long path loses its middle, so the folders that look alike can be told apart;
+                // the whole path is the row's tooltip.
+                let short = elide_path(&name, RECENT_COLUMNS);
+                PopupItem {
+                    short,
+                    ..PopupItem::location(name, path, &self.places)
+                }
+            })
             .collect();
         if !items.is_empty() {
             items.push(PopupItem {
                 name: t!("menu.clear_history").into_owned(),
+                short: None,
                 go: Go::ClearHistory,
                 icon: Some(Icon::Trash),
                 detail: None,
@@ -773,7 +888,7 @@ impl Explorer {
         let Some((_, path)) = self.path_bar.suggest.items.get(ix).cloned() else {
             return;
         };
-        let mut text = path.display().to_string();
+        let mut text = shown_text(&path);
         if !text.ends_with('\\') {
             text.push('\\');
         }
@@ -868,7 +983,7 @@ impl Explorer {
             .display_path()
             .map_or_default(arke_core::path::breadcrumbs);
         for (label, path) in &mut crumbs {
-            if let Some(name) = crate::place_names::shown_name(&self.display.place_names, path) {
+            if let Some(name) = self.place_name(path) {
                 *label = name;
             }
         }
@@ -970,7 +1085,7 @@ impl Explorer {
         let total = crumbs.len();
         // Too narrow even for "… › current folder" (a split pane in a small window): just the
         // current folder. Up still goes up.
-        let slot = self.path_bar.slot.get();
+        let slot = self.path_bar.room();
         if compact && total > 1 && slot > px(0.) && slot < theme::scaled_px(140.) {
             let hidden = crumbs[..total - 1].to_vec();
             let current = crumbs.into_iter().last();
@@ -1018,7 +1133,7 @@ impl Explorer {
         compact: bool,
         window: &Window,
     ) -> (Option<std::ops::Range<usize>>, bool) {
-        let slot = self.path_bar.slot.get();
+        let slot = self.path_bar.room();
         if slot <= px(0.) {
             return (None, compact);
         }
@@ -1244,7 +1359,11 @@ impl Explorer {
                 div()
                     .id("path-blank")
                     .debug_selector(|| "path-blank".to_owned())
-                    .a11y_button(t!("path.edit_tip"))
+                    .a11y_button(crate::commands::with_key(
+                        t!("path.edit_tip"),
+                        "focus_path_bar",
+                        cx,
+                    ))
                     // The bar's own press handling starts the edit; a screen reader's Enter
                     // comes here.
                     .a11y_on_click(edit_path(cx.entity().downgrade()))
@@ -1252,8 +1371,9 @@ impl Explorer {
                     .min_w(if compact { path_blank_tight() } else { blank })
                     .h_full()
                     .tooltip(|_, cx| {
-                        cx.new(|_| crate::workspace::Tooltip(t!("path.edit_tip").into_owned().into()))
-                            .into()
+                        let tip =
+                            crate::commands::with_key(t!("path.edit_tip"), "focus_path_bar", cx);
+                        cx.new(|_| crate::workspace::Tooltip(tip.into())).into()
                     }),
             )
             .when(!compact, |bar| {
@@ -1319,7 +1439,7 @@ impl Explorer {
                     chevron_button(
                         ("crumb-sep", i),
                         open,
-                        here.as_deref().and_then(Path::parent),
+                        here.as_deref().and_then(folder_of).as_deref(),
                     )
                     .a11y_on_expand(crumb_folders(cx.entity().downgrade(), None, here.clone()))
                     .on_click(cx.listener({
@@ -1328,7 +1448,7 @@ impl Explorer {
                             cx.stop_propagation();
                             if let Some(here) = here.clone()
                                 && !this.reopens_dismissed(Menu::Levels, Some(&here), e)
-                                && let Some(parent) = here.parent().map(Path::to_path_buf)
+                                && let Some(parent) = folder_of(&here)
                             {
                                 this.show_folders(
                                     parent,
@@ -1456,15 +1576,20 @@ impl Explorer {
             .enumerate()
             .filter_map(|(ix, item)| {
                 let dest = item.path()?.to_path_buf();
+                let glyph = item
+                    .icon
+                    .unwrap_or_else(|| crate::assets::folder_glyph(&dest));
+                let (size, color) = (theme::icon(), theme::text_muted());
+                let icon = crate::assets::place_visual(&dest, glyph, size, color);
                 let row = MenuRow::new(("path-drop-row", ix), item.name.clone())
-                    .icon_element(kind_icon(FileKind::Folder, theme::icon()))
+                    .icon_element(icon)
                     .selector(format!("path-drop-row-{ix}"))
                     .into_div();
                 Some(super::columns::accept_drops(
                     row,
                     dest,
                     super::drop_policy::Role::Levels,
-                    true,
+                    super::Look::Itself,
                     &target,
                 ))
             });
@@ -1515,7 +1640,15 @@ impl Explorer {
                         popup.current.is_some() && item.path() == popup.current.as_deref();
                     let icon = item.icon.map_or_else(
                         || kind_icon(FileKind::Folder, theme::icon()),
-                        |icon| crate::assets::tinted(icon, theme::icon(), theme::text_muted()),
+                        |icon| match item.path() {
+                            Some(path) => crate::assets::place_visual(
+                                path,
+                                icon,
+                                theme::icon(),
+                                theme::text_muted(),
+                            ),
+                            None => crate::assets::tinted(icon, theme::icon(), theme::text_muted()),
+                        },
                     );
                     let line = (item.group && ix > 0).then(|| {
                         div()
@@ -1528,6 +1661,7 @@ impl Explorer {
                     let row = MenuRow::new(("path-popup-row", ix), item.name.clone())
                         .icon_element(icon)
                         .when_some(item.detail.clone(), MenuRow::detail)
+                        .when_some(item.short.clone(), MenuRow::label_element)
                         .highlighted(popup.keyboard && popup.highlighted == Some(ix))
                         .bold(current)
                         .on_click(crate::popup::listener_in(
@@ -1537,6 +1671,10 @@ impl Explorer {
                                 this.popup_go(ix, window, cx);
                             },
                         ))
+                        .into_div()
+                        .when(item.short.is_some(), |row| {
+                            row.tooltip(crate::workspace::tooltip(item.name.clone()))
+                        })
                         .into_any_element();
                     line.into_iter().chain([row])
                 })),
@@ -1647,7 +1785,7 @@ fn more_piece(i: usize, hidden: Vec<(String, PathBuf)>, cx: &mut Context<Explore
             }
             let items = hidden
                 .iter()
-                .map(|(name, path)| PopupItem::folder(name.clone(), path.clone()))
+                .map(|(name, path)| PopupItem::location(name.clone(), path.clone(), &this.places))
                 .collect();
             this.open_path_popup(
                 Some(items),
@@ -1876,7 +2014,7 @@ fn crumb_folders(
             } else if let Some(dir) = dir.clone() {
                 this.show_folders(dir, None, px(0.), true, window, cx);
             } else if let Some(here) = here.clone()
-                && let Some(parent) = here.parent().map(Path::to_path_buf)
+                && let Some(parent) = folder_of(&here)
             {
                 this.show_folders(parent, Some(here), px(0.), true, window, cx);
             }
@@ -1925,12 +2063,7 @@ fn chevron_button(
 ) -> gpui::Stateful<gpui::Div> {
     // Every › reads differently: "Subfolders of Users" (#322).
     // A drive root has no name of its own: "C:".
-    let name = of.map(|p| {
-        p.file_name().map_or_else(
-            || p.to_string_lossy().trim_end_matches('\\').to_owned(),
-            |n| n.to_string_lossy().into_owned(),
-        )
-    });
+    let name = of.map(|p| shown_name(p).trim_end_matches('\\').to_owned());
     let label = if let Some(name) = name {
         t!("a11y.subfolders_of", name = name)
     } else {
@@ -2192,5 +2325,50 @@ mod tests {
             names(true, true),
             ["ProgramData", "System Volume Information", "Users"]
         );
+    }
+
+    #[test]
+    fn a_long_location_keeps_its_drive_and_its_last_folders() {
+        // Fits: as it is.
+        assert_eq!(elide_path(r"D:\Projects\Reports", 30), None);
+        // The folders that tell the rows apart are the last ones.
+        assert_eq!(
+            elide_path(r"D:\Projects\Reports\2026\Quarterly\Final", 30).as_deref(),
+            Some(r"D:\…\2026\Quarterly\Final")
+        );
+        assert_eq!(
+            elide_path("/home/user/projects/arke/crates/app", 20).as_deref(),
+            Some("/home/…/crates/app")
+        );
+        // A network share keeps its server name.
+        assert_eq!(
+            elide_path(r"\\server\share\a\b\c\d\e\f", 20).as_deref(),
+            Some(r"\\server\…\b\c\d\e\f")
+        );
+    }
+
+    #[test]
+    fn the_last_folder_stays_readable_even_when_it_is_long() {
+        let long = "x".repeat(60);
+        let text = format!(r"D:\a\b\{long}");
+        let short = elide_path(&text, 30).expect("too long for 30 columns");
+        assert!(short.starts_with(r"D:\…\"), "{short}");
+        assert!(short.ends_with(&long[long.len() - 8..]), "{short}");
+        assert!(columns(&short) <= 30, "{short}");
+        // Two parts only: nothing between to leave out, the text is cut in the middle.
+        let short = elide_path(r"C:\a-folder-with-a-long-name", 12).expect("too long");
+        assert!(short.contains('…') && columns(&short) <= 12, "{short}");
+    }
+
+    #[test]
+    fn wide_characters_count_twice() {
+        assert_eq!(columns("資料夾"), 6);
+        assert_eq!(columns("abc"), 3);
+        // 35 columns still fit in 36; 44 don't.
+        let fits = format!(r"D:\{}", "資".repeat(16));
+        assert_eq!(elide_path(&fits, 36), None);
+        let more = format!(r"D:\{}\{}", "資".repeat(10), "料".repeat(10));
+        let short = elide_path(&more, 36).expect("too long for 36 columns");
+        assert!(short.starts_with(r"D:\…\"), "{short}");
     }
 }

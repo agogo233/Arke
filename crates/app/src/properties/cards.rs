@@ -411,7 +411,8 @@ impl Properties {
     }
 
     fn opens_with_row(&self, cx: &mut Context<Self>) -> Option<CardRow> {
-        self.single().filter(|r| !r.entry.is_dir_like())?;
+        self.single()
+            .filter(|r| !r.entry.is_dir_like() && !self.is_archived())?;
         let app = self
             .loaded
             .as_ref()
@@ -646,8 +647,22 @@ impl Properties {
             );
         }
         let lines = view.categories.len().div_ceil(2).max(1) as f32;
+        // The bar and its legend are one stop for the keyboard, read as the whole split: a screen
+        // reader user can't see the bar, and nothing in it was reachable (#1843).
+        let categories = view.categories.clone();
         let mut rows = vec![CardRow {
             element: div()
+                .id("props-space-split")
+                .a11y_lazy(gpui::Role::ListItem, move || {
+                    let parts: Vec<String> = categories
+                        .iter()
+                        .map(|(category, bytes)| {
+                            format!("{} {}", category_name(*category), format_size(*bytes))
+                        })
+                        .collect();
+                    format!("{}: {}", t!("props.space"), parts.join(", "))
+                })
+                .key_stop()
                 .px(theme::s_16())
                 .py(theme::s_12())
                 .flex()
@@ -659,9 +674,14 @@ impl Properties {
             height: 40. + lines * 20.,
         }];
         let biggest = view.largest.first().map_or(1, |(_, b)| (*b).max(1)) as f32;
-        for (name, bytes) in &view.largest {
+        for (ix, (name, bytes)) in view.largest.iter().enumerate() {
+            // Each folder is a stop of its own, read as "name, size".
+            let spoken = format!("{name}, {}", format_size(*bytes));
             rows.push(CardRow {
                 element: div()
+                    .id(("props-space-folder", ix))
+                    .a11y(gpui::Role::ListItem, spoken)
+                    .key_stop()
                     .px(theme::s_16())
                     .py(theme::s_8())
                     .flex()

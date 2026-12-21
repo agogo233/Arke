@@ -720,8 +720,9 @@ fn walk_tree(
     cancel: &Arc<AtomicBool>,
     progress: &Progress,
 ) {
-    // Reading file contents on an SFTP or WebDAV server would download every file.
-    if spec.query.content_needle().is_some() && crate::remote::is_remote(&spec.root) {
+    // Reading file contents on an SFTP or WebDAV server would download every file, and in an
+    // archive unpack every one.
+    if spec.query.content_needle().is_some() && crate::site::off_disk(&spec.root) {
         return;
     }
     // On a file server each listing and each file waits on a round trip: ask for several at once.
@@ -1147,10 +1148,9 @@ mod tests {
             skip_build_dirs,
         );
         index.index_children();
-        let overlay = crate::index::Overlay::default();
         Arc::new(
             move |dir: &Path, show_hidden: bool, cancel: &AtomicBool, found: &mut ItemSink<'_>| {
-                index.items_under(dir, &overlay, show_hidden, cancel, found)
+                index.items_under(dir, None, show_hidden, cancel, found)
             },
         )
     }

@@ -93,12 +93,19 @@ fn icon_sizes_by_keys_and_ctrl_wheel(cx: &mut TestAppContext) {
     );
     ctrl_wheel(cx, &view, 1.);
     assert_eq!(icons_of(&view, cx), (ViewMode::Icons, IconSize::LARGEST));
-    // Wheel down past small icons lands in Details, and up again comes back to small icons.
+    // Wheel down past small icons lands in List, then Details, and up again comes back through
+    // List to small icons (#2128).
     cx.simulate_keystrokes("ctrl-shift-3");
     ctrl_wheel(cx, &view, -2.);
     assert_eq!(icons_of(&view, cx), (ViewMode::Icons, IconSize::SMALL));
     ctrl_wheel(cx, &view, -1.);
+    assert_eq!(view.update(cx, |v, _| v.view_mode), ViewMode::List);
+    ctrl_wheel(cx, &view, -1.);
     assert_eq!(view.update(cx, |v, _| v.view_mode), ViewMode::Details);
+    ctrl_wheel(cx, &view, -1.);
+    assert_eq!(view.update(cx, |v, _| v.view_mode), ViewMode::Details);
+    ctrl_wheel(cx, &view, 1.);
+    assert_eq!(view.update(cx, |v, _| v.view_mode), ViewMode::List);
     ctrl_wheel(cx, &view, 1.);
     assert_eq!(icons_of(&view, cx), (ViewMode::Icons, IconSize::SMALL));
     // Touchpads send small precise amounts; they add up to a step.
@@ -175,7 +182,7 @@ fn touchpad_pinch_sizes_the_icons(cx: &mut TestAppContext) {
     pinch(cx, &view, Ended, 0.);
     let (mode, shrunk) = icons_of(&view, cx);
     assert!(
-        mode == ViewMode::Details || shrunk < grown,
+        mode != ViewMode::Icons || shrunk < grown,
         "pinching in shrinks them"
     );
 }
@@ -1242,10 +1249,26 @@ fn expanding_a_folder_keeps_the_sections(cx: &mut TestAppContext) {
             })
             .collect::<Vec<_>>()
     });
-    // Folders (docs and its two items), A, B: no section for the nested "alpha" or "zeta".
-    assert_eq!(headers, [(0, 1, 3), (3, 1, 1), (4, 1, 1)]);
+    // A, B, D (docs and its two items): no section for the nested "alpha" or "zeta".
+    assert_eq!(headers, [(0, 1, 1), (1, 1, 1), (2, 1, 3)]);
     let rows = view.update(cx, |v, _| v.groups().map(|g| g.rows.len()));
     assert_eq!(rows, Some(8), "5 items plus 3 headers");
+}
+
+/// Groups by the sort's column, the folders in a group of their own before the letters.
+fn group_with_folders_first(cx: &mut gpui::VisualTestContext) {
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| {
+                    st.group_rows = true;
+                    st.group_folders_own = true;
+                },
+                cx,
+            );
+        });
+    });
+    cx.run_until_parked();
 }
 
 /// Collapsing a group (#287): the header stays with its count, the items lose their rows, and the
@@ -1267,10 +1290,7 @@ fn collapsed_groups_hide_their_items(cx: &mut TestAppContext) {
     );
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\g");
     wait_until(cx, &view, "load", loaded(r"C:\g"));
-    cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.group_rows = true, cx));
-    });
-    cx.run_until_parked();
+    group_with_folders_first(cx);
     let rows =
         |cx: &mut gpui::VisualTestContext| view.update(cx, |v, _| v.groups().map(|g| g.rows.len()));
     let toggle = |cx: &mut gpui::VisualTestContext, label: &str| {
@@ -1386,10 +1406,7 @@ fn the_group_chevron_collapses_without_selecting(cx: &mut TestAppContext) {
     );
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\g");
     wait_until(cx, &view, "load", loaded(r"C:\g"));
-    cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.group_rows = true, cx));
-    });
-    cx.run_until_parked();
+    group_with_folders_first(cx);
     let rows =
         |cx: &mut gpui::VisualTestContext| view.update(cx, |v, _| v.groups().map(|g| g.rows.len()));
     assert_eq!(rows(cx), Some(6), "3 items plus 3 headers");

@@ -170,8 +170,7 @@ impl Explorer {
     ) -> AnyElement {
         use std::sync::atomic::Ordering;
         let done = progress.done.load(Ordering::Relaxed);
-        let total = progress.work_total.load(Ordering::Relaxed);
-        let so_far = progress.work_done.load(Ordering::Relaxed);
+        let work = progress.work();
         let cancelling = progress.cancel.load(Ordering::Relaxed);
         let op = t!(verb);
         // If the operation center has this job, use its text (percent, speed, time left) and
@@ -183,9 +182,9 @@ impl Explorer {
             .find(|job| Arc::ptr_eq(&job.progress, progress))
             .map(|job| {
                 let pause = job.can_pause().then(|| job.paused());
-                (job.toast_lines(), job.fraction(), pause)
+                (job.toast_lines(), job.fraction(), pause, job.asks())
             });
-        if let Some(((status, pace), fraction, pause)) = job {
+        if let Some(((status, pace), fraction, pause, asks)) = job {
             let cancel = Arc::clone(progress);
             return progress_toast(
                 "toast-ops",
@@ -193,6 +192,7 @@ impl Explorer {
                 t!("toast.op_detail", op = op, detail = status).into_owned(),
                 pace,
                 match (fraction, pause) {
+                    _ if asks => Progress::Waiting,
                     (f, Some(true)) => Progress::Paused(f),
                     (Some(f), _) => Progress::Fraction(f),
                     (None, _) => Progress::Indeterminate,
@@ -225,8 +225,8 @@ impl Explorer {
             )
             .into_owned()
         };
-        let bar = if total > 0 && done > 0 {
-            Progress::Fraction(so_far.min(total) as f32 / total as f32)
+        let bar = if work.total > 0 && done > 0 {
+            Progress::Fraction(work.done_clamped() as f32 / work.total as f32)
         } else {
             Progress::Indeterminate
         };
@@ -420,11 +420,14 @@ impl Explorer {
         if let Some(error) = &self.error {
             let action: Option<(_, Listener)> = self.error_action.as_ref().map(|a| {
                 let label = match a {
-                    ErrorAction::Retry(_) | ErrorAction::RetryOp(_) => t!("toast.retry"),
+                    ErrorAction::Retry(_)
+                    | ErrorAction::RetryOp(_)
+                    | ErrorAction::BrokenDrive(_) => t!("toast.retry"),
                     ErrorAction::Login(_) => t!("toast.login"),
                     ErrorAction::Unlock(_) => t!("toast.unlock"),
                     ErrorAction::OpenDefault(_) => t!("toast.open_default"),
                     ErrorAction::GetAccess { .. } => t!("list.get_access"),
+                    ErrorAction::ArchivePassword(_) => t!("archive_password.title"),
                 };
                 let listener: Listener =
                     Box::new(cx.listener(|this, _: &ClickEvent, window, cx| {
@@ -702,6 +705,8 @@ type Listener = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 #[derive(Clone, Copy)]
 enum Progress {
     None,
+    /// Waits for the user's answer, with nothing done yet: an empty track
+    Waiting,
     /// Unknown remaining time: draw a fixed-length segment
     Indeterminate,
     Fraction(f32),
@@ -1047,6 +1052,7 @@ fn toast_body(
         .map(|toast| {
             let bar = match progress {
                 Progress::None => None,
+                Progress::Waiting => Some((0., None, false)),
                 Progress::Indeterminate => Some((0.3, None, false)),
                 Progress::Fraction(f) => Some((f, Some(f), false)),
                 Progress::Paused(f) => Some((f.unwrap_or(0.3), f, true)),

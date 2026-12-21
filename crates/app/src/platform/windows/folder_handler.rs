@@ -301,6 +301,13 @@ pub(crate) fn describe() -> Vec<String> {
         return Vec::new();
     };
     let mut lines = folder_handler::describe(&super::registry::UserRegistry, &exe);
+    // `Directory` and `Drive` are asked before `Folder`: a command there that names a missing exe
+    // makes "Open" fail with "application not found" (#1646).
+    lines.extend(folder_handler::describe_open_commands(
+        &super::registry::UserRegistry,
+        &super::registry::MachineRegistry,
+        &|path| std::path::Path::new(&super::expand_env(path)).exists(),
+    ));
     // Where this is on, Win+E skips the registration and Arke takes it with a hook (#34); what
     // the check read, for a PC where Win+E skips it without the sign (#1384).
     lines.push(format!(
@@ -362,6 +369,25 @@ pub(crate) fn restore_folder_handler() -> Result<(), RestoreError> {
     } else {
         Err(RestoreError::Failed)
     }
+}
+
+/// The program `exe` is gone and an update couldn't put any version back (#2169): when folders are
+/// this exe's, File Explorer opens them again, or each one would fail with "Class not
+/// registered". Only the per-user registration, the way turning the setting off undoes it; the
+/// setting stays on, so the Arke installed again registers itself again. Another copy's
+/// registration stays.
+pub(crate) fn give_back_for_missing(exe: &Path) {
+    let Some(handler) = Handler::real() else {
+        return;
+    };
+    if handler.exe.as_path() != exe || !folder_handler::handled_by(&*handler.registry, exe) {
+        return;
+    }
+    log::warn!(
+        "folder handler: {} is gone, File Explorer opens folders again",
+        exe.display()
+    );
+    handler.restore();
 }
 
 /// Whether folders or Win+E are registered to this exe (and not to another copy of Arke).

@@ -21,7 +21,7 @@ use gpui::{Context, Global};
 use rust_i18n::t;
 
 use super::{
-    ContextMenu, MenuCommand, MenuEntry, ShellMenuEvent, checked_item, decorate, item, lab,
+    ContextMenu, KEYED, MenuCommand, MenuEntry, ShellMenuEvent, checked_item, decorate, item, lab,
 };
 use crate::explorer::{AppEvent, Explorer, spawn_thread};
 use crate::media::MenuIcon;
@@ -80,7 +80,7 @@ pub(super) fn new_rows(list: &NewList, dated: bool) -> Vec<MenuEntry> {
     use MenuCommand as C;
     let mut rows = vec![item(
         lab("new_sub_folder", t!("menu.new_sub_folder")),
-        Some("Ctrl+Shift+N"),
+        KEYED,
         C::NewFolder,
     )];
     // Checkable: on, new folders are named after the local date (`explorer/ops.rs`). The switch is
@@ -137,7 +137,7 @@ pub(super) fn new_rows(list: &NewList, dated: bool) -> Vec<MenuEntry> {
 impl ContextMenu {
     /// A folder menu's "New" takes the list just read (one made before it was in shows Folder,
     /// the dated-name switch and the text document only). The highlight in it stays where it was.
-    fn show_new_list(&mut self, list: &NewList, dated: bool) {
+    fn show_new_list(&mut self, list: &NewList, dated: bool, cx: &gpui::App) {
         if self.new_list.is_none() {
             return;
         }
@@ -153,7 +153,8 @@ impl ContextMenu {
         }) else {
             return;
         };
-        let rows = new_rows(list, dated);
+        let mut rows = new_rows(list, dated);
+        super::show_keys(&mut rows, cx);
         let count = rows.len();
         if let Some(MenuEntry::Submenu { children, .. }) = self.entries.get_mut(at) {
             *children = rows;
@@ -229,10 +230,10 @@ impl Explorer {
             .settings
             .new_folder_date_name;
         if let Some(early) = self.context_menu.early.as_mut() {
-            early.menu.show_new_list(&list, dated);
+            early.menu.show_new_list(&list, dated, cx);
         }
         if let Some(menu) = self.context_menu.open.as_mut() {
-            menu.show_new_list(&list, dated);
+            menu.show_new_list(&list, dated, cx);
             cx.notify();
         }
     }

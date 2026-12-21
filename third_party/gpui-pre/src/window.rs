@@ -1301,6 +1301,7 @@ pub struct Window {
     #[cfg(feature = "profiler")]
     pub(crate) window_profiler: profiler::WindowProfiler,
     last_input_modality: InputModality,
+    key_held: bool,
     touch_gestures: TouchGestureRecognizer,
     touch_prediction_enabled: bool,
     long_press_timer: Option<Task<()>>,
@@ -1734,8 +1735,6 @@ impl Window {
         let mouse_position = platform_window.mouse_position();
         let modifiers = platform_window.modifiers();
         let capslock = platform_window.capslock();
-        let content_size = platform_window.content_size();
-        let scale_factor = platform_window.scale_factor();
         let appearance = platform_window.appearance();
         let text_system = Rc::new(WindowTextSystem::new(cx.text_system().clone()));
         let invalidator = WindowInvalidator::new(handle.window_id());
@@ -1886,6 +1885,11 @@ impl Window {
             WindowBounds::Windowed(_) => {}
         }
 
+        // Arke: read once the window is shown. Showing it can change its size, and nothing listens
+        // for that yet: a window that opened behind another kept the smaller layout until it was
+        // clicked (#1756).
+        let content_size = platform_window.content_size();
+        let scale_factor = platform_window.scale_factor();
         let active = Rc::new(Cell::new(platform_window.is_active()));
         let visibility = platform_window.visibility();
         #[cfg(feature = "profiler")]
@@ -2536,6 +2540,7 @@ impl Window {
             #[cfg(feature = "profiler")]
             window_profiler: profiler::WindowProfiler::new(handle.window_id())?,
             last_input_modality: InputModality::Mouse,
+            key_held: false,
             touch_gestures: TouchGestureRecognizer::new(
                 cx.platform
                     .gestures()
@@ -3928,6 +3933,20 @@ impl Window {
         self.last_input_modality == InputModality::Touch
     }
 
+    /// Arke: whether the key press being dispatched is the keyboard repeating a key that is held
+    /// down (`KeyDownEvent::is_held`). An action's handler can't see the event, and a repeat
+    /// should not run a command again. `false` outside the dispatch of a key press.
+    pub fn key_event_is_held(&self) -> bool {
+        self.key_held
+    }
+
+    /// Arke: whether the last key message of the window was the keyboard repeating a held key,
+    /// whether or not it became a key event: for the text an input method hands over instead
+    /// (`InputHandler::replace_text_in_range`), which has no [`Self::key_event_is_held`] of its own.
+    pub fn last_key_down_repeated(&self) -> bool {
+        self.platform_window.last_key_down_repeated()
+    }
+
     /// The current state of the keyboard's capslock
     pub fn capslock(&self) -> Capslock {
         self.capslock
@@ -3995,12 +4014,14 @@ impl Window {
         // paint_range indices remain valid for reuse_paint on the next frame.
         // Search backwards to find the last Some entry, since reuse_paint may
         // have copied None slots from the previous frame. (Fixes #50456)
-        let focused_text_input = if let Some(mut input_handler) = self
+        let painted = self
             .next_frame
             .input_handlers
             .iter_mut()
             .rev()
-            .find_map(|h| h.take())
+            .find_map(|h| h.take());
+        let focused_text_input = if let Some(mut input_handler) =
+            painted.or_else(|| self.take_unpainted_focused_input_handler())
         {
             let accepts_text_input = input_handler.accepts_text_input(self, cx);
             self.platform_window.set_input_handler(input_handler);
@@ -6050,6 +6071,26 @@ impl Window {
         }
     }
 
+    /// Arke: the input handler of the field that still has the focus but registered none on the
+    /// frame just drawn, because the field wasn't painted on it. With no handler for a frame,
+    /// Windows turned the input method off, which committed what it was composing as the letters
+    /// typed, and on again with the next frame; where that happened as each key was composed, a
+    /// box took only Latin letters (D#2075). The handler is kept only while the focus is the
+    /// field's; focus anywhere else drops it, as before.
+    fn take_unpainted_focused_input_handler(&mut self) -> Option<PlatformInputHandler> {
+        let focus = self.focus?;
+        self.rendered_frame
+            .input_handlers
+            .iter_mut()
+            .rev()
+            .find(|handler| {
+                handler
+                    .as_ref()
+                    .is_some_and(|handler| handler.focus_id() == Some(focus))
+            })?
+            .take()
+    }
+
     /// Notifies native text services that the focused component's text changed.
     ///
     /// Text components should call this after application-driven edits, in addition
@@ -6312,6 +6353,12 @@ impl Window {
             }
             PlatformInput::MouseExited(mouse_exited) => {
                 self.modifiers = mouse_exited.modifiers;
+                // Arke: no longer over what it was last seen over. Left at that point, the hover
+                // and the tooltip there stayed, and a tooltip still came up after the pointer had
+                // gone. A drag goes on past the edge and keeps its place.
+                if mouse_exited.pressed_button.is_none() {
+                    self.mouse_position = point(px(-10_000.), px(-10_000.));
+                }
                 PlatformInput::MouseExited(mouse_exited)
             }
             PlatformInput::ModifiersChanged(modifiers_changed) => {
@@ -6694,6 +6741,15 @@ impl Window {
     }
 
     fn dispatch_key_event(&mut self, event: &dyn Any, cx: &mut App) {
+        // Arke: what the actions and listeners of this press can ask (`key_event_is_held`).
+        self.key_held = event
+            .downcast_ref::<KeyDownEvent>()
+            .is_some_and(|key_down| key_down.is_held);
+        self.dispatch_key_event_now(event, cx);
+        self.key_held = false;
+    }
+
+    fn dispatch_key_event_now(&mut self, event: &dyn Any, cx: &mut App) {
         if self.invalidator.is_dirty() {
             self.draw(cx).clear(cx);
         }

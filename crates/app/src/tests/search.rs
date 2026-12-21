@@ -9,30 +9,39 @@ const HOLE: &str = "\u{1}";
 /// placeholder, which says where it searches: this folder, its subfolders, this PC.
 fn is_search_box_name(name: &str) -> bool {
     let plain = [
-        t!("filter.placeholder"),
-        t!("filter.search_placeholder"),
-        t!("filter.computer_placeholder"),
+        format!("{}{FIND_KEY}", t!("filter.placeholder")),
+        t!("filter.search_placeholder").into_owned(),
+        t!("filter.computer_placeholder").into_owned(),
     ];
     if plain.iter().any(|message| message == name) {
         return true;
     }
     [
-        t!("filter.placeholder_in", folder = HOLE),
-        t!("filter.search_in_placeholder", name = HOLE),
+        (t!("filter.placeholder_in", folder = HOLE), FIND_KEY),
+        (t!("filter.search_in_placeholder", name = HOLE), ""),
     ]
     .iter()
-    .filter_map(|message| message.split_once(HOLE))
+    .filter_map(|(message, key)| {
+        message
+            .split_once(HOLE)
+            .map(|(b, a)| (b, format!("{a}{key}")))
+    })
     .any(|(before, after)| {
-        name.len() > before.len() + after.len() && name.starts_with(before) && name.ends_with(after)
+        name.len() > before.len() + after.len()
+            && name.starts_with(before)
+            && name.ends_with(&after)
     })
 }
+
+/// What the placeholders of a folder's box end with: the key "Find in this folder" has by default.
+const FIND_KEY: &str = " (Ctrl+F)";
 
 /// Whether `node` is the pane's search box: a text box named like it, and not the Recycle Bin's
 /// own box, whose name "Search Recycle Bin (Ctrl+F)" reads like "Search %{folder} (Ctrl+F)".
 fn is_search_box(node: &screen::Node<'_>) -> bool {
     node.role() == "TextInput"
         && is_search_box_name(node.label())
-        && node.label() != t!("recycle.search_placeholder")
+        && node.label() != format!("{}{FIND_KEY}", t!("recycle.search_placeholder"))
 }
 
 /// Whether the keyboard is in the pane's search box, as a screen reader finds it.
@@ -646,6 +655,9 @@ fn content_search_on_an_indexed_share_uses_the_index(cx: &mut TestAppContext) {
                 |st| {
                     st.global_search = true;
                     st.search_network = vec![PathBuf::from(r"\\nas\share")];
+                    // The list's own folder sizes read the share's folders in the background
+                    // whenever they get to it; only what the search reads is counted below.
+                    st.folder_sizes = false;
                 },
                 cx,
             );
