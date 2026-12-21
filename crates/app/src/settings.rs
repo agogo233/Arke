@@ -5000,6 +5000,7 @@ mod tests {
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(saved["network_thumbnails"], false);
         assert!(saved["version"].as_u64().unwrap() >= 4);
+    }
 
     /// A file this fork wrote as version 3 (its own step 3, now 5) keeps its policy, and its
     /// menu order becomes the layout upstream's version 3 would have made.

@@ -168,7 +168,9 @@ impl Explorer {
     /// the archive, in a folder that isn't the one listed.
     pub(crate) fn extract_archive(
         &mut self,
-        req: crate::explorer::ExtractRequest,
+        archive_path: PathBuf,
+        here: bool,
+        password: Option<String>,
         overwrite: bool,
         cx: &mut Context<Self>,
     ) {
