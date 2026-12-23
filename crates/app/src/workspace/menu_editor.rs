@@ -2093,7 +2093,6 @@ mod tests {
             (
                 K::Folder,
                 "open new_tab - new search_folder - archive move_new_folder - panes \
-                "open new_tab - new search_folder - archive move_new_folder - panes \
                  - new_window open_split paste_into target pin search_network terminal shelf cloud \
                  copy_path relative_path copy_name reveal properties - more_options",
             ),
