@@ -6689,3 +6689,196 @@ elevate.polkit_message:
   uk: Arke потрібен дозвіл адміністратора, щоб змінювати файли, які може змінювати лише адміністратор
   sk: Arke potrebuje oprávnenie správcu na zmenu súborov, ktoré môže meniť iba správca
   cs: Arke potřebuje oprávnění správce ke změně souborů, které může měnit pouze správce
+
+batch_rename.title:
+  en: "Batch rename %{count} items"
+  zh-TW: 批次重新命名（%{count} 項）
+  zh-CN: 批量重命名（%{count} 项）
+batch_rename.tab_unified:
+  en: Unified naming
+  zh-TW: 統一命名
+  zh-CN: 统一命名
+batch_rename.tab_rules:
+  en: Rule rename
+  zh-TW: 規則改名
+  zh-CN: 规则改名
+batch_rename.new_name:
+  en: New name
+  zh-TW: 新名稱
+  zh-CN: 新名称
+batch_rename.new_name_hint:
+  en: Type the new name
+  zh-TW: 輸入新名稱
+  zh-CN: 输入新名称
+batch_rename.find:
+  en: Find
+  zh-TW: 查找
+  zh-CN: 查找
+batch_rename.find_hint:
+  en: Part of the name
+  zh-TW: 名稱的一部分
+  zh-CN: 名称的一部分
+batch_rename.replace_with:
+  en: Replace with
+  zh-TW: 取代為
+  zh-CN: 替换为
+batch_rename.replace_hint:
+  en: What it becomes
+  zh-TW: 它成為什麼
+  zh-CN: 它变成什么
+batch_rename.prefix:
+  en: Prefix
+  zh-TW: 前綴
+  zh-CN: 前缀
+batch_rename.prefix_hint:
+  en: "Before the name; {n} is the item's number"
+  zh-TW: 名稱前面；{n} 為項目序號
+  zh-CN: 名称前面；{n} 为项目序号
+batch_rename.suffix:
+  en: Suffix
+  zh-TW: 後綴
+  zh-CN: 后缀
+batch_rename.suffix_hint:
+  en: "After the name; {n} is the item's number"
+  zh-TW: 名稱後面；{n} 為項目序號
+  zh-CN: 名称后面；{n} 为项目序号
+batch_rename.match_case:
+  en: Match case
+  zh-TW: 區分大小寫
+  zh-CN: 区分大小写
+batch_rename.numbering:
+  en: Numbering
+  zh-TW: 序號
+  zh-CN: 序号
+batch_rename.start:
+  en: Start
+  zh-TW: 起始
+  zh-CN: 起始
+batch_rename.step:
+  en: Step
+  zh-TW: 步長
+  zh-CN: 步长
+batch_rename.width:
+  en: Digits
+  zh-TW: 位數
+  zh-CN: 位数
+batch_rename.case_keep:
+  en: Keep case
+  zh-TW: 保持原樣
+  zh-CN: 保持原样
+batch_rename.case_lower:
+  en: Lowercase
+  zh-TW: 全小寫
+  zh-CN: 全小写
+batch_rename.case_upper:
+  en: Uppercase
+  zh-TW: 全大寫
+  zh-CN: 全大写
+batch_rename.preview:
+  en: Preview
+  zh-TW: 預覽
+  zh-CN: 预览
+batch_rename.will_rename:
+  en: will be renamed
+  zh-TW: 將重新命名
+  zh-CN: 将重命名
+batch_rename.unchanged:
+  en: unchanged
+  zh-TW: 不變
+  zh-CN: 不变
+batch_rename.conflict:
+  en: conflict
+  zh-TW: 衝突
+  zh-CN: 冲突
+batch_rename.showing_first:
+  en: "Showing the first %{shown} of %{total}"
+  zh-TW: "顯示前 %{shown} / %{total}"
+  zh-CN: "显示前 %{shown} / %{total}"
+batch_rename.summary_will:
+  en: "Renaming %{changed} items"
+  zh-TW: 將重新命名 %{changed} 項
+  zh-CN: 将重命名 %{changed} 项
+batch_rename.summary_will_and_unchanged:
+  en: "Renaming %{changed} items · %{unchanged} unchanged"
+  zh-TW: 將重新命名 %{changed} 項 · %{unchanged} 項不變
+  zh-CN: 将重命名 %{changed} 项 · %{unchanged} 项不变
+batch_rename.summary_blocked:
+  en: "%{blocked} items can't be renamed"
+  zh-TW: 有 %{blocked} 項無法重新命名
+  zh-CN: 有 %{blocked} 项无法重命名
+batch_rename.summary_no_changes:
+  en: No names to change
+  zh-TW: 沒有需要更改的名稱
+  zh-CN: 没有需要更改的名称
+batch_rename.checking:
+  en: "Checking the folders for hidden items…"
+  zh-TW: 正在核對資料夾中的隱藏項目…
+  zh-CN: 正在核对文件夹中的隐藏项…
+batch_rename.checked:
+  en: Checked the folders for hidden items
+  zh-TW: 已核對資料夾中的隱藏項目
+  zh-CN: 已核对文件夹中的隐藏项
+batch_rename.apply:
+  en: Rename
+  zh-TW: 重新命名
+  zh-CN: 重命名
+batch_rename.apply_count:
+  en: "Rename %{count} items"
+  zh-TW: 重新命名 %{count} 項
+  zh-CN: 重命名 %{count} 项
+batch_rename.unified_note:
+  en: Extensions are kept. When several items share an extension they are numbered; numbers already in the folder are passed over.
+  zh-TW: 擴展名會保留。多個項目同為一個擴展名時會自動編號，資料夾中已佔用的編號會自動跳過。
+  zh-CN: 扩展名会保留。多个项目同一扩展名时自动编号，文件夹中已占用的编号会自动跳过。
+batch_rename.rules_note:
+  en: "Rules are applied as find and replace, then case, then prefix and suffix. Extensions are kept, and items are numbered in the order shown when numbering is on."
+  zh-TW: 依「查找取代 → 大小寫 → 前綴/後綴」套用；擴展名保持不變，勾選序號時按顯示順序編號。
+  zh-CN: 按“查找替换 → 大小写 → 前缀/后缀”套用；扩展名保持不变，勾选序号时按显示顺序编号。
+batch_rename.error_empty_name:
+  en: Type a new name
+  zh-TW: 請輸入新名稱
+  zh-CN: 请输入新名称
+batch_rename.error_numbers:
+  en: The numbering's start, step or digits are not what they must be
+  zh-TW: 序號的起始、步長或位數不合規定
+  zh-CN: 序号的起始、步长或位数不合规定
+batch_rename.error_empty_stem:
+  en: The name would be left empty
+  zh-TW: 名稱主體會為空
+  zh-CN: 名称主体会为空
+batch_rename.error_bad_chars:
+  en: The name has characters the file system won't take
+  zh-TW: 名稱包含無效字元
+  zh-CN: 名称包含非法字符
+batch_rename.error_trailing:
+  en: The name can't end with a dot or a space
+  zh-TW: 名稱不能以句點或空格結尾
+  zh-CN: 名称不能以点或空格结尾
+batch_rename.error_too_long:
+  en: The name is too long
+  zh-TW: 名稱過長
+  zh-CN: 名称过长
+batch_rename.error_reserved:
+  en: The name is reserved by Windows
+  zh-TW: 該名稱是 Windows 保留名稱
+  zh-CN: 该名称是 Windows 保留名称
+batch_rename.error_duplicate:
+  en: Two items of the batch would come out the same
+  zh-TW: 批次內多個項目會得到同一名稱
+  zh-CN: 批内多个项目会得到同一个名称
+batch_rename.error_taken:
+  en: The name is already in the folder
+  zh-TW: 該名稱已存在於資料夾中
+  zh-CN: 该名称已存在于文件夹中
+batch_rename.error_occupies:
+  en: The name is another item's, and swapping them isn't supported
+  zh-TW: 該名稱是另一項的原名稱，互換暫不支持
+  zh-CN: 该名称是另一项的原名称，互换暂不支持
+batch_rename.error_shown:
+  en: The folder's own display name can't be renamed by rules
+  zh-TW: 資料夾的顯示名稱無法以規則重新命名
+  zh-CN: 文件夹的显示名称无法用规则重命名
+batch_rename.error_nested:
+  en: A folder and an item inside it are both selected
+  zh-TW: 同時選中了資料夾及其中的項目
+  zh-CN: 同时选中了文件夹及其中的项目

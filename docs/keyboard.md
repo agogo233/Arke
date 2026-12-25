@@ -76,7 +76,7 @@ Changing files:
 
 | Keys | Action |
 | --- | --- |
-| F2 | Rename (with several items selected, rename them all; Tab and Shift+Tab move between names) |
+| F2 | Rename (with several items selected, open the batch rename: one name for all, or find and replace, case, prefix or suffix and a number; Esc cancels it) |
 | Delete, Ctrl+D | Move to the Recycle Bin |
 | Shift+Delete | Delete permanently |
 | Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste |

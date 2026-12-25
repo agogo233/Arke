@@ -379,6 +379,11 @@ impl ConfirmDialog {
 }
 
 impl Explorer {
+    /// A dialog of the pane's owns the keyboard: a confirmation or a conflict, or the batch
+    /// rename's. What belongs to the window goes on behind it; what doesn't is held.
+    pub(super) fn asking(&self) -> bool {
+        self.confirm_dialog.is_open() || self.batch_rename.is_some()
+    }
     pub(super) fn ask(
         &mut self,
         title: String,
@@ -490,7 +495,7 @@ impl Explorer {
             self.confirm_cancel(&ConfirmCancel, window, cx);
             return;
         }
-        if self.confirm_dialog.is_open() {
+        if self.asking() {
             return;
         }
         while let Some(ask) = self.confirm_dialog.bin_asks.pop_front() {
@@ -533,7 +538,7 @@ impl Explorer {
     /// permanently; Cancel leaves them. Called during render, since the dialog takes focus, and
     /// only once no other dialog is open.
     pub(super) fn poll_too_big_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.confirm_dialog.is_open() {
+        if self.asking() {
             return;
         }
         let Some((purge, follow, why)) = self.too_big_ask.take() else {
@@ -547,7 +552,7 @@ impl Explorer {
     /// the sign-in, and opens the file again; Cancel leaves it. Called during render, since the
     /// dialog takes focus, and only once no other dialog is open.
     pub(super) fn poll_redirect_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.confirm_dialog.is_open() {
+        if self.asking() {
             return;
         }
         let Some((path, server)) = self.redirect_ask.take() else {
@@ -572,7 +577,7 @@ impl Explorer {
     /// their properties (`properties_ask`), one operation at a time. Called during render, since
     /// the dialog takes focus, and only once no other dialog is open.
     pub(super) fn poll_properties_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.confirm_dialog.is_open() || self.properties_ask.is_empty() {
+        if self.asking() || self.properties_ask.is_empty() {
             return;
         }
         let ask = self.properties_ask.remove(0);
@@ -688,7 +693,7 @@ impl Explorer {
             window.focus(&self.list_focus, cx);
             cx.notify();
         }
-        if self.confirm_dialog.is_open() {
+        if self.asking() {
             return;
         }
         let Some(op) = self.admin_ask.take() else {
@@ -958,7 +963,12 @@ impl Explorer {
         self.poll_conflict_ask(window, cx);
         let confirm = self.render_confirm(window, cx);
         let conflicts = self.render_conflicts(window, cx);
-        confirm.into_iter().chain(conflicts).collect()
+        let batch = self.render_batch_rename(window, cx);
+        confirm
+            .into_iter()
+            .chain(conflicts)
+            .chain(batch.into_iter())
+            .collect()
     }
 
     pub(super) fn render_confirm(

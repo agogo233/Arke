@@ -40,10 +40,15 @@ use crate::tags::TagUndo;
 use crate::text_input::{InputEvent, TextInput};
 
 mod batch_names;
+mod batch_rules;
 mod taken_name;
 
 use batch_names::BatchRename;
 use taken_name::Instead;
+pub(crate) use batch_rules::{
+    BatchPreview, BatchSnapshot, CaseMode, GlobalProblem, RowProblem, RuleState, UnifiedRule,
+    rules_preview, unified_preview,
+};
 pub(crate) use taken_name::TakenName;
 
 actions!(
@@ -2893,9 +2898,18 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A rename of one's own or of several's is in hand: F2 doesn't start another.
+        if self.renaming.is_some() || self.batch_rename.is_some() {
+            return;
+        }
         if self.search.mode {
             if let Some((name, batch)) = self.hits_to_rename() {
-                self.start_rename_of(name, batch, window, cx);
+                if batch.len() > 1 {
+                    let cursor = Arc::clone(&name);
+                    self.open_batch_rename(batch, cursor, window, cx);
+                } else {
+                    self.start_rename_of(name, Vec::new(), window, cx);
+                }
             }
             return;
         }
@@ -2910,9 +2924,8 @@ impl Explorer {
             }
             return;
         };
-        // Multiple selected with the cursor inside: edit the cursor item, then rename all selected
-        // to
-        // "name (1)", "name (2)", ...
+        // Multiple selected with the cursor inside: the several's rename is what F2 opens, in
+        // its own dialog (its one-name form is the box F2 has always been).
         let batch: Vec<Arc<str>> = if self.selection.len() > 1 && self.selection.contains(&name) {
             self.view().map_or_default(|v| {
                 v.iter()
@@ -2923,7 +2936,12 @@ impl Explorer {
         } else {
             Vec::new()
         };
-        self.start_rename_of(name, batch, window, cx);
+        if batch.len() > 1 {
+            let cursor = Arc::clone(&name);
+            self.open_batch_rename(batch, cursor, window, cx);
+        } else {
+            self.start_rename_of(name, Vec::new(), window, cx);
+        }
     }
 
     /// Starts renaming the item `name`, and with it the ones of `batch` when there are several.
@@ -3183,7 +3201,7 @@ impl Explorer {
         }
         self.renaming = None;
         // As when a name is committed (#565).
-        if !self.confirm_dialog.is_open() {
+        if !self.asking() {
             window.focus(&self.list_focus, cx);
         }
         cx.notify();
@@ -3205,7 +3223,7 @@ impl Explorer {
         };
         // A dialog opened over the rename took the focus, which is what ended it: the keyboard
         // stays with the dialog (#565).
-        let list_focus = (!self.confirm_dialog.is_open()).then(|| self.list_focus.clone());
+        let list_focus = (!self.asking()).then(|| self.list_focus.clone());
         let focus_list = |window: &mut Window, cx: &mut Context<Self>| {
             if let Some(list) = &list_focus {
                 window.focus(list, cx);
@@ -3408,6 +3426,93 @@ impl Explorer {
             ..self.rename_follow_up(renaming, visible, typed, select)
         };
         self.run_op(FileOp::RenameMany { items }, follow, cx);
+    }
+
+    /// The batch rename the dialog asked for: the items it renamed, as one operation with one
+    /// undo.
+    pub(super) fn apply_batch_rename(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.can_apply_batch() {
+            return;
+        }
+        let Some(state) = self.batch_rename.as_ref() else {
+            return;
+        };
+        let snapshot = state.snapshot.clone();
+        let preview = state.preview.clone().expect("the dialog's preview");
+        let unified = state.tab.is_unified();
+        let unified_text = state.unified_text.clone();
+        let items = preview.renames(&snapshot);
+        if items.is_empty() {
+            self.cancel_batch_rename(window, cx);
+            return;
+        }
+        let follow = self.make_batch_follow_up(unified, &snapshot, &preview, &unified_text);
+        self.run_op(FileOp::RenameMany { items }, follow, cx);
+        self.batch_rename = None;
+        if !self.asking() {
+            window.focus(&self.list_focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// What the batch rename the dialog asked for leaves behind: its selection, and, in its
+    /// one-name form, the batch's own naming of what the folders hold.
+    fn make_batch_follow_up(
+        &mut self,
+        unified: bool,
+        snapshot: &BatchSnapshot,
+        preview: &BatchPreview,
+        unified_text: &str,
+    ) -> OpFollowUp {
+        let select = if self.search.mode {
+            if let Some(cursor) = snapshot.cursor_row() {
+                let selection = &mut self.search_pick.selection;
+                selection.select_names(snapshot.rows());
+                selection.set_cursor_name(Some(cursor));
+            }
+            Vec::new()
+        } else {
+            let select = preview
+                .rows
+                .iter()
+                .filter(|row| row.changed && row.problem.is_none())
+                .map(|row| Arc::clone(&row.new_name))
+                .collect();
+            self.selection.select_names(select.clone());
+            self.scroll_to_cursor = Some(ScrollStrategy::Nearest);
+            select
+        };
+        let mut follow = OpFollowUp {
+            select,
+            select_if_still: true,
+            dest: self.current_path().map(Path::to_path_buf),
+            ..Default::default()
+        };
+        if unified {
+            let Some(dir) = self.rename_root() else {
+                return follow;
+            };
+            let edited_is_file = snapshot
+                .cursor_item()
+                .is_some_and(|item| !item.is_dir);
+            let typed = unified_text.trim();
+            let stem = if edited_is_file {
+                Path::new(typed)
+                    .file_stem()
+                    .map_or_else(|| typed.to_owned(), |s| s.to_string_lossy().into_owned())
+            } else {
+                typed.to_owned()
+            };
+            let picked = snapshot.items().iter().map(|i| {
+                (i.row.clone(), i.ext.clone(), i.is_dir)
+            });
+            follow.batch = Some(Box::new(BatchRename::new(&dir, stem, picked)));
+        }
+        follow
     }
 
     pub(super) fn new_folder(&mut self, _: &NewFolder, _: &mut Window, cx: &mut Context<Self>) {
@@ -3796,7 +3901,7 @@ impl Explorer {
         };
         self.renaming.is_none()
             && self.search.mode == again.in_search
-            && !self.confirm_dialog.is_open()
+            && !self.asking()
             && self.admin_ask.is_none()
             && (self.list_focus.is_focused(window) || self.error_toast_held(window))
             && selection.len() == again.selected.len()

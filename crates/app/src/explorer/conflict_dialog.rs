@@ -249,7 +249,7 @@ impl Explorer {
             self.answer_conflicts(None, window, cx);
             return;
         }
-        if self.confirm_dialog.is_open() {
+        if self.asking() {
             return;
         }
         let asks = &mut self.confirm_dialog.conflicts;

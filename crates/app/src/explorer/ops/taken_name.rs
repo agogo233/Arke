@@ -187,7 +187,7 @@ impl Explorer {
     /// a question about something they have left would be in their way, so the failure notice
     /// tells them instead. Called during render, since the dialog takes focus.
     pub(crate) fn poll_taken_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.confirm_dialog.is_open() {
+        if self.asking() {
             return;
         }
         let Some(taken) = self.taken_name.take() else {

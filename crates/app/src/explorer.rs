@@ -34,6 +34,7 @@ pub(crate) use menu::{
 pub(crate) mod ahead;
 mod asked_sizes;
 mod bar_layout;
+mod batch_rename;
 mod bin_ask;
 mod bitrate;
 pub(crate) mod checks;
@@ -308,6 +309,7 @@ actions!(
 pub(crate) fn bind_keys(cx: &mut App) {
     // The confirmation and conflict dialogs' Tab and Enter (the window binds them too).
     crate::components::dialog::bind_keys(cx);
+    batch_rename::bind_batch_rename_keys(cx);
     path_bar::bind_keys(cx);
     view::toasts::bind_keys(cx);
     view::list::bind_failed_keys(cx);
@@ -558,6 +560,12 @@ pub(crate) enum AppEvent {
         from: PathBuf,
         target: PathBuf,
         token: u64,
+    },
+    /// What the batch rename's check of the folders it is in found: the names the folders hold
+    /// (lowercase, per folder), and the generation of the check that looked for them.
+    BatchCheck {
+        gen: u64,
+        names: Option<Vec<std::collections::HashSet<String>>>,
     },
     /// Go to the item's folder and select it ("Open file location" on a shortcut).
     RevealPath(PathBuf),
@@ -1276,6 +1284,9 @@ pub(crate) struct Explorer {
     pub(crate) renders: u64,
     /// The confirmation dialog, open or fading out (`confirm.rs` keeps it).
     pub(crate) confirm_dialog: confirm::ConfirmDialog,
+    /// A rename of several in its own dialog: what it is showing, and the question it asks
+    /// (`explorer/batch_rename.rs` keeps it).
+    pub(crate) batch_rename: Option<batch_rename::BatchDialog>,
     /// Items a recycle left because they are too big for the Recycle Bin (or, off Windows, have
     /// no trash where they are), waiting to be asked about with why (the dialog needs a Window;
     /// asked during render, once no other dialog is open).
@@ -1725,6 +1736,7 @@ impl Explorer {
             #[cfg(test)]
             renders: 0,
             confirm_dialog: confirm::ConfirmDialog::new(),
+            batch_rename: None,
             too_big_ask: None,
             redirect_ask: None,
             admin_ask: None,

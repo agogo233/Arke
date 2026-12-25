@@ -154,6 +154,15 @@ impl BatchRename {
     }
 
     /// The items' names, in order, where each folder holds the names `taken` (lowercase), the
+    /// items' own among them, as [`Self::names`] counts on.
+    pub(super) fn names_with_unselected(
+        &self,
+        unselected: Vec<HashSet<String>>,
+    ) -> Vec<String> {
+        self.names(unselected)
+    }
+
+    /// The items' names, in order, where each folder holds the names `taken` (lowercase), the
     /// items' own among them.
     fn names(&self, mut taken: Vec<HashSet<String>>) -> Vec<String> {
         let mut alike: HashMap<String, usize> = HashMap::new();

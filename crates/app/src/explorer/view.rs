@@ -230,6 +230,7 @@ impl Explorer {
                 .update(cx, |p, cx| p.render_quick_look(window, cx)),
             self.render_confirm(window, cx),
             self.render_conflicts(window, cx),
+            self.render_batch_rename(window, cx),
         ]
         .into_iter()
         .flatten()
@@ -425,7 +426,7 @@ impl Explorer {
         run: fn(&mut Self, &A, &mut Window, &mut Context<Self>),
     ) -> impl Fn(&mut Self, &A, &mut Window, &mut Context<Self>) + 'static {
         move |this, action, window, cx| {
-            if !this.confirm_dialog.is_open() {
+            if !this.asking() {
                 run(this, action, window, cx);
             }
         }
@@ -473,7 +474,7 @@ impl Explorer {
             .on_action(cx.listener(Self::unless_asking(Self::copy_to_peer)))
             .on_action(cx.listener(Self::unless_asking(Self::move_to_peer)))
             .on_action(cx.listener(|this, _: &FocusOtherPane, _, cx| {
-                if this.confirm_dialog.is_open() {
+                if this.asking() {
                     return;
                 }
                 if this.pane.beside {

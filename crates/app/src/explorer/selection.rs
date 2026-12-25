@@ -624,7 +624,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         let elsewhere = !self.list_focus.is_focused(window)
-            || self.confirm_dialog.is_open()
+            || self.asking()
             || self.similar_focused()
             || self.typeahead.is_typing(Instant::now());
         if elsewhere {
@@ -1336,7 +1336,7 @@ impl Explorer {
         // A key between the clicks and the rename: no rename (#89).
         self.press.rename_wait = None;
         // A dialog over the list owns the keyboard (#565).
-        if self.confirm_dialog.is_open() {
+        if self.asking() {
             return;
         }
         let ks = &event.keystroke;

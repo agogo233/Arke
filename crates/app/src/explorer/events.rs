@@ -156,6 +156,9 @@ impl Explorer {
                 path,
                 folder,
             } => self.archive_opens(generation, path, folder, cx),
+            AppEvent::BatchCheck { gen, names } => {
+                self.handle_batch_check(gen, names, cx);
+            }
             AppEvent::ShortcutTarget {
                 from,
                 target,

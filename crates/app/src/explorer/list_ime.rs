@@ -95,7 +95,7 @@ impl Explorer {
         self.model.is_some()
             && !self.search.mode
             && !self.is_filtering()
-            && !self.confirm_dialog.is_open()
+            && !self.asking()
     }
 
     /// A probe in the cursor item that notes where it is drawn, for the composition box and the
