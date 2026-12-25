@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Confirmation dialogs: before recycling (when enabled), before deleting permanently, on
 //! extension changes, on a rename onto a taken name (`ops/taken_name.rs`), and about items a copy
 //! or move kept back because the destination can't keep some of their properties. The name
@@ -51,9 +55,12 @@ pub(crate) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("enter", ConfirmOk, Some(CONTEXT)),
         KeyBinding::new("escape", ConfirmCancel, Some(CONTEXT)),
-        // The access keys of Explorer's Yes / No dialogs.
+        // The access keys of Explorer's Yes / No dialogs; also with Shift, still held down from
+        // the Shift+Delete that asked (#2469).
         KeyBinding::new("y", ConfirmYes, Some(CONTEXT)),
+        KeyBinding::new("shift-y", ConfirmYes, Some(CONTEXT)),
         KeyBinding::new("n", ConfirmCancel, Some(CONTEXT)),
+        KeyBinding::new("shift-n", ConfirmCancel, Some(CONTEXT)),
         // Like Explorer's: the arrows go from button to button as Tab does, round the dialog.
         KeyBinding::new("left", DialogPrev, Some(CONTEXT)),
         KeyBinding::new("right", DialogNext, Some(CONTEXT)),
@@ -811,7 +818,13 @@ impl Explorer {
             ConfirmAction::DropProperties(ask) => self.run_without_properties(*ask, cx),
             ConfirmAction::Extract(reqs) => {
                 for req in reqs {
-                    self.extract_archive(req.archive_path, req.here, req.password, true, cx);
+                    self.extract_archive_with(
+                        req.archive_path,
+                        req.here,
+                        req.password,
+                        Some(true),
+                        cx,
+                    );
                 }
             }
             ConfirmAction::TakenName(taken) => self.taken_name_agreed(*taken, cx),
@@ -894,7 +907,13 @@ impl Explorer {
             }
             if let Some(reqs) = keep {
                 for req in reqs {
-                    self.extract_archive(req.archive_path, req.here, req.password, false, cx);
+                    self.extract_archive_with(
+                        req.archive_path,
+                        req.here,
+                        req.password,
+                        Some(false),
+                        cx,
+                    );
                 }
             }
             cx.notify();
