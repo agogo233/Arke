@@ -46,8 +46,8 @@ mod taken_name;
 use batch_names::BatchRename;
 use taken_name::Instead;
 pub(crate) use batch_rules::{
-    BatchPreview, BatchSnapshot, CaseMode, GlobalProblem, RowProblem, RuleState, UnifiedRule,
-    rules_preview, unified_preview,
+    BatchPreview, BatchSnapshot, CaseMode, GlobalProblem, RowProblem, RuleState, RulesRenaming,
+    UnifiedRule, rules_preview, unified_preview,
 };
 pub(crate) use taken_name::TakenName;
 
@@ -621,27 +621,49 @@ pub(crate) struct OpFollowUp {
     rename_again: Option<Box<RenameAgain>>,
     /// A rename of several items, for naming them around what the list doesn't show.
     batch: Option<Box<BatchRename>>,
+    /// A rules' rename of several items: the rules' names looked at against what the folders
+    /// themselves hold before anything is renamed ([`RulesRenaming::preview_around_unlisted`]).
+    rules_check: Option<Box<RulesRenaming>>,
 }
 
 impl OpFollowUp {
     /// This follow-up of `op` and `op` itself, with the items of a rename of several named around
-    /// what the list doesn't show ([`BatchRename::names_around_unlisted`]). Background thread.
+    /// what the list doesn't show (the one-name form's own numbering, or the rules' names looked
+    /// at against what the folders hold). Background thread.
     fn around_unlisted(mut self, op: FileOp, fs: &dyn arke_core::Fs) -> (Self, FileOp) {
         let FileOp::RenameMany { items } = &op else {
             return (self, op);
         };
-        let Some(batch) = self.batch.take() else {
+        if let Some(batch) = self.batch.take() {
+            if let Some(names) = batch.names_around_unlisted(fs, items) {
+                // Search hits aren't selected by their new names: they follow the rename.
+                if !self.select.is_empty() {
+                    self.select = batch.rows(&names);
+                }
+                op = FileOp::RenameMany {
+                    items: batch.renames(&names),
+                };
+            }
             return (self, op);
-        };
-        let Some(names) = batch.names_around_unlisted(fs, items) else {
-            return (self, op);
-        };
-        // Search hits aren't selected by their new names: they follow the rename.
-        if !self.select.is_empty() {
-            self.select = batch.rows(&names);
         }
-        let items = batch.renames(&names);
-        (self, FileOp::RenameMany { items })
+        let Some(rules) = self.rules_check.take() else {
+            return (self, op);
+        };
+        if let Some(preview) = rules.preview_around_unlisted(fs, items) {
+            // Search hits aren't selected by their new names: they follow the rename.
+            if !self.select.is_empty() {
+                self.select = preview
+                    .rows
+                    .iter()
+                    .filter(|row| row.changed && row.problem.is_none())
+                    .map(|row| Arc::clone(&row.new_name))
+                    .collect();
+            }
+            op = FileOp::RenameMany {
+                items: preview.renames(rules.snapshot()),
+            };
+        }
+        (self, op)
     }
 
     /// A paste of `paths`: their names are what to select once it is done, the first (and how
@@ -3435,6 +3457,10 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The typing's look at the preview is stood still, and what the boxes have now is
+        // looked at, not what the last look stood at.
+        self.invalidate_batch_preview();
+        self.recompute_batch_preview(cx);
         if !self.can_apply_batch() {
             return;
         }
@@ -3445,12 +3471,19 @@ impl Explorer {
         let preview = state.preview.clone().expect("the dialog's preview");
         let unified = state.tab.is_unified();
         let unified_text = state.unified_text.clone();
+        let rules = state.rules.clone();
         let items = preview.renames(&snapshot);
         if items.is_empty() {
             self.cancel_batch_rename(window, cx);
             return;
         }
-        let follow = self.make_batch_follow_up(unified, &snapshot, &preview, &unified_text);
+        let follow = self.make_batch_follow_up(
+            unified,
+            &snapshot,
+            &preview,
+            &unified_text,
+            &rules,
+        );
         self.run_op(FileOp::RenameMany { items }, follow, cx);
         self.batch_rename = None;
         if !self.asking() {
@@ -3460,13 +3493,15 @@ impl Explorer {
     }
 
     /// What the batch rename the dialog asked for leaves behind: its selection, and, in its
-    /// one-name form, the batch's own naming of what the folders hold.
+    /// one-name form, the batch's own naming of what the folders hold; in its rules' form, the
+    /// rules' names looked at against what the folders hold once they are run.
     fn make_batch_follow_up(
         &mut self,
         unified: bool,
         snapshot: &BatchSnapshot,
         preview: &BatchPreview,
         unified_text: &str,
+        rules: &RuleState,
     ) -> OpFollowUp {
         let select = if self.search.mode {
             if let Some(cursor) = snapshot.cursor_row() {
@@ -3511,6 +3546,9 @@ impl Explorer {
                 (i.row.clone(), i.ext.clone(), i.is_dir)
             });
             follow.batch = Some(Box::new(BatchRename::new(&dir, stem, picked)));
+        } else {
+            follow.rules_check =
+                Some(Box::new(RulesRenaming::new(snapshot.clone(), rules.clone())));
         }
         follow
     }

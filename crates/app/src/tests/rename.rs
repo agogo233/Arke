@@ -386,6 +386,53 @@ fn renaming_several_items_passes_over_taken_numbers(cx: &mut TestAppContext) {
     assert_eq!(view.update(cx, |v, _| v.confirm_title()), None);
 }
 
+/// The rules' tab: what the folder itself holds (a hidden item's name) is looked at before the
+/// rename runs, and an item the rules can't rename is left out of it, not held back by it:
+/// what goes on is renamed.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_rules_renames_pass_over_what_the_folder_itself_holds(cx: &mut TestAppContext) {
+    const HIDDEN: u32 = 2;
+    let fs = FakeFs::new();
+    let dir_path = Path::new(r"C:\sk");
+    fs.insert_dir(
+        dir_path,
+        vec![
+            file("a.dat", 1),
+            file("b.dat", 1),
+            file("c.dat", 1),
+            file("p.a.dat", 1),
+            Entry::new("p.b.dat", EntryKind::File, 1, None, HIDDEN),
+        ],
+    );
+    let shell = Arc::new(FakeShell::default());
+    apply_to_fake_fs(&fs, &shell);
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\sk");
+    wait_until(cx, &view, "load", loaded(r"C:\sk"));
+    wait_watcher(&fs, dir_path);
+    // a.dat, b.dat and c.dat: the first three, with the cursor on the first.
+    cx.simulate_keystrokes("down shift-down shift-down f2");
+    // The rules' tab: the folders themselves are looked at in the background.
+    let tab = cx.debug_bounds("batch-tab-rules").expect("the tab is drawn");
+    cx.simulate_click(tab.center(), gpui::Modifiers::none());
+    wait_until(cx, &view, "checked", |v| {
+        v.batch_rename.as_ref().is_some_and(|d| d.checked)
+    });
+    // A prefix of p: a would take p.a.dat (the folder's own), and b p.b.dat (a hidden one's).
+    let prefix = cx.debug_bounds("batch-prefix").expect("the box is drawn");
+    cx.simulate_click(prefix.center(), gpui::Modifiers::none());
+    cx.simulate_input("p");
+    cx.simulate_keystrokes("enter");
+    wait_shell("batch rename", || !shell.ops().is_empty());
+    assert_eq!(
+        shell.ops(),
+        [FileOp::RenameMany {
+            items: vec![(dir_path.join("c.dat"), "p.c.dat".into())],
+        }],
+        "what the rules can't rename is left out; what goes on is renamed"
+    );
+}
+
 /// #89: a slow second click on the name of the only selected item renames it once the
 /// double-click time has passed, like Explorer. Not a double-click, a click beside the name, a
 /// key in between, or the click that selects.

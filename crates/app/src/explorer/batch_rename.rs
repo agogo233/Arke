@@ -14,6 +14,7 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{
     ClickEvent, Context, Entity, FocusHandle, Focusable, KeyBinding, Subscription, Window, actions,
@@ -39,6 +40,10 @@ use super::ops::{
 use super::{AppEvent, Explorer, spawn_thread};
 
 actions!(batch_rename, [BatchCancel]);
+
+/// How long the boxes' text is let stand before what it gives is looked at again: the preview
+/// is not re-looked at on every stroke of the typing.
+const BATCH_PREVIEW_SETTLE: Duration = Duration::from_millis(120);
 
 /// The dialog's own keys: Esc cancels it (a text box's Esc is its own Cancel, which does the
 /// same).
@@ -106,18 +111,22 @@ pub(crate) struct BatchDialog {
     /// Whether the look at the folders themselves has come back: it is looked at once, as the
     /// rules' text has no bearing on what the folders hold. What it found is in `known`.
     pub(crate) checked: bool,
+    /// The look didn't reach the folders (they couldn't be listed): `known` stands on what the
+    /// list shows, and the dialog says so.
+    pub(crate) check_failed: bool,
     pub(crate) inputs: BatchInputs,
     pub(crate) _subscriptions: Vec<Subscription>,
 }
 
 impl BatchDialog {
-    /// Whether what the preview shows can be run: nothing blocked, and something to do.
+    /// Whether what the preview shows can be run: the whole asks for nothing, and something to
+    /// do. What the rules can't rename is left out, and the applying says of it what it leaves.
     pub(crate) fn can_apply(&self) -> bool {
         !self.checking
             && self
                 .preview
                 .as_ref()
-                .is_some_and(|preview| preview.can_apply())
+                .is_some_and(|preview| preview.global_problem.is_none() && preview.changed > 0)
     }
 }
 
@@ -184,6 +193,7 @@ impl Explorer {
             checking: false,
             check_gen: 0,
             checked: false,
+            check_failed: false,
             inputs,
             _subscriptions,
         });
@@ -294,6 +304,7 @@ impl Explorer {
                 return;
             }
             InputEvent::Cancel => {
+                self.invalidate_batch_preview();
                 self.cancel_batch_rename(window, cx);
                 return;
             }
@@ -322,7 +333,29 @@ impl Explorer {
             dialog.rules.width = text;
         }
         drop(dialog);
-        self.recompute_batch_preview(cx);
+        // What the boxes give is looked at once the typing stands still, not on every stroke.
+        self.schedule_batch_preview(cx);
+    }
+
+    /// The boxes' text is let stand `BATCH_PREVIEW_SETTLE` before what it gives is looked at
+    /// again: every stroke asks for the look, and only the last of them is the one that gives
+    /// it. `gen` is what a look that was asked for is to be told off by.
+    fn schedule_batch_preview(&mut self, cx: &mut Context<Self>) {
+        self.batch_preview_gen = self.batch_preview_gen.wrapping_add(1);
+        let gen = self.batch_preview_gen;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(BATCH_PREVIEW_SETTLE).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.batch_preview_gen == gen {
+                    this.recompute_batch_preview(cx);
+                }
+            });
+        });
+    }
+
+    /// The look the typing asked for is stood still: it is not looked at on its own.
+    pub(super) fn invalidate_batch_preview(&mut self) {
+        self.batch_preview_gen = self.batch_preview_gen.wrapping_add(1);
     }
 
     pub(super) fn cancel_batch_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -412,7 +445,7 @@ impl Explorer {
     /// own text, and checked against what the folders are known to hold (what the list says,
     /// until the folders themselves have been looked at). That look goes on in the background
     /// once; its result is what [`Self::handle_batch_check`] brings back.
-    fn recompute_batch_preview(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn recompute_batch_preview(&mut self, cx: &mut Context<Self>) {
         let Some(snapshot) = self.batch_rename.as_ref().map(|d| d.snapshot.clone()) else {
             return;
         };
@@ -447,7 +480,10 @@ impl Explorer {
         };
         dialog.preview = Some(preview);
         if dialog.tab.is_unified() {
+            // What the folders hold is looked at on the rules' tab, and the look that was on its
+            // way there is stood still, so that coming back looks again, fresh.
             dialog.checking = false;
+            dialog.check_gen = 0;
         } else {
             // What the folders hold doesn't depend on the rules' text: they are looked at once.
             // Until that comes back the list's names stand in for them, and while a look is on
@@ -487,6 +523,7 @@ impl Explorer {
         }
         dialog.checking = false;
         dialog.checked = true;
+        dialog.check_failed = names.is_none();
         if let Some(names) = names {
             dialog.known = names;
             let preview = rules_preview(&dialog.snapshot, &dialog.rules, &dialog.known);
@@ -506,11 +543,20 @@ impl Explorer {
         let title = t!("batch_rename.title", count = count).into_owned();
         let can_apply = self.can_apply_batch();
         let apply_label = if can_apply {
-            t!(
-                "batch_rename.apply_count",
-                count = preview.changed
-            )
-            .into_owned()
+            if preview.blocked > 0 {
+                t!(
+                    "batch_rename.apply_count_skip",
+                    count = preview.changed,
+                    skipped = preview.blocked
+                )
+                .into_owned()
+            } else {
+                t!(
+                    "batch_rename.apply_count",
+                    count = preview.changed
+                )
+                .into_owned()
+            }
         } else {
             t!("batch_rename.apply").into_owned()
         };
@@ -561,7 +607,10 @@ impl Explorer {
                         .child(
                             label(t!("batch_rename.new_name").into_owned()),
                         )
-                        .child(field(&state.inputs.unified, window, cx)),
+                        .child(
+                            field(&state.inputs.unified, window, cx)
+                                .debug_selector(|| "batch-unified".to_owned()),
+                        )
                 )
                 .child(
                     div()
@@ -606,7 +655,10 @@ impl Explorer {
                                         .child(
                                             label(t!("batch_rename.find").into_owned()),
                                         )
-                                        .child(field(&state.inputs.find, window, cx)),
+                                        .child(
+                                            field(&state.inputs.find, window, cx)
+                                                .debug_selector(|| "batch-find".to_owned()),
+                                        ),
                                 )
                                 .child(
                                     div()
@@ -618,7 +670,10 @@ impl Explorer {
                                             t!("batch_rename.replace_with")
                                                 .into_owned(),
                                         ))
-                                        .child(field(&state.inputs.replace, window, cx)),
+                                        .child(
+                                            field(&state.inputs.replace, window, cx)
+                                                .debug_selector(|| "batch-replace".to_owned()),
+                                        ),
                                 ),
                         )
                         .child(
@@ -653,7 +708,10 @@ impl Explorer {
                                         .child(
                                             label(t!("batch_rename.prefix").into_owned()),
                                         )
-                                        .child(field(&state.inputs.prefix, window, cx)),
+                                        .child(
+                                            field(&state.inputs.prefix, window, cx)
+                                                .debug_selector(|| "batch-prefix".to_owned()),
+                                        ),
                                 )
                                 .child(
                                     div()
@@ -664,7 +722,10 @@ impl Explorer {
                                         .child(
                                             label(t!("batch_rename.suffix").into_owned()),
                                         )
-                                        .child(field(&state.inputs.suffix, window, cx)),
+                                        .child(
+                                            field(&state.inputs.suffix, window, cx)
+                                                .debug_selector(|| "batch-suffix".to_owned()),
+                                        ),
                                 ),
                         )
                         .child(
@@ -892,6 +953,11 @@ impl Explorer {
                                             if state.checking {
                                                 t!("batch_rename.checking")
                                                     .into_owned()
+                                            } else if state.check_failed {
+                                                // What the list shows stands in: the
+                                                // folders themselves weren't reached.
+                                                t!("batch_rename.check_unavailable")
+                                                    .into_owned()
                                             } else {
                                                 t!("batch_rename.checked").into_owned()
                                             },
@@ -954,15 +1020,25 @@ impl Explorer {
                 GlobalProblem::Numbers => t!("batch_rename.error_numbers").into_owned(),
             };
         }
+        if checking {
+            return t!("batch_rename.checking").into_owned();
+        }
         if preview.blocked > 0 {
+            // What the rules can't rename is left out of the applying, not held back by it:
+            // what goes on and what is left are said together.
+            if preview.changed > 0 {
+                return t!(
+                    "batch_rename.summary_will_skip",
+                    changed = preview.changed,
+                    skipped = preview.blocked
+                )
+                .into_owned();
+            }
             return t!(
                 "batch_rename.summary_blocked",
                 blocked = preview.blocked
             )
             .into_owned();
-        }
-        if checking {
-            return t!("batch_rename.checking").into_owned();
         }
         if preview.changed == 0 {
             return t!("batch_rename.summary_no_changes").into_owned();

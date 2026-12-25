@@ -305,6 +305,7 @@ pub struct BatchRow {
 
 impl BatchPreview {
     /// Whether it can be run: nothing blocked, nothing asked, and something to do.
+    #[cfg(test)]
     pub fn can_apply(&self) -> bool {
         self.blocked == 0 && self.global_problem.is_none() && self.changed > 0
     }
@@ -519,6 +520,58 @@ pub fn rules_preview(
         changed,
         blocked,
         global_problem: global,
+    }
+}
+
+/// The rules' rename of a selection: the rules and what they are about. Before it is run, the
+/// names are looked at against what the folders themselves hold: a name something the list
+/// doesn't show occupies is looked at and the rules' names given over what the folders hold,
+/// and whatever comes out a problem is left out, as the dialog's apply does.
+#[derive(Clone, Debug)]
+pub struct RulesRenaming {
+    snapshot: BatchSnapshot,
+    rules: RuleState,
+}
+
+impl RulesRenaming {
+    pub(super) fn new(snapshot: BatchSnapshot, rules: RuleState) -> Self {
+        Self { snapshot, rules }
+    }
+
+    pub(super) fn snapshot(&self) -> &BatchSnapshot {
+        &self.snapshot
+    }
+
+    /// What the rules' `renames` (an item's path, and the name it is given) give once the
+    /// folders themselves are listed: `None` when nothing they want is occupied by what the
+    /// list doesn't show, and where a folder can't be listed (a server, a phone, an archive).
+    /// Background thread.
+    pub(super) fn preview_around_unlisted(
+        &self,
+        fs: &dyn Fs,
+        renames: &[(PathBuf, String)],
+    ) -> Option<BatchPreview> {
+        // Not on a server, a phone or in an archive, where each look is a request of its own.
+        if self.snapshot.folders().iter().any(|folder| off_disk(folder)) {
+            return None;
+        }
+        // An item's own name counts as held, as the rename frees it: the looks are by it, not
+        // by the name's case.
+        let own: HashSet<(&Path, String)> = self
+            .snapshot
+            .items()
+            .iter()
+            .map(|item| (item.path.as_path(), item.leaf.to_lowercase()))
+            .collect();
+        let clash = renames.iter().any(|(path, name)| {
+            !own.contains(&(path.as_path(), name.to_lowercase()))
+                && fs.stat(&path.with_file_name(name)).is_ok()
+        });
+        if !clash {
+            return None;
+        }
+        let taken = BatchSnapshot::disk_names(fs, &self.snapshot)?;
+        Some(rules_preview(&self.snapshot, &self.rules, &taken))
     }
 }
 
@@ -886,5 +939,83 @@ mod tests {
         );
         assert_eq!(preview.rows[0].new_leaf, "new (1).dat");
         assert_eq!(preview.rows[1].new_leaf, "new (3).dat");
+    }
+
+    /// What a folder holds that the list leaves out is looked at before the rules' rename runs:
+    /// the one that would take it is left out, and nothing is forced on.
+    #[test]
+    fn the_rules_are_checked_against_the_folder_itself() {
+        let fs = FakeFs::new();
+        let folder = std::env::temp_dir().join("arke-rules-check");
+        fs.insert_dir(
+            &folder,
+            vec![
+                Entry::new("a.dat", EntryKind::File, 1, None, 0),
+                Entry::new("b.dat", EntryKind::File, 1, None, 0),
+                Entry::new("c.dat", EntryKind::File, 1, None, 0),
+                Entry::new("p.a.dat", EntryKind::File, 1, None, 0),
+                Entry::new("p.b.dat", EntryKind::File, 1, None, 0),
+            ],
+        );
+        // The list has no p.b.dat: only what it shows is what the rules are given at first.
+        let list = ["a.dat", "b.dat", "c.dat", "p.a.dat"];
+        let entries: Vec<Entry> = list
+            .into_iter()
+            .map(|n| Entry::new(n, EntryKind::File, 1, None, 0))
+            .collect();
+        let selected: Vec<Arc<str>> =
+            ["a.dat", "b.dat", "c.dat"].into_iter().map(Arc::from).collect();
+        let snapshot = BatchSnapshot::new(&folder, &selected, &entries, None);
+        let mut rules = RuleState::for_dialog();
+        rules.prefix = "p".to_owned();
+        let known = snapshot.unselected_names_from(list.into_iter().map(Arc::from));
+        let items = rules_preview(&snapshot, &rules, &known).renames(&snapshot);
+        assert_eq!(items.len(), 2, "p.a.dat is in the list; p.b.dat isn't looked at");
+
+        let check = RulesRenaming::new(snapshot.clone(), rules.clone());
+        let now = check
+            .preview_around_unlisted(&fs, &items)
+            .expect("p.b.dat is held on the disk");
+        assert_eq!(
+            now.rows
+                .iter()
+                .map(|row| (row.new_leaf.clone(), row.problem))
+                .collect::<Vec<_>>(),
+            [
+                ("p.a.dat".to_owned(), Some(RowProblem::Taken)),
+                ("p.b.dat".to_owned(), Some(RowProblem::Taken)),
+                ("p.c.dat".to_owned(), None),
+            ]
+        );
+        assert_eq!(
+            now.renames(check.snapshot()),
+            [(folder.join("c.dat"), "p.c.dat".to_owned())]
+        );
+
+        // Where nothing the list leaves out is in the way, the re-look changes nothing.
+        let plain = std::env::temp_dir().join("arke-rules-plain");
+        fs.insert_dir(
+            &plain,
+            vec![
+                Entry::new("a.dat", EntryKind::File, 1, None, 0),
+                Entry::new("b.dat", EntryKind::File, 1, None, 0),
+            ],
+        );
+        let list = ["a.dat", "b.dat"];
+        let entries: Vec<Entry> = list
+            .into_iter()
+            .map(|n| Entry::new(n, EntryKind::File, 1, None, 0))
+            .collect();
+        let selected: Vec<Arc<str>> =
+            ["a.dat", "b.dat"].into_iter().map(Arc::from).collect();
+        let snapshot = BatchSnapshot::new(&plain, &selected, &entries, None);
+        let items = rules_preview(
+            &snapshot,
+            &rules,
+            &snapshot.unselected_names_from(list.into_iter().map(Arc::from)),
+        )
+        .renames(&snapshot);
+        let check = RulesRenaming::new(snapshot, rules);
+        assert!(check.preview_around_unlisted(&fs, &items).is_none());
     }
 }

@@ -6802,6 +6802,10 @@ batch_rename.summary_will_and_unchanged:
   en: "Renaming %{changed} items · %{unchanged} unchanged"
   zh-TW: 將重新命名 %{changed} 項 · %{unchanged} 項不變
   zh-CN: 将重命名 %{changed} 项 · %{unchanged} 项不变
+batch_rename.summary_will_skip:
+  en: "Renaming %{changed} items · %{skipped} left alone"
+  zh-TW: 將重新命名 %{changed} 項 · 略過 %{skipped} 項
+  zh-CN: 将重命名 %{changed} 项 · 跳过 %{skipped} 项
 batch_rename.summary_blocked:
   en: "%{blocked} items can't be renamed"
   zh-TW: 有 %{blocked} 項無法重新命名
@@ -6818,6 +6822,10 @@ batch_rename.checked:
   en: Checked the folders for hidden items
   zh-TW: 已核對資料夾中的隱藏項目
   zh-CN: 已核对文件夹中的隐藏项
+batch_rename.check_unavailable:
+  en: "The folders couldn't be checked; what the list shows stands in"
+  zh-TW: 無法核對資料夾，先按清單顯示的名稱
+  zh-CN: 无法核对文件夹，暂按列表显示的名称
 batch_rename.apply:
   en: Rename
   zh-TW: 重新命名
@@ -6826,6 +6834,10 @@ batch_rename.apply_count:
   en: "Rename %{count} items"
   zh-TW: 重新命名 %{count} 項
   zh-CN: 重命名 %{count} 项
+batch_rename.apply_count_skip:
+  en: "Rename %{count} items · %{skipped} left alone"
+  zh-TW: 重新命名 %{count} 項 · 略過 %{skipped} 項
+  zh-CN: 重命名 %{count} 项 · 跳过 %{skipped} 项
 batch_rename.unified_note:
   en: Extensions are kept. When several items share an extension they are numbered; numbers already in the folder are passed over.
   zh-TW: 擴展名會保留。多個項目同為一個擴展名時會自動編號，資料夾中已佔用的編號會自動跳過。

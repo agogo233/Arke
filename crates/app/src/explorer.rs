@@ -1287,6 +1287,9 @@ pub(crate) struct Explorer {
     /// A rename of several in its own dialog: what it is showing, and the question it asks
     /// (`explorer/batch_rename.rs` keeps it).
     pub(crate) batch_rename: Option<batch_rename::BatchDialog>,
+    /// The look at the boxes' text the typing asked for, stood still when a newer one comes
+    /// (`explorer/batch_rename.rs`): the look asked for by it stands only while nothing newer.
+    pub(crate) batch_preview_gen: u64,
     /// Items a recycle left because they are too big for the Recycle Bin (or, off Windows, have
     /// no trash where they are), waiting to be asked about with why (the dialog needs a Window;
     /// asked during render, once no other dialog is open).
@@ -1737,6 +1740,7 @@ impl Explorer {
             renders: 0,
             confirm_dialog: confirm::ConfirmDialog::new(),
             batch_rename: None,
+            batch_preview_gen: 0,
             too_big_ask: None,
             redirect_ask: None,
             admin_ask: None,
