@@ -630,7 +630,7 @@ impl OpFollowUp {
     /// This follow-up of `op` and `op` itself, with the items of a rename of several named around
     /// what the list doesn't show (the one-name form's own numbering, or the rules' names looked
     /// at against what the folders hold). Background thread.
-    fn around_unlisted(mut self, op: FileOp, fs: &dyn arke_core::Fs) -> (Self, FileOp) {
+    fn around_unlisted(mut self, mut op: FileOp, fs: &dyn arke_core::Fs) -> (Self, FileOp) {
         let FileOp::RenameMany { items } = &op else {
             return (self, op);
         };

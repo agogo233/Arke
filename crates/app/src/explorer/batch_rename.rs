@@ -339,14 +339,14 @@ impl Explorer {
 
     /// The boxes' text is let stand `BATCH_PREVIEW_SETTLE` before what it gives is looked at
     /// again: every stroke asks for the look, and only the last of them is the one that gives
-    /// it. `gen` is what a look that was asked for is to be told off by.
+    /// it. What a look was asked for is what a newer one is told off by.
     fn schedule_batch_preview(&mut self, cx: &mut Context<Self>) {
         self.batch_preview_gen = self.batch_preview_gen.wrapping_add(1);
-        let gen = self.batch_preview_gen;
+        let generation = self.batch_preview_gen;
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(BATCH_PREVIEW_SETTLE).await;
             let _ = this.update(cx, |this, cx| {
-                if this.batch_preview_gen == gen {
+                if this.batch_preview_gen == generation {
                     this.recompute_batch_preview(cx);
                 }
             });
