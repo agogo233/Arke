@@ -350,7 +350,8 @@ impl Explorer {
                     this.recompute_batch_preview(cx);
                 }
             });
-        });
+        })
+        .detach();
     }
 
     /// The look the typing asked for is stood still: it is not looked at on its own.
