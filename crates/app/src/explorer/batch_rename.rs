@@ -16,7 +16,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use gpui::{
-    ClickEvent, Context, Entity, FocusHandle, KeyBinding, Subscription, Window, actions,
+    ClickEvent, Context, Entity, FocusHandle, Focusable, KeyBinding, Subscription, Window, actions,
     anchored, deferred, div, point, prelude::*, px,
 };
 use rust_i18n::t;
@@ -454,35 +454,35 @@ impl Explorer {
             // its way another isn't started.
             dialog.checking = !dialog.checked;
             if !dialog.checked && dialog.check_gen == 0 {
-                let gen = dialog.check_gen.saturating_add(1);
-                dialog.check_gen = gen;
+                let generation = dialog.check_gen.saturating_add(1);
+                dialog.check_gen = generation;
                 let snapshot = dialog.snapshot.clone();
                 drop(dialog);
-                self.start_batch_check(gen, snapshot);
+                self.start_batch_check(generation, snapshot);
             }
         }
         cx.notify();
     }
 
-    fn start_batch_check(&mut self, gen: u64, snapshot: BatchSnapshot) {
+    fn start_batch_check(&mut self, generation: u64, snapshot: BatchSnapshot) {
         let fs = Arc::clone(&self.services.fs);
         let tx = self.events_tx.clone();
         spawn_thread("batch-check", move || {
             let names = BatchSnapshot::disk_names(&*fs, &snapshot);
-            deliver(&tx, AppEvent::BatchCheck { gen, names });
+            deliver(&tx, AppEvent::BatchCheck { generation, names });
         });
     }
 
     pub(super) fn handle_batch_check(
         &mut self,
-        gen: u64,
+        generation: u64,
         names: Option<Vec<HashSet<String>>>,
         cx: &mut Context<Self>,
     ) {
         let Some(dialog) = self.batch_rename.as_mut() else {
             return;
         };
-        if gen != dialog.check_gen || dialog.tab.is_unified() || dialog.checked {
+        if generation != dialog.check_gen || dialog.tab.is_unified() || dialog.checked {
             return;
         }
         dialog.checking = false;
@@ -571,7 +571,7 @@ impl Explorer {
                 )
                 .into_any_element()
         } else {
-            let case_button = |mode: CaseMode, id: &str, text: String| {
+            let case_button = |mode: CaseMode, id: &'static str, text: String| {
                 Button::new(id, text)
                     .variant(if state.rules.case_mode == mode {
                         ButtonVariant::Primary
@@ -782,9 +782,9 @@ impl Explorer {
                 t!("batch_rename.unchanged").into_owned()
             };
             let shown_new = if row.changed {
-                row.new_name.as_ref()
+                row.new_name.to_string()
             } else {
-                row.old_name.as_ref()
+                row.old_name.to_string()
             };
             preview_list = preview_list.child(
                 div()
@@ -802,7 +802,7 @@ impl Explorer {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .child(row.old_name.as_ref()),
+                            .child(row.old_name.to_string()),
                     )
                     .child("→")
                     .child(

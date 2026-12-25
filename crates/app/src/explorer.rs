@@ -564,7 +564,7 @@ pub(crate) enum AppEvent {
     /// What the batch rename's check of the folders it is in found: the names the folders hold
     /// (lowercase, per folder), and the generation of the check that looked for them.
     BatchCheck {
-        gen: u64,
+        generation: u64,
         names: Option<Vec<std::collections::HashSet<String>>>,
     },
     /// Go to the item's folder and select it ("Open file location" on a shortcut).

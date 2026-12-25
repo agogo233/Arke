@@ -3476,7 +3476,7 @@ impl Explorer {
             }
             Vec::new()
         } else {
-            let select = preview
+            let select: Vec<Arc<str>> = preview
                 .rows
                 .iter()
                 .filter(|row| row.changed && row.problem.is_none())

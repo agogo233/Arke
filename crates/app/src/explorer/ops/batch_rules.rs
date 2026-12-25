@@ -360,7 +360,7 @@ pub fn unified_preview(
             .map(|i| (i.row.clone(), i.ext.clone(), i.is_dir)),
     );
     let names = batch.names_with_unselected(taken);
-    let rows = snapshot
+    let rows: Vec<BatchRow> = snapshot
         .items()
         .iter()
         .enumerate()
@@ -405,7 +405,7 @@ pub fn rules_preview(
     unselected: &[HashSet<String>],
 ) -> BatchPreview {
     let (start, step, width, global) = number_of(rules);
-    let has_token = rules.prefix.contains('{n}') || rules.suffix.contains('{n}');
+    let has_token = rules.prefix.contains("{n}") || rules.suffix.contains("{n}");
     let items = snapshot.items();
     let mut rows: Vec<BatchRow> = items
         .iter()
@@ -440,8 +440,8 @@ pub fn rules_preview(
                     let n = format!("{n:0>width$}", width = width as usize);
                     let (prefix, suffix) = if has_token {
                         (
-                            rules.prefix.replace('{n}', &n),
-                            rules.suffix.replace('{n}', &n),
+                            rules.prefix.replace("{n}", &n),
+                            rules.suffix.replace("{n}", &n),
                         )
                     } else {
                         (
@@ -581,7 +581,7 @@ fn find_replace_case_insensitive(name: &str, find: &str, replace: &str) -> Strin
     let mut last = 0;
     let mut ix = 0;
     while ix + find_lower.len() <= lowered.len() {
-        if lowered[ix..ix + find_lower.len()] == find_lower.as_slice() {
+        if &lowered[ix..ix + find_lower.len()] == find_lower.as_slice() {
             let end = where_ended[ix + find_lower.len() - 1];
             out.push_str(&name[last..where_started[ix]]);
             out.push_str(replace);
