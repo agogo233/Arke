@@ -140,10 +140,10 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(root) = self.rename_root() else {
+        let Some(root) = self.rename_root(None) else {
             return;
         };
-        let Some(view) = self.rename_rows() else {
+        let Some(view) = self.rename_rows(None) else {
             return;
         };
         let snapshot = BatchSnapshot::new(&root, &selected, &view, Some(&cursor));
@@ -421,7 +421,7 @@ impl Explorer {
     /// What the folders are taken to hold, from what the list shows: the list's names, per
     /// folder, until the folders themselves are looked at.
     fn loaded_known_names(&mut self, snapshot: &BatchSnapshot) -> Vec<HashSet<String>> {
-        let view = self.rename_rows();
+        let view = self.rename_rows(None);
         let mut loaded: Vec<Arc<str>> = Vec::new();
         if self.search.mode {
             if let Some(view) = view {

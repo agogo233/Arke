@@ -3774,7 +3774,7 @@ impl Explorer {
             ..Default::default()
         };
         if unified {
-            let Some(dir) = self.rename_root() else {
+            let Some(dir) = self.rename_root(None) else {
                 return follow;
             };
             let edited_is_file = snapshot
