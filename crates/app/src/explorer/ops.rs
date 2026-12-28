@@ -13,7 +13,6 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
 
 use arke_core::Selection;
 use arke_core::archive_path::{holding_file, in_archive};

@@ -44,10 +44,6 @@ pub(super) mod toasts;
 
 pub(crate) use photo_scrubber::ScrubberState;
 
-/// Above this many selected items their totals aren't computed (total size, the preview's
-/// summary): only the count is shown
-pub(super) const SIZE_SUM_MAX: usize = 5_000;
-
 /// Tint for a row: a manual tag on this path first, then the first enabled matching rule
 /// (`arke_core::color_rule`). `None` when neither applies, so the caller falls back to its
 /// baseline (hidden dimming, plain text). A tag is independent of the rules' master switch.

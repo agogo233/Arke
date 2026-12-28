@@ -527,7 +527,7 @@ impl Explorer {
         }
         self.renaming = None;
         // As when a name is committed (#565).
-        if !self.confirm_dialog.is_open() {
+        if !self.asking() {
             window.focus(&self.list_focus, cx);
         }
         cx.notify();

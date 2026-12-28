@@ -2338,7 +2338,7 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
-    use super::file::{parse_noting, parse_settings, save, switch, to_file};
+    use super::file::{decode, parse_noting, parse_settings, save, switch, to_file};
     use super::migrate::MIGRATIONS;
     use super::*;
 

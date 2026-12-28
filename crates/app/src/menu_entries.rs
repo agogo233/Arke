@@ -379,7 +379,7 @@ menu_entries! {
             C::CopyRelativePath => row("copy_rel"),
         }
         entry("copy_name", Icon::CopyPath, &["menu.copy_file_name"]) => {
-            C::CopyName => row("copy_name"),
+            C::CopyName => plain(),
         }
         entry("reveal", Icon::Explorer, &[REVEAL]) => {
             C::RevealInExplorer => row("reveal").local(),
