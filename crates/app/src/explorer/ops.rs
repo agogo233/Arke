@@ -1979,7 +1979,6 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         self.delete(true, window, cx);
-heirs
     }
 
     pub(super) fn delete_permanently(

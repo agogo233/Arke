@@ -20,7 +20,6 @@ use gpui::{
     ClickEvent, Context, Entity, FocusHandle, Focusable, KeyBinding, Subscription, Window, actions,
     anchored, deferred, div, point, prelude::*, px,
 };
-use rust_i18n::t;
 
 use arke_core::path::{NAME_MAX, split_hidden_extension, NameError};
 use arke_core::tree;
