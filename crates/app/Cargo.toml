@@ -94,6 +94,8 @@ features = [
     # The HKEY field in SHELLEXECUTEINFOW, and the folder handler registration (folder_handler.rs)
     "Win32_System_Registry",
     "Win32_System_RemoteDesktop",
+    # The keys held as a folder was opened (folder_com.rs)
+    "Win32_System_SystemServices",
     "Win32_System_Threading",
     "Win32_System_Time",
     "Win32_System_Variant",

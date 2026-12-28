@@ -394,9 +394,13 @@ impl Remotes {
         let target = url.path.as_str();
         let server = self.ftp_server(url);
         if server.uploads_direct() {
-            return self.ftp_run(url, false, &cancel, |s| {
+            let stored = self.ftp_run(url, false, &cancel, |s| {
                 s.store(target, reader, &cancel, &mut |n| sink.add_bytes(n))
             });
+            if matches!(stored, Err(RemoteError::Incomplete)) {
+                self.discard_ftp_file(url, target);
+            }
+            return stored;
         }
         let temp = ftp::temp_path(target);
         let stored = self.ftp_run(url, false, &cancel, |s| {
@@ -431,7 +435,11 @@ impl Remotes {
 
     /// The phones and other portable devices connected now.
     pub fn portable_devices(&self) -> RemoteResult<Vec<Device>> {
-        self.portable.devices()
+        let mut devices = self.portable.devices()?;
+        for device in devices.iter_mut().filter(|device| device.name.is_empty()) {
+            device.name = rust_i18n::t!("remote.phone").into_owned();
+        }
+        Ok(devices)
     }
 
     /// The small picture a phone has of one of its photos or videos (#1009), without downloading

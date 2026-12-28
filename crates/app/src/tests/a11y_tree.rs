@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
+use super::kit::press;
 use super::*;
 
 /// Roles a screen reader user moves to and acts on: each needs a name.
@@ -924,20 +925,6 @@ fn settings_now(cx: &mut VisualTestContext) -> crate::settings::Settings {
     })
 }
 
-/// Presses and releases `key`, as a person does: GPUI presses the focused control on the release
-/// of Space or Enter, which `simulate_keystrokes` doesn't send.
-fn press(cx: &mut VisualTestContext, key: &'static str) {
-    cx.simulate_keystrokes(key);
-    let keystroke = gpui::Keystroke::parse(key).unwrap();
-    cx.update(|window, cx| {
-        window.dispatch_event(
-            gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
-            cx,
-        );
-    });
-    cx.run_until_parked();
-}
-
 /// Opens Settings on the category `down` steps below the first, with the focus on the categories.
 fn settings_at(cx: &mut VisualTestContext, down: usize) {
     cx.dispatch_action(crate::workspace::OpenSettings);
@@ -1647,9 +1634,11 @@ fn whats_new_versions_open_from_the_keyboard(cx: &mut TestAppContext) {
     });
     let t = tree(cx);
     let title = format!(" · {}", t!("whats_new.title"));
+    // One from before 0.15, whose notes are a single list: later ones are by area.
     let folded = nodes(&t)
         .find(|n| {
             role(n) == "Button"
+                && label(n).starts_with("0.14.2")
                 && label(n).contains(&title)
                 && n["aria"]["expanded"] == Value::Bool(false)
         })
