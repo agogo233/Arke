@@ -60,10 +60,8 @@ impl Stores {
     /// Whether programs run as administrator reach this Arke, for Settings (`machine_class`,
     /// #451).
     pub(crate) const ADMIN_PROGRAMS: Self = Self(1 << 13);
-    /// The manual color tags on paths (`PathColorStore`).
-    pub(crate) const PATH_COLORS: Self = Self(1 << 14);
     /// Folder sizes shown that went out of date (`SizesOutdated`, #1349).
-    pub(crate) const SIZES: Self = Self(1 << 18);
+    pub(crate) const SIZES: Self = Self(1 << 14);
     /// Whether the Recycle Bin holds anything (`BinHeld`, #2213).
     pub(crate) const BIN: Self = Self(1 << 15);
     /// What kind of drive each is, its own icon and whether it is locked (`DriveLooks`, #2421).
@@ -71,6 +69,9 @@ impl Stores {
 
     /// What has which tags, and the tag being put on items (`TagStore`, #312).
     pub(crate) const TAGS: Self = Self(1 << 17);
+    /// The manual color tags on paths (`PathColorStore`), added after the others so their bits
+    /// stay put.
+    pub(crate) const PATH_COLORS: Self = Self(1 << 18);
 
     const fn has(self, part: Self) -> bool {
         self.0 & part.0 == part.0
