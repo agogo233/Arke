@@ -182,9 +182,10 @@ fn all_hits_selected_first_thing_are_renamed(cx: &mut TestAppContext) {
     view.update(cx, |v, _| v.search.cursor = None);
     cx.simulate_keystrokes("ctrl-a f2");
     view.update(cx, |v, _| {
-        let renaming = v.renaming.as_ref().expect("the box is open");
-        assert_eq!(&*renaming.name, ONE);
-        assert_eq!(renaming.batch.len(), 3);
+        assert!(v.renaming.is_none(), "the single-item box is not the one opened");
+        let dialog = v.batch_rename.as_ref().expect("the batch dialog is open");
+        assert_eq!(dialog.snapshot.cursor_row().as_deref(), Some(ONE));
+        assert_eq!(dialog.snapshot.items().len(), 3);
     });
 }
 

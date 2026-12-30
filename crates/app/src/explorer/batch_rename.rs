@@ -377,9 +377,18 @@ impl Explorer {
         let changed = self.batch_rename.as_mut().is_some_and(|dialog| {
             let changed = dialog.tab != tab;
             dialog.tab = tab;
+            if changed {
+                // A look started for the rules' tab is no longer wanted when it is left, and
+                // coming back to it looks at the folders again, fresh, even after one failed.
+                dialog.checked = false;
+                dialog.check_failed = false;
+                dialog.checking = false;
+                dialog.check_gen = 0;
+            }
             changed
         });
         if changed {
+            self.batch_check_gen = self.batch_check_gen.wrapping_add(1);
             self.recompute_batch_preview(cx);
         }
     }
@@ -490,10 +499,15 @@ impl Explorer {
             // its way another isn't started.
             dialog.checking = !dialog.checked;
             if !dialog.checked && dialog.check_gen == 0 {
-                let generation = dialog.check_gen.saturating_add(1);
-                dialog.check_gen = generation;
                 let snapshot = dialog.snapshot.clone();
                 drop(dialog);
+                // The pane's own counter never reuses a generation: an answer for a dialog
+                // already closed cannot pass for this one's.
+                self.batch_check_gen = self.batch_check_gen.wrapping_add(1);
+                let generation = self.batch_check_gen;
+                if let Some(dialog) = self.batch_rename.as_mut() {
+                    dialog.check_gen = generation;
+                }
                 self.start_batch_check(generation, snapshot);
             }
         }
@@ -519,6 +533,20 @@ impl Explorer {
             return;
         };
         if generation != dialog.check_gen || dialog.tab.is_unified() || dialog.checked {
+            return;
+        }
+        if names
+            .as_ref()
+            .is_some_and(|names| names.len() != dialog.snapshot.folders().len())
+        {
+            // A stale answer for another selection (or another dialog): never let it stand in
+            // for the folders this one is about. It counts as an unavailable check, not as a
+            // reason to spin forever.
+            dialog.checking = false;
+            dialog.checked = true;
+            dialog.check_failed = true;
+            dialog.check_gen = 0;
+            cx.notify();
             return;
         }
         dialog.checking = false;

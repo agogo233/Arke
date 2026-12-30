@@ -177,9 +177,6 @@ impl Explorer {
         // One being renamed next, in a folder that just was.
         if let Some(renaming) = self.renaming.as_mut() {
             renaming.name = name_now(&renaming.name);
-            for name in &mut renaming.batch {
-                *name = name_now(name);
-            }
         }
         self.pc_results_listed();
         cx.notify();

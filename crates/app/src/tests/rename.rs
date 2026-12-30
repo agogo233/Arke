@@ -73,8 +73,8 @@ fn inline_rename_validates_names(cx: &mut TestAppContext) {
     );
 }
 
-/// #2837: with everything selected before any item was gone to, F2 opens the box on the first one
-/// and Enter renames them all.
+/// #2837: with everything selected before any item was gone to, F2 opens the batch dialog on the
+/// first one and Enter renames them all.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn everything_selected_first_thing_is_renamed(cx: &mut TestAppContext) {
@@ -97,9 +97,13 @@ fn everything_selected_first_thing_is_renamed(cx: &mut TestAppContext) {
     });
     cx.simulate_keystrokes("f2");
     view.update(cx, |v, _| {
-        let renaming = v.renaming.as_ref().expect("the box is open");
-        assert_eq!(&*renaming.name, "a.jpg");
-        assert_eq!(renaming.batch.len(), 3);
+        assert!(v.renaming.is_none(), "the single-item box is not the one opened");
+        let dialog = v.batch_rename.as_ref().expect("the batch dialog is open");
+        assert_eq!(
+            dialog.snapshot.cursor_row().as_deref(),
+            Some("a.jpg")
+        );
+        assert_eq!(dialog.snapshot.items().len(), 3);
     });
     cx.simulate_input("trip");
     cx.simulate_keystrokes("enter");

@@ -4,7 +4,6 @@
 
 //! Renaming in the list: the box, what it sends, and bringing it back when a name is refused.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -12,7 +11,7 @@ use arke_core::failure::FailReason;
 use arke_core::path::NameError;
 use gpui::{AppContext, Context, Entity, Focusable, ScrollStrategy, Subscription, Window};
 
-use super::{BatchRename, OpFollowUp, RenameFile, RenameNext, RenamePrev};
+use super::{OpFollowUp, RenameFile, RenameNext, RenamePrev};
 use crate::explorer::Explorer;
 use crate::shell::{FileOp, OpOutcome, ShellError, Undo};
 use crate::text_input::{InputEvent, TextInput};
@@ -40,8 +39,6 @@ pub(crate) struct RenameAgain {
     text: String,
     /// The name that asks for, with the extension.
     pub(super) wanted: String,
-    /// A rename of several items: all of them, in display order, as in [`Renaming::batch`].
-    batch: Vec<Arc<str>>,
     /// What the rename left selected. The box only comes back while the selection is still
     /// this: another item picked meanwhile means the user went on to something else.
     pub(super) selected: Vec<Arc<str>>,
@@ -62,17 +59,10 @@ impl Explorer {
         wanted: &str,
         select: Vec<Arc<str>>,
     ) -> OpFollowUp {
-        let batch = if renaming.batch.len() > 1 {
-            renaming.batch.clone()
-        } else {
-            Vec::new()
-        };
-        let selected = if !self.search.mode {
-            select.clone()
-        } else if batch.is_empty() {
+        let selected = if self.search.mode {
             vec![Arc::clone(&renaming.name)]
         } else {
-            batch.clone()
+            select.clone()
         };
         OpFollowUp {
             dest: self.current_path().map(Path::to_path_buf),
@@ -80,7 +70,6 @@ impl Explorer {
                 name: Arc::clone(&renaming.name),
                 text,
                 wanted: wanted.to_owned(),
-                batch,
                 selected,
                 in_search: self.search.mode,
                 level: renaming.level.clone(),
@@ -133,9 +122,6 @@ pub(crate) struct Renaming {
     /// not in the list.
     pub(crate) level: Option<PathBuf>,
     pub(crate) input: Entity<TextInput>,
-    /// Multi-item rename: all selected items in display order, including the one being edited.
-    /// Empty for a single item.
-    pub(crate) batch: Vec<Arc<str>>,
     /// Why the typed name can't be used, shown right under the box like Explorer's balloon.
     /// Set while typing for problems more typing can't fix, and by Enter for everything else.
     pub(crate) problem: Option<NameError>,
@@ -200,7 +186,7 @@ impl Explorer {
                     let cursor = Arc::clone(&name);
                     self.open_batch_rename(batch, cursor, window, cx);
                 } else {
-                    self.start_rename_of(name, Vec::new(), window, cx);
+                    self.start_rename(name, window, cx);
                 }
             }
             return;
@@ -246,21 +232,7 @@ impl Explorer {
             let cursor = Arc::clone(&name);
             self.open_batch_rename(batch, cursor, window, cx);
         } else {
-            self.start_rename_of(name, Vec::new(), window, cx);
-        }
-    }
-
-    /// Starts renaming the item `name`, and with it the ones of `batch` when there are several.
-    fn start_rename_of(
-        &mut self,
-        name: Arc<str>,
-        batch: Vec<Arc<str>>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.start_rename(name, window, cx);
-        if let Some(renaming) = self.renaming.as_mut() {
-            renaming.batch = batch;
+            self.start_rename(name, window, cx);
         }
     }
 
@@ -375,7 +347,6 @@ impl Explorer {
             name,
             level,
             input,
-            batch: Vec::new(),
             problem: None,
             fresh,
             hidden_ext,
@@ -457,7 +428,7 @@ impl Explorer {
     /// Tab and Shift+Tab in the rename box: commits this name and starts renaming the item after
     /// (before) it in the list, in the order shown. At the last (first) item it only commits, and
     /// when the name is refused (a problem under the box, or the extension question) it stays
-    /// here. A multi-item rename names all its items at once, so it only commits.
+    /// here.
     pub(in crate::explorer) fn rename_next(
         &mut self,
         _: &RenameNext,
@@ -481,11 +452,7 @@ impl Explorer {
             return;
         };
         let (name, level) = (Arc::clone(&renaming.name), renaming.level.clone());
-        let next = if renaming.batch.len() > 1 {
-            None
-        } else {
-            self.neighbor_in_view(&name, level.as_deref(), forward)
-        };
+        let next = self.neighbor_in_view(&name, level.as_deref(), forward);
         let committed = self.leave_rename(next.is_some(), window, cx);
         if committed && let Some(next) = next {
             self.start_rename_as(next, false, level, window, cx);
@@ -575,9 +542,7 @@ impl Explorer {
         let entry = self
             .rename_rows(renaming.level.as_deref())
             .and_then(|v| v.iter().find(|e| e.name == renaming.name).cloned());
-        if renaming.batch.len() <= 1
-            && let Some(shown) = entry.as_ref().and_then(|e| e.shown.clone())
-        {
+        if let Some(shown) = entry.as_ref().and_then(|e| e.shown.clone()) {
             focus_list(window, cx);
             if !new_name.is_empty() && new_name != *shown {
                 self.rename_shown(Arc::clone(&renaming.name), new_name, cx);
@@ -605,10 +570,6 @@ impl Explorer {
         let Some(dir) = self.rename_root(renaming.level.as_deref()) else {
             return false;
         };
-        if renaming.batch.len() > 1 {
-            self.commit_batch_rename(&dir, &renaming, &new_name, visible, cx);
-            return true;
-        }
         // The renamed row keeps its place in the tree.
         let new_name_arc =
             arke_core::tree::join(arke_core::tree::parent(&renaming.name), &new_name);
@@ -691,80 +652,6 @@ impl Explorer {
         }
     }
 
-    /// Multi-item rename like Explorer: the typed name minus extension becomes the stem, and the
-    /// items keep their own extensions, named in display order as `ops/batch_names.rs` says. Runs
-    /// as one operation with a single undo.
-    fn commit_batch_rename(
-        &mut self,
-        dir: &Path,
-        renaming: &Renaming,
-        typed: &str,
-        visible: String,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(view) = self.rename_rows(None) else {
-            return;
-        };
-        let batch: HashSet<&Arc<str>> = renaming.batch.iter().collect();
-        let entries: std::collections::HashMap<&Arc<str>, &arke_core::Entry> = view
-            .iter()
-            .filter(|e| batch.contains(&e.name))
-            .map(|e| (&e.name, e))
-            .collect();
-        let edited_is_file = entries
-            .get(&renaming.name)
-            .is_some_and(|e| !e.is_dir_like());
-        let stem = if edited_is_file {
-            Path::new(typed)
-                .file_stem()
-                .map_or_else(|| typed.to_owned(), |s| s.to_string_lossy().into_owned())
-        } else {
-            typed.to_owned()
-        };
-        let picked = renaming.batch.iter().filter_map(|name| {
-            let is_dir = entries.get(name)?.is_dir_like();
-            let ext = (!is_dir)
-                .then(|| Path::new(&**name).extension())
-                .flatten()
-                .map_or_default(|e| format!(".{}", e.to_string_lossy()));
-            Some((Arc::clone(name), ext, is_dir))
-        });
-        let batch = BatchRename::new(dir, stem, picked);
-        let names = if self.search.mode {
-            // What else is in the hits' folders is looked at before anything is renamed.
-            batch.names_among(view.iter().map(|e| &*e.name))
-        } else {
-            // What a filter leaves out of the view is in the way too; items in expanded folders
-            // are only in the view.
-            let Some(model) = self.model.as_ref() else {
-                return;
-            };
-            let nested = view
-                .iter()
-                .filter(|e| arke_core::tree::parent(&e.name).is_some());
-            batch.names_among(model.entries.iter().chain(nested).map(|e| &*e.name))
-        };
-        let items = batch.renames(&names);
-        if items.is_empty() {
-            return;
-        }
-        let select = if self.search.mode {
-            let selection = &mut self.search_pick.selection;
-            selection.select_names(renaming.batch.iter().cloned());
-            selection.set_cursor_name(Some(Arc::clone(&renaming.name)));
-            Vec::new()
-        } else {
-            let select = batch.rows(&names);
-            self.selection.select_names(select.clone());
-            select
-        };
-        let follow = OpFollowUp {
-            batch: Some(Box::new(batch)),
-            ..self.rename_follow_up(renaming, visible, typed, select)
-        };
-        self.run_op(FileOp::RenameMany { items }, follow, cx);
-    }
-
     /// Starts renaming the new folder once it appears. Checked during render because moving focus
     /// needs a Window.
     pub(in crate::explorer) fn poll_pending_rename(
@@ -833,25 +720,10 @@ impl Explorer {
         let Some(renaming) = self.renaming.as_mut() else {
             return;
         };
-        renaming.batch = again.batch;
         let text = again.text;
         renaming
             .input
             .update(cx, |input, cx| input.set_text(text, cx));
-        // `start_rename` selected only the item; a batch keeps its items selected.
-        if !renaming.batch.is_empty() {
-            let batch = renaming.batch.clone();
-            if again.in_search {
-                let selection = &mut self.search_pick.selection;
-                selection.select_names(batch);
-                selection.set_cursor_name(Some(again.name));
-                return;
-            }
-            self.selection.select_names(batch);
-            self.cursor = self
-                .view()
-                .and_then(|v| v.iter().position(|e| e.name == again.name));
-        }
     }
 
     /// Whether the user is still where a refused rename left them: the list (or the notice that

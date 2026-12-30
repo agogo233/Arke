@@ -408,118 +408,153 @@ pub fn rules_preview(
     let (start, step, width, global) = number_of(rules);
     let has_token = rules.prefix.contains("{n}") || rules.suffix.contains("{n}");
     let items = snapshot.items();
-    let mut rows: Vec<BatchRow> = items
-        .iter()
-        .enumerate()
-        .map(|(ix, item)| {
-            let (problem, new_leaf) = if item.shown {
-                (Some(RowProblem::Shown), item.leaf.clone())
-            } else if item.nested {
-                (Some(RowProblem::Nested), item.leaf.clone())
-            } else {
-                let (stem, ext) = if item.is_dir {
-                    (item.leaf.clone(), String::new())
-                } else {
-                    let (stem, ext) = split_hidden_extension(&item.leaf);
-                    (stem.to_owned(), ext.to_owned())
-                };
-                let found = if rules.find.is_empty() {
-                    stem.clone()
-                } else if rules.match_case {
-                    stem.replace(&rules.find, &rules.replace)
-                } else {
-                    find_replace_case_insensitive(&stem, &rules.find, &rules.replace)
-                };
-                let cased = match rules.case_mode {
-                    CaseMode::Keep => found,
-                    CaseMode::Lower => found.to_lowercase(),
-                    CaseMode::Upper => found.to_uppercase(),
-                };
-                let mut new_stem = cased;
-                if rules.numbering {
-                    let n = start.saturating_add((ix as u64).saturating_mul(step));
-                    let n = format!("{n:0>width$}", width = width as usize);
-                    let (prefix, suffix) = if has_token {
-                        (
-                            rules.prefix.replace("{n}", &n),
-                            rules.suffix.replace("{n}", &n),
-                        )
-                    } else {
-                        (
-                            rules.prefix.clone(),
-                            format!("{} ({n})", rules.suffix),
-                        )
+    // Rows blocked in an earlier pass (a name taken or shared): they stay out of the batch and
+    // their number is not kept, so the rows after them move up into the gap. The maps are keyed
+    // by the row's index; the row itself is kept as it was, with the reason shown.
+    let mut blocked: HashMap<usize, (String, RowProblem)> = HashMap::new();
+    loop {
+        let mut number = 0u64;
+        let mut rows: Vec<BatchRow> = items
+            .iter()
+            .enumerate()
+            .map(|(ix, item)| {
+                if let Some((leaf, problem)) = blocked.get(&ix) {
+                    return BatchRow {
+                        index: ix,
+                        old_name: Arc::clone(&item.row),
+                        new_name: tree::join(tree::parent(&item.row), leaf),
+                        new_leaf: leaf.clone(),
+                        changed: false,
+                        problem: Some(*problem),
                     };
-                    new_stem = format!("{prefix}{new_stem}{suffix}");
-                } else {
-                    new_stem = format!("{}{new_stem}{}", rules.prefix, rules.suffix);
                 }
-                let new_leaf = format!("{new_stem}{ext}");
-                let problem = if new_stem.trim().is_empty() {
-                    Some(RowProblem::EmptyStem)
+                let (problem, new_leaf) = if item.shown {
+                    (Some(RowProblem::Shown), item.leaf.clone())
+                } else if item.nested {
+                    (Some(RowProblem::Nested), item.leaf.clone())
                 } else {
-                    validate_file_name(&new_leaf).err().map(RowProblem::Invalid)
+                    let (stem, ext) = if item.is_dir {
+                        (item.leaf.clone(), String::new())
+                    } else {
+                        let (stem, ext) = split_hidden_extension(&item.leaf);
+                        (stem.to_owned(), ext.to_owned())
+                    };
+                    let found = if rules.find.is_empty() {
+                        stem.clone()
+                    } else if rules.match_case {
+                        stem.replace(&rules.find, &rules.replace)
+                    } else {
+                        find_replace_case_insensitive(&stem, &rules.find, &rules.replace)
+                    };
+                    let cased = match rules.case_mode {
+                        CaseMode::Keep => found,
+                        CaseMode::Lower => found.to_lowercase(),
+                        CaseMode::Upper => found.to_uppercase(),
+                    };
+                    let mut new_stem = cased;
+                    if rules.numbering {
+                        let n = start.saturating_add(number.saturating_mul(step));
+                        let n = format!("{n:0>width$}", width = width as usize);
+                        let (prefix, suffix) = if has_token {
+                            (
+                                rules.prefix.replace("{n}", &n),
+                                rules.suffix.replace("{n}", &n),
+                            )
+                        } else {
+                            (
+                                rules.prefix.clone(),
+                                format!("{} ({n})", rules.suffix),
+                            )
+                        };
+                        new_stem = format!("{prefix}{new_stem}{suffix}");
+                    } else {
+                        new_stem = format!("{}{new_stem}{}", rules.prefix, rules.suffix);
+                    }
+                    let new_leaf = format!("{new_stem}{ext}");
+                    let problem = if new_stem.trim().is_empty() {
+                        Some(RowProblem::EmptyStem)
+                    } else {
+                        validate_file_name(&new_leaf).err().map(RowProblem::Invalid)
+                    };
+                    (problem, new_leaf)
                 };
-                (problem, new_leaf)
-            };
-            let changed = problem.is_none() && new_leaf != item.leaf;
-            BatchRow {
-                index: ix,
-                old_name: Arc::clone(&item.row),
-                new_name: tree::join(tree::parent(&item.row), &new_leaf),
-                new_leaf,
-                changed,
-                problem,
-            }
-        })
-        .collect();
+                if rules.numbering && problem.is_none() {
+                    number = number.saturating_add(1);
+                }
+                let changed = problem.is_none() && new_leaf != item.leaf;
+                BatchRow {
+                    index: ix,
+                    old_name: Arc::clone(&item.row),
+                    new_name: tree::join(tree::parent(&item.row), &new_leaf),
+                    new_leaf,
+                    changed,
+                    problem,
+                }
+            })
+            .collect();
 
-    // What is already in the folders, and what the other items of the batch are called: a name
-    // that is another's is taken until that one is renamed, and a name two come out with is
-    // two's to share.
-    let mut old_names: Vec<HashMap<String, Arc<str>>> =
-        vec![HashMap::new(); snapshot.folders().len()];
-    for item in items {
-        old_names[item.folder].insert(item.leaf.to_lowercase(), Arc::clone(&item.row));
-    }
-    for row in rows.iter_mut() {
-        if row.problem.is_some() || !row.changed {
-            continue;
+        // What is already in the folders, and what the other items of the batch are called: a name
+        // that is another's is taken until that one is renamed, and a name two come out with is
+        // two's to share.
+        let mut old_names: Vec<HashMap<String, Arc<str>>> =
+            vec![HashMap::new(); snapshot.folders().len()];
+        for item in items {
+            old_names[item.folder].insert(item.leaf.to_lowercase(), Arc::clone(&item.row));
         }
-        let folder = items[row.index].folder;
-        let key = row.new_leaf.to_lowercase();
-        if old_names[folder].get(&key).is_some_and(|owner| !Arc::ptr_eq(owner, &row.old_name)) {
-            row.problem = Some(RowProblem::Occupies);
-        } else if unselected[folder].contains(&key) {
-            row.problem = Some(RowProblem::Taken);
-        }
-    }
-    let mut dup: HashMap<(usize, String), usize> = HashMap::new();
-    for row in &rows {
-        if row.changed && row.problem.is_none() {
-            *dup.entry((
-                items[row.index].folder,
-                row.new_leaf.to_lowercase(),
-            ))
-            .or_insert(0) += 1;
-        }
-    }
-    for row in rows.iter_mut() {
-        if row.changed && row.problem.is_none() {
-            let key = (items[row.index].folder, row.new_leaf.to_lowercase());
-            if dup.get(&key).is_some_and(|count| *count > 1) {
-                row.problem = Some(RowProblem::Duplicate);
+        let mut newly_blocked: HashMap<usize, (String, RowProblem)> = HashMap::new();
+        for row in rows.iter_mut() {
+            if row.problem.is_some() || !row.changed {
+                continue;
+            }
+            let folder = items[row.index].folder;
+            let key = row.new_leaf.to_lowercase();
+            let problem = if old_names[folder]
+                .get(&key)
+                .is_some_and(|owner| !Arc::ptr_eq(owner, &row.old_name))
+            {
+                Some(RowProblem::Occupies)
+            } else if unselected[folder].contains(&key) {
+                Some(RowProblem::Taken)
+            } else {
+                None
+            };
+            if let Some(problem) = problem {
+                row.problem = Some(problem);
                 row.changed = false;
+                newly_blocked.insert(row.index, (row.new_leaf.clone(), problem));
             }
         }
-    }
-    let changed = rows.iter().filter(|row| row.changed).count();
-    let blocked = rows.iter().filter(|row| row.problem.is_some()).count();
-    BatchPreview {
-        rows,
-        changed,
-        blocked,
-        global_problem: global,
+        let mut dup: HashMap<(usize, String), usize> = HashMap::new();
+        for row in &rows {
+            if row.changed && row.problem.is_none() {
+                *dup.entry((
+                    items[row.index].folder,
+                    row.new_leaf.to_lowercase(),
+                ))
+                .or_insert(0) += 1;
+            }
+        }
+        for row in rows.iter_mut() {
+            if row.changed && row.problem.is_none() {
+                let key = (items[row.index].folder, row.new_leaf.to_lowercase());
+                if dup.get(&key).is_some_and(|count| *count > 1) {
+                    row.problem = Some(RowProblem::Duplicate);
+                    row.changed = false;
+                    newly_blocked.insert(row.index, (row.new_leaf.clone(), RowProblem::Duplicate));
+                }
+            }
+        }
+        if newly_blocked.is_empty() {
+            let changed = rows.iter().filter(|row| row.changed).count();
+            let blocked = rows.iter().filter(|row| row.problem.is_some()).count();
+            return BatchPreview {
+                rows,
+                changed,
+                blocked,
+                global_problem: global,
+            };
+        }
+        blocked.extend(newly_blocked);
     }
 }
 
@@ -838,6 +873,25 @@ mod tests {
         let p = named_rules(root, &["a.dat", "b.dat"], &[], &rules);
         assert_eq!(p.rows[0].problem, Some(RowProblem::Occupies));
         assert!(!p.can_apply());
+    }
+
+    /// A row blocked by a taken name is not counted as something to rename, and it doesn't
+    /// keep its number: the rows after it move up so the batch has no gap.
+    #[test]
+    fn a_blocked_row_is_not_changed_and_does_not_keep_its_number() {
+        let root = Path::new("folder");
+        let mut rules = RuleState::for_dialog();
+        rules.numbering = true;
+        let p = named_rules(root, &["a.dat", "b.dat", "c.dat"], &["a (1).dat"], &rules);
+        assert_eq!(p.rows[0].problem, Some(RowProblem::Taken));
+        assert!(!p.rows[0].changed, "a blocked row is not counted");
+        assert_eq!(
+            p.rows.iter().map(|row| row.new_leaf.clone()).collect::<Vec<_>>(),
+            ["a (1).dat", "b (1).dat", "c (2).dat"],
+            "the blocked row doesn't use up a number"
+        );
+        assert_eq!(p.changed, 2);
+        assert_eq!(p.blocked, 1);
     }
 
     /// The case the file system has it by is what is looked at: `A.dat` renamed to `a.dat` is a

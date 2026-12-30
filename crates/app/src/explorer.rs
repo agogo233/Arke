@@ -1266,6 +1266,9 @@ pub(crate) struct Explorer {
     /// The look at the boxes' text the typing asked for, stood still when a newer one comes
     /// (`explorer/batch_rename.rs`): the look asked for by it stands only while nothing newer.
     pub(crate) batch_preview_gen: u64,
+    /// The one counter for the rules dialog's checks of the folders: it never starts over, so an
+    /// answer from a dialog already closed can never be taken for the next dialog's.
+    pub(crate) batch_check_gen: u64,
     /// Items a recycle left because they are too big for the Recycle Bin (or, off Windows, have
     /// no trash where they are), waiting to be asked about with why (the dialog needs a Window;
     /// asked during render, once no other dialog is open).
@@ -1711,6 +1714,7 @@ impl Explorer {
             confirm_dialog: confirm::ConfirmDialog::new(),
             batch_rename: None,
             batch_preview_gen: 0,
+            batch_check_gen: 0,
             too_big_ask: None,
             redirect_ask: None,
             admin_ask: None,
