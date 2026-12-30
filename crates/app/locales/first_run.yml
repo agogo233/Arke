@@ -797,6 +797,24 @@ update.no_source:
   uk: Для цієї збірки не вказано джерело оновлень
   sk: Táto zostava nemá zdroj aktualizácií
   cs: Toto sestavení nemá zdroj aktualizací
+update.disabled:
+  en: "This build can't check for updates"
+  zh-TW: "此版本無法檢查更新"
+  zh-CN: "此版本无法检查更新"
+  de: "Dieser Build kann nicht nach Updates suchen"
+  es: "Esta compilación no puede buscar actualizaciones"
+  pt-BR: "Esta compilação não pode procurar atualizações"
+  ja: "このビルドは更新を確認できません"
+  ru: "Эта сборка не может проверять обновления"
+  fr: "Cette version ne peut pas rechercher de mises à jour"
+  ko: "이 빌드는 업데이트를 확인할 수 없습니다"
+  th: "บิลด์นี้ตรวจสอบการอัปเดตไม่ได้"
+  vi: "Bản dựng này không thể kiểm tra cập nhật"
+  it: "Questa build non può cercare aggiornamenti"
+  pl: "Ta kompilacja nie może sprawdzać aktualizacji"
+  uk: "Ця збірка не може перевіряти оновлення"
+  sk: "Táto zostava nemôže kontrolovať aktualizácie"
+  cs: "Toto sestavení nemůže kontrolovat aktualizace"
 update.bad_hash:
   en: the download doesn't match its checksum
   zh-TW: "下載的檔案與檢查碼不符"

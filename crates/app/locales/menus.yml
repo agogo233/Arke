@@ -5464,6 +5464,14 @@ access.new_folder_date:
   ja: "D"
   fr: "J"
   ru: "Д"
+  ko: "D"
+  th: "D"
+  vi: "N"
+  it: "D"
+  pl: "D"
+  uk: "Д"
+  sk: "D"
+  cs: "D"
 
 access.copy_name:
   en: "-"
@@ -5473,6 +5481,16 @@ access.copy_name:
   es: "-"
   pt-BR: "-"
   ja: "-"
+  ru: "-"
+  fr: "-"
+  ko: "-"
+  th: "-"
+  vi: "-"
+  it: "-"
+  pl: "-"
+  uk: "-"
+  sk: "-"
+  cs: "-"
 
 menu.new_folder_date:
   en: Use today's date as name
@@ -5484,6 +5502,14 @@ menu.new_folder_date:
   ja: 日付で命名
   fr: Nommer avec la date du jour
   ru: Назвать по сегодняшней дате
+  ko: "오늘 날짜로 이름 지정"
+  th: "ใช้วันที่วันนี้เป็นชื่อ"
+  vi: "Dùng ngày hôm nay làm tên"
+  it: "Usa la data di oggi come nome"
+  pl: "Użyj dzisiejszej daty jako nazwy"
+  uk: "Використати сьогоднішню дату як назву"
+  sk: "Použiť dnešný dátum ako názov"
+  cs: "Použít dnešní datum jako název"
 
 menu.copy_file_name:
   en: "Copy file name"
@@ -5493,6 +5519,16 @@ menu.copy_file_name:
   es: Copiar nombre de archivo
   pt-BR: Copiar nome do arquivo
   ja: ファイル名をコピー
+  ru: "Копировать имя файла"
+  fr: "Copier le nom du fichier"
+  ko: "파일 이름 복사"
+  th: "คัดลอกชื่อไฟล์"
+  vi: "Sao chép tên tệp"
+  it: "Copia nome file"
+  pl: "Kopiuj nazwę pliku"
+  uk: "Копіювати ім'я файлу"
+  sk: "Kopírovať názov súboru"
+  cs: "Kopírovat název souboru"
 
 # ─── Manual color tag on a file or folder
 menu.color_tag:
@@ -5506,6 +5542,13 @@ menu.color_tag:
   ru: Цветовая метка
   fr: Couleur
   ko: 색상 표시
+  th: "แท็กสี"
+  vi: "Thẻ màu"
+  it: "Etichetta colorata"
+  pl: "Znacznik koloru"
+  uk: "Кольорова мітка"
+  sk: "Farebná značka"
+  cs: "Barevná značka"
 menu.color_tag_clear:
   en: Clear color tag
   zh-TW: 清除顏色標註
@@ -5517,6 +5560,13 @@ menu.color_tag_clear:
   ru: Убрать цветовую метку
   fr: Retirer la couleur
   ko: 색상 표시 지우기
+  th: "ล้างแท็กสี"
+  vi: "Xóa thẻ màu"
+  it: "Rimuovi etichetta colorata"
+  pl: "Usuń znacznik koloru"
+  uk: "Очистити кольорову мітку"
+  sk: "Vymazať farebnú značku"
+  cs: "Vymazat barevnou značku"
 menu.color_red:
   en: Red
   zh-TW: 紅色
@@ -5528,6 +5578,13 @@ menu.color_red:
   ru: Красный
   fr: Rouge
   ko: 빨강
+  th: "แดง"
+  vi: "Đỏ"
+  it: "Rosso"
+  pl: "Czerwony"
+  uk: "Червоний"
+  sk: "Červená"
+  cs: "Červená"
 menu.color_orange:
   en: Orange
   zh-TW: 橘色
@@ -5539,6 +5596,13 @@ menu.color_orange:
   ru: Оранжевый
   fr: Orange
   ko: 주황
+  th: "ส้ม"
+  vi: "Cam"
+  it: "Arancione"
+  pl: "Pomarańczowy"
+  uk: "Помаранчевий"
+  sk: "Oranžová"
+  cs: "Oranžová"
 menu.color_yellow:
   en: Yellow
   zh-TW: 黃色
@@ -5550,6 +5614,13 @@ menu.color_yellow:
   ru: Жёлтый
   fr: Jaune
   ko: 노랑
+  th: "เหลือง"
+  vi: "Vàng"
+  it: "Giallo"
+  pl: "Żółty"
+  uk: "Жовтий"
+  sk: "Žltá"
+  cs: "Žlutá"
 menu.color_green:
   en: Green
   zh-TW: 綠色
@@ -5561,6 +5632,13 @@ menu.color_green:
   ru: Зелёный
   fr: Vert
   ko: 초록
+  th: "เขียว"
+  vi: "Lục"
+  it: "Verde"
+  pl: "Zielony"
+  uk: "Зелений"
+  sk: "Zelená"
+  cs: "Zelená"
 menu.color_blue:
   en: Blue
   zh-TW: 藍色
@@ -5572,6 +5650,13 @@ menu.color_blue:
   ru: Синий
   fr: Bleu
   ko: 파랑
+  th: "น้ำเงิน"
+  vi: "Xanh lam"
+  it: "Blu"
+  pl: "Niebieski"
+  uk: "Синій"
+  sk: "Modrá"
+  cs: "Modrá"
 menu.color_purple:
   en: Purple
   zh-TW: 紫色
@@ -5583,6 +5668,13 @@ menu.color_purple:
   ru: Фиолетовый
   fr: Violet
   ko: 보라
+  th: "ม่วง"
+  vi: "Tím"
+  it: "Viola"
+  pl: "Fioletowy"
+  uk: "Фіолетовий"
+  sk: "Fialová"
+  cs: "Fialová"
 menu.color_gray:
   en: Gray
   zh-TW: 灰色
@@ -5594,3 +5686,10 @@ menu.color_gray:
   ru: Серый
   fr: Gris
   ko: 회색
+  th: "เทา"
+  vi: "Xám"
+  it: "Grigio"
+  pl: "Szary"
+  uk: "Сірий"
+  sk: "Sivá"
+  cs: "Šedá"

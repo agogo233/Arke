@@ -8429,6 +8429,16 @@ settings.color_rules:
   es: Reglas de color
   pt-BR: Regras de cor
   ja: カラールール
+  ru: "Цветовые правила"
+  fr: "Règles de couleur"
+  ko: "색 규칙"
+  th: "กฎสี"
+  vi: "Quy tắc màu"
+  it: "Regole di colore"
+  pl: "Reguły kolorów"
+  uk: "Кольорові правила"
+  sk: "Pravidlá farieb"
+  cs: "Pravidla barev"
 
 settings.color_rules_desc:
   en: "Tints items by your rules; the first matching rule wins"
@@ -8438,6 +8448,16 @@ settings.color_rules_desc:
   es: Colorea los elementos con sus reglas; gana la primera que coincida
   pt-BR: Coloriza os itens pelas regras; a primeira regra correspondente prevalece
   ja: ルールで項目を色付けします。最初に一致したルールが優先されます
+  ru: "Подсвечивает элементы по вашим правилам; побеждает первое подходящее"
+  fr: "Teinte les éléments selon vos règles ; la première règle correspondante l'emporte"
+  ko: "규칙에 맞는 항목에 색을 입힙니다. 처음 일치하는 규칙이 적용됩니다"
+  th: "ระบายสีรายการตามกฎของคุณ กฎแรกที่ตรงกันจะชนะ"
+  vi: "Tô màu mục theo quy tắc của bạn; quy tắc khớp đầu tiên thắng"
+  it: "Colora gli elementi in base alle tue regole; vince la prima regola corrispondente"
+  pl: "Koloruje elementy według reguł; wygrywa pierwsza pasująca reguła"
+  uk: "Підсвічує елементи за вашими правилами; перемагає перше відповідне"
+  sk: "Farbí položky podľa vašich pravidiel; vyhrá prvé zodpovedajúce"
+  cs: "Barví položky podle vašich pravidel; vyhraje první odpovídající"
 
 settings.color_tags_clear_all:
   en: "Clear all color tags"
@@ -8450,6 +8470,13 @@ settings.color_tags_clear_all:
   ru: Убрать все цветовые метки
   fr: Retirer toutes les couleurs
   ko: 색상 표시 모두 지우기
+  th: "ล้างแท็กสีทั้งหมด"
+  vi: "Xóa tất cả thẻ màu"
+  it: "Rimuovi tutte le etichette colorate"
+  pl: "Wyczyść wszystkie znaczniki koloru"
+  uk: "Очистити всі кольорові мітки"
+  sk: "Vymazať všetky farebné značky"
+  cs: "Vymazat všechny barevné značky"
 settings.color_tags_clear_all_desc:
   en: "Removes the tags on the paths you colored by hand; the color rules stay as they are"
   zh-TW: "移除手動上色路徑的標註；顏色規則保持不變"
@@ -8461,6 +8488,13 @@ settings.color_tags_clear_all_desc:
   ru: Убирает метки с путей, которые вы окрашивали вручную; цветовые правила не меняются
   fr: Retire les couleurs appliquées à la main ; les règles de couleur ne changent pas
   ko: 수동으로 색을 입힌 경로의 표시를 제거합니다. 색상 규칙은 그대로 유지됩니다
+  th: "ลบแท็กบนเส้นทางที่คุณลงสีเอง กฎสียังคงอยู่"
+  vi: "Gỡ thẻ khỏi các đường dẫn bạn tô thủ công; quy tắc màu giữ nguyên"
+  it: "Rimuove le etichette dai percorsi colorati a mano; le regole di colore restano"
+  pl: "Usuwa znaczniki ze ścieżek kolorowanych ręcznie; reguły kolorów zostają"
+  uk: "Прибирає мітки зі шляхів, позначених вручну; кольорові правила не змінюються"
+  sk: "Odstráni značky z ručne farebených ciest; pravidlá farieb zostanú"
+  cs: "Odstraní značky z ručně obarvených cest; pravidla barev zůstanou"
 settings.color_tags_none:
   en: "No color tags yet"
   zh-TW: "暫無顏色標註"
@@ -8472,6 +8506,13 @@ settings.color_tags_none:
   ru: Пока нет цветовых меток
   fr: Pas encore de couleur
   ko: 색상 표시가 없습니다
+  th: "ยังไม่มีแท็กสี"
+  vi: "Chưa có thẻ màu"
+  it: "Ancora nessuna etichetta colorata"
+  pl: "Brak znaczników koloru"
+  uk: "Кольорові мітки ще не задані"
+  sk: "Zatiaľ žiadne farebné značky"
+  cs: "Zatím žádné barevné značky"
 settings.color_tags_clear_missing:
   en: "Clear tags on missing paths"
   zh-TW: "清除失效路徑的標註"
@@ -8483,17 +8524,31 @@ settings.color_tags_clear_missing:
   ru: Убрать метки на несуществующих путях
   fr: Retirer les couleurs des chemins absents
   ko: 없는 경로의 표시 지우기
+  th: "ล้างแท็กของเส้นทางที่ไม่มีอยู่"
+  vi: "Xóa thẻ của đường dẫn không còn"
+  it: "Rimuovi etichette dei percorsi mancanti"
+  pl: "Wyczyść znaczniki brakujących ścieżek"
+  uk: "Очистити мітки відсутніх шляхів"
+  sk: "Vymazať značky chýbajúcich ciest"
+  cs: "Vymazat značky chybějících cest"
 settings.color_tags_clear_missing_desc:
-  en: "Scans on a background thread; network and remote paths are skipped"
-  zh-TW: "背景線程掃描；网络與远程路徑跳過不檢查"
-  zh-CN: "后台线程扫描；网络与远程路径跳过不检查"
-  de: Läuft im Hintergrund; Netzwerk- und Remote-Pfade werden übersprungen
-  es: Escanea en un hilo en segundo plano; los caminos de red y remotos se omiten
-  pt-BR: Varre em uma thread em segundo plano; caminhos de rede e remotos são ignorados
-  ja: 背景スレッドでスキャンします。ネットワーク/リモートパスはスキップされます
-  ru: Сканирует в фоновом потоке; сетевые и удалённые пути пропускаются
-  fr: Analyse en arrière-plan ; les chemins réseau et distants sont ignorés
-  ko: 백그라운드 스레드에서 검사하며 네트워크/원격 경로는 건너뜁니다
+  en: "Scans on a background thread; network, archive and remote paths are skipped"
+  zh-TW: "背景執行緒掃描；網路、壓縮包與遠端路徑跳過不檢查"
+  zh-CN: "后台线程扫描；网络、压缩包与远程路径跳过不检查"
+  de: Läuft im Hintergrund; Netzwerk-, Archiv- und Remote-Pfade werden übersprungen
+  es: Escanea en un hilo en segundo plano; se omiten las rutas de red, archivo y remotas
+  pt-BR: Varre em uma thread em segundo plano; caminhos de rede, arquivo e remotos são ignorados
+  ja: 背景スレッドでスキャンします。ネットワーク/アーカイブ/リモートパスはスキップされます
+  ru: Сканирует в фоновом потоке; сетевые пути, пути в архивах и удалённые пропускаются
+  fr: Analyse en arrière-plan ; les chemins réseau, d'archive et distants sont ignorés
+  ko: 백그라운드 스레드에서 검사하며 네트워크/압축 파일/원격 경로는 건너뜁니다
+  th: "สแกนเบื้องหลัง ข้ามเส้นทางเครือข่าย ไฟล์บีบอัด และระยะไกล"
+  vi: "Quét ở nền; bỏ qua đường dẫn mạng, trong tệp nén và từ xa"
+  it: "Analizza in background; i percorsi di rete, archivio e remoti vengono saltati"
+  pl: "Skanuje w tle; ścieżki sieciowe, archiwów i zdalne są pomijane"
+  uk: "Сканує у фоні; мережеві шляхи, шляхи в архівах і віддалені пропускаються"
+  sk: "Skenuje na pozadí; sieťové, archívne a vzdialené cesty sa preskakujú"
+  cs: "Skenuje na pozadí; síťové, archivní a vzdálené cesty se přeskakují"
 settings.color_tags_btn_clear:
   en: Clear
   zh-TW: 清除
@@ -8505,6 +8560,13 @@ settings.color_tags_btn_clear:
   ru: Убрать
   fr: Retirer
   ko: 지우기
+  th: "ล้าง"
+  vi: "Xóa"
+  it: "Rimuovi"
+  pl: "Wyczyść"
+  uk: "Очистити"
+  sk: "Vymazať"
+  cs: "Vymazat"
 settings.color_tags_btn_scan:
   en: Scan
   zh-TW: 掃描
@@ -8516,6 +8578,13 @@ settings.color_tags_btn_scan:
   ru: Сканировать
   fr: Analyser
   ko: 검사
+  th: "สแกน"
+  vi: "Quét"
+  it: "Analizza"
+  pl: "Skanuj"
+  uk: "Сканувати"
+  sk: "Skenovať"
+  cs: "Skenovat"
 
 settings.color_rules_master:
   en: "Enable color rules"
@@ -8525,6 +8594,16 @@ settings.color_rules_master:
   es: Activar reglas de color
   pt-BR: Ativar regras de cor
   ja: カラールールを有効にする
+  ru: "Включить цветовые правила"
+  fr: "Activer les règles de couleur"
+  ko: "색 규칙 사용"
+  th: "เปิดใช้กฎสี"
+  vi: "Bật quy tắc màu"
+  it: "Attiva regole di colore"
+  pl: "Włącz reguły kolorów"
+  uk: "Увімкнути кольорові правила"
+  sk: "Zapnúť pravidlá farieb"
+  cs: "Zapnout pravidla barev"
 
 settings.color_rules_enabled_rule:
   en: "Rule enabled"
@@ -8534,6 +8613,16 @@ settings.color_rules_enabled_rule:
   es: Regla activada
   pt-BR: Regra ativada
   ja: ルールを有効にする
+  ru: "Правило включено"
+  fr: "Règle activée"
+  ko: "규칙 사용"
+  th: "เปิดใช้กฎ"
+  vi: "Bật quy tắc"
+  it: "Regola attiva"
+  pl: "Reguła włączona"
+  uk: "Правило увімкнено"
+  sk: "Pravidlo zapnuté"
+  cs: "Pravidlo zapnuto"
 
 settings.color_rules_rule:
   en: "Rule"
@@ -8543,6 +8632,16 @@ settings.color_rules_rule:
   es: Regla
   pt-BR: Regra
   ja: ルール
+  ru: "Правило"
+  fr: "Règle"
+  ko: "규칙"
+  th: "กฎ"
+  vi: "Quy tắc"
+  it: "Regola"
+  pl: "Reguła"
+  uk: "Правило"
+  sk: "Pravidlo"
+  cs: "Pravidlo"
 
 settings.color_rules_rule_num:
   en: "Rule %{n}"
@@ -8552,6 +8651,16 @@ settings.color_rules_rule_num:
   es: "Regla %{n}"
   pt-BR: "Regra %{n}"
   ja: "ルール %{n}"
+  ru: "Правило %{n}"
+  fr: "Règle %{n}"
+  ko: "규칙 %{n}"
+  th: "กฎ %{n}"
+  vi: "Quy tắc %{n}"
+  it: "Regola %{n}"
+  pl: "Reguła %{n}"
+  uk: "Правило %{n}"
+  sk: "Pravidlo %{n}"
+  cs: "Pravidlo %{n}"
 
 settings.color_rules_add:
   en: "Add"
@@ -8561,6 +8670,16 @@ settings.color_rules_add:
   es: Agregar
   pt-BR: Adicionar
   ja: 追加
+  ru: "Добавить"
+  fr: "Ajouter"
+  ko: "추가"
+  th: "เพิ่ม"
+  vi: "Thêm"
+  it: "Aggiungi"
+  pl: "Dodaj"
+  uk: "Додати"
+  sk: "Pridať"
+  cs: "Přidat"
 
 settings.color_rules_none:
   en: "No rules yet; add one to start tinting items"
@@ -8570,6 +8689,16 @@ settings.color_rules_none:
   es: Aún no hay reglas; añada una para empezar a colorear
   pt-BR: Ainda sem regras; adicione uma para começar a colorizar
   ja: まだルールがありません。追加して色付けを始めましょう
+  ru: "Правил пока нет; добавьте правило, чтобы начать подсветку"
+  fr: "Aucune règle ; ajoutez-en une pour commencer à teinter"
+  ko: "규칙이 없습니다. 추가하면 항목에 색을 입힙니다"
+  th: "ยังไม่มีกฎ เพิ่มกฎเพื่อเริ่มลงสีรายการ"
+  vi: "Chưa có quy tắc; thêm một quy tắc để bắt đầu tô màu"
+  it: "Nessuna regola; aggiungine una per iniziare a colorare"
+  pl: "Brak reguł; dodaj regułę, aby zacząć kolorować"
+  uk: "Правил ще немає; додайте правило, щоб почати підсвічування"
+  sk: "Zatiaľ žiadne pravidlá; pridajte pravidlo a začnite farbiť"
+  cs: "Zatím žádná pravidla; přidejte pravidlo a začněte barvit"
 
 settings.color_rules_name:
   en: "Name"
@@ -8579,6 +8708,16 @@ settings.color_rules_name:
   es: Nombre
   pt-BR: Nome
   ja: 名前
+  ru: "Имя"
+  fr: "Nom"
+  ko: "이름"
+  th: "ชื่อ"
+  vi: "Tên"
+  it: "Nome"
+  pl: "Nazwa"
+  uk: "Назва"
+  sk: "Názov"
+  cs: "Název"
 
 settings.color_rules_name_ph:
   en: "e.g. report or *final*"
@@ -8588,6 +8727,16 @@ settings.color_rules_name_ph:
   es: "p. ej. report o *final*"
   pt-BR: "ex.: report ou *final*"
   ja: "例: report や *final*"
+  ru: "напр. report или *final*"
+  fr: "p. ex. report ou *final*"
+  ko: "예: report 또는 *final*"
+  th: "เช่น report หรือ *final*"
+  vi: "vd. report hoặc *final*"
+  it: "es. report o *final*"
+  pl: "np. report lub *final*"
+  uk: "напр. report або *final*"
+  sk: "napr. report alebo *final*"
+  cs: "např. report nebo *final*"
 
 settings.color_rules_exts:
   en: "Extensions"
@@ -8597,6 +8746,16 @@ settings.color_rules_exts:
   es: Extensiones
   pt-BR: Extensões
   ja: 拡張子
+  ru: "Расширения"
+  fr: "Extensions"
+  ko: "확장자"
+  th: "นามสกุล"
+  vi: "Phần mở rộng"
+  it: "Estensioni"
+  pl: "Rozszerzenia"
+  uk: "Розширення"
+  sk: "Prípony"
+  cs: "Přípony"
 
 settings.color_rules_exts_ph:
   en: "e.g. jpg;png"
@@ -8606,6 +8765,16 @@ settings.color_rules_exts_ph:
   es: "p. ej. jpg;png"
   pt-BR: "ex.: jpg;png"
   ja: "例: jpg;png"
+  ru: "напр. jpg;png"
+  fr: "p. ex. jpg;png"
+  ko: "예: jpg;png"
+  th: "เช่น jpg;png"
+  vi: "vd. jpg;png"
+  it: "es. jpg;png"
+  pl: "np. jpg;png"
+  uk: "напр. jpg;png"
+  sk: "napr. jpg;png"
+  cs: "např. jpg;png"
 
 settings.color_rules_match:
   en: "Match"
@@ -8615,6 +8784,16 @@ settings.color_rules_match:
   es: Coincidencia
   pt-BR: Correspondência
   ja: 条件
+  ru: "Совпадение"
+  fr: "Correspondance"
+  ko: "일치"
+  th: "ตรงกัน"
+  vi: "Khớp"
+  it: "Corrispondenza"
+  pl: "Dopasowanie"
+  uk: "Збіг"
+  sk: "Zhoda"
+  cs: "Shoda"
 
 settings.color_rules_scope:
   en: "Scope"
@@ -8624,6 +8803,16 @@ settings.color_rules_scope:
   es: Ámbito
   pt-BR: Escopo
   ja: 対象
+  ru: "Область"
+  fr: "Portée"
+  ko: "범위"
+  th: "ขอบเขต"
+  vi: "Phạm vi"
+  it: "Ambito"
+  pl: "Zakres"
+  uk: "Область"
+  sk: "Rozsah"
+  cs: "Rozsah"
 
 settings.color_rules_size:
   en: "Size"
@@ -8633,6 +8822,16 @@ settings.color_rules_size:
   es: Tamaño
   pt-BR: Tamanho
   ja: サイズ
+  ru: "Размер"
+  fr: "Taille"
+  ko: "크기"
+  th: "ขนาด"
+  vi: "Kích thước"
+  it: "Dimensione"
+  pl: "Rozmiar"
+  uk: "Розмір"
+  sk: "Veľkosť"
+  cs: "Velikost"
 
 settings.color_rules_date:
   en: "Modified"
@@ -8642,6 +8841,16 @@ settings.color_rules_date:
   es: Modificado
   pt-BR: Modificado
   ja: 更新日時
+  ru: "Изменён"
+  fr: "Modifié"
+  ko: "수정됨"
+  th: "แก้ไขเมื่อ"
+  vi: "Sửa đổi"
+  it: "Modificato"
+  pl: "Zmodyfikowano"
+  uk: "Змінено"
+  sk: "Zmenené"
+  cs: "Změněno"
 
 settings.color_rules_attrs:
   en: "Attributes"
@@ -8651,6 +8860,16 @@ settings.color_rules_attrs:
   es: Atributos
   pt-BR: Atributos
   ja: 属性
+  ru: "Атрибуты"
+  fr: "Attributs"
+  ko: "속성"
+  th: "แอตทริบิวต์"
+  vi: "Thuộc tính"
+  it: "Attributi"
+  pl: "Atrybuty"
+  uk: "Атрибути"
+  sk: "Atribúty"
+  cs: "Atributy"
 
 settings.color_rules_color:
   en: "Color"
@@ -8660,6 +8879,16 @@ settings.color_rules_color:
   es: Color
   pt-BR: Cor
   ja: 色
+  ru: "Цвет"
+  fr: "Couleur"
+  ko: "색"
+  th: "สี"
+  vi: "Màu"
+  it: "Colore"
+  pl: "Kolor"
+  uk: "Колір"
+  sk: "Farba"
+  cs: "Barva"
 
 settings.color_rules_order:
   en: "Order"
@@ -8669,6 +8898,16 @@ settings.color_rules_order:
   es: Orden
   pt-BR: Ordem
   ja: 順序
+  ru: "Порядок"
+  fr: "Ordre"
+  ko: "순서"
+  th: "ลำดับ"
+  vi: "Thứ tự"
+  it: "Ordine"
+  pl: "Kolejność"
+  uk: "Порядок"
+  sk: "Poradie"
+  cs: "Pořadí"
 
 settings.color_rules_up:
   en: "Up"
@@ -8678,6 +8917,16 @@ settings.color_rules_up:
   es: Arriba
   pt-BR: Acima
   ja: 上へ
+  ru: "Вверх"
+  fr: "Monter"
+  ko: "위로"
+  th: "ขึ้น"
+  vi: "Lên"
+  it: "Su"
+  pl: "W górę"
+  uk: "Вгору"
+  sk: "Nahor"
+  cs: "Nahoru"
 
 settings.color_rules_down:
   en: "Down"
@@ -8687,6 +8936,16 @@ settings.color_rules_down:
   es: Abajo
   pt-BR: Abaixo
   ja: 下へ
+  ru: "Вниз"
+  fr: "Descendre"
+  ko: "아래로"
+  th: "ลง"
+  vi: "Xuống"
+  it: "Giù"
+  pl: "W dół"
+  uk: "Вниз"
+  sk: "Nadol"
+  cs: "Dolů"
 
 settings.color_rules_remove:
   en: "Remove"
@@ -8696,6 +8955,16 @@ settings.color_rules_remove:
   es: Quitar
   pt-BR: Remover
   ja: 削除
+  ru: "Удалить"
+  fr: "Supprimer"
+  ko: "삭제"
+  th: "ลบ"
+  vi: "Xóa"
+  it: "Rimuovi"
+  pl: "Usuń"
+  uk: "Вилучити"
+  sk: "Odstrániť"
+  cs: "Odebrat"
 
 settings.color_rules_off:
   en: "Off"
@@ -8705,6 +8974,16 @@ settings.color_rules_off:
   es: Desactivado
   pt-BR: Desligado
   ja: オフ
+  ru: "Выкл."
+  fr: "Désactivé"
+  ko: "끔"
+  th: "ปิด"
+  vi: "Tắt"
+  it: "Off"
+  pl: "Wył."
+  uk: "Вимк."
+  sk: "Vyp."
+  cs: "Vyp."
 
 settings.color_rules_count:
   en: "%{n} active"
@@ -8714,6 +8993,16 @@ settings.color_rules_count:
   es: "%{n} activas"
   pt-BR: "%{n} ativas"
   ja: "%{n} 件有効"
+  ru: "Активно: %{n}"
+  fr: "%{n} actives"
+  ko: "%{n}개 사용 중"
+  th: "ใช้งาน %{n} กฎ"
+  vi: "%{n} đang bật"
+  it: "%{n} attive"
+  pl: "Aktywne: %{n}"
+  uk: "Активно: %{n}"
+  sk: "Aktívne: %{n}"
+  cs: "Aktivní: %{n}"
 
 settings.scope_files:
   en: "Files"
@@ -8723,6 +9012,16 @@ settings.scope_files:
   es: Archivos
   pt-BR: Arquivos
   ja: ファイル
+  ru: "Файлы"
+  fr: "Fichiers"
+  ko: "파일"
+  th: "ไฟล์"
+  vi: "Tệp"
+  it: "File"
+  pl: "Pliki"
+  uk: "Файли"
+  sk: "Súbory"
+  cs: "Soubory"
 
 settings.scope_folders:
   en: "Folders"
@@ -8732,6 +9031,16 @@ settings.scope_folders:
   es: Carpetas
   pt-BR: Pastas
   ja: フォルダー
+  ru: "Папки"
+  fr: "Dossiers"
+  ko: "폴더"
+  th: "โฟลเดอร์"
+  vi: "Thư mục"
+  it: "Cartelle"
+  pl: "Foldery"
+  uk: "Папки"
+  sk: "Priečinky"
+  cs: "Složky"
 
 settings.scope_both:
   en: "Files and folders"
@@ -8741,6 +9050,16 @@ settings.scope_both:
   es: Archivos y carpetas
   pt-BR: Arquivos e pastas
   ja: 両方
+  ru: "Файлы и папки"
+  fr: "Fichiers et dossiers"
+  ko: "파일 및 폴더"
+  th: "ไฟล์และโฟลเดอร์"
+  vi: "Tệp và thư mục"
+  it: "File e cartelle"
+  pl: "Pliki i foldery"
+  uk: "Файли та папки"
+  sk: "Súbory a priečinky"
+  cs: "Soubory a složky"
 
 settings.size_any:
   en: "Any size"
@@ -8750,6 +9069,16 @@ settings.size_any:
   es: Cualquier tamaño
   pt-BR: Qualquer tamanho
   ja: サイズ問わない
+  ru: "Любой размер"
+  fr: "Toute taille"
+  ko: "모든 크기"
+  th: "ทุกขนาด"
+  vi: "Mọi kích thước"
+  it: "Qualsiasi dimensione"
+  pl: "Dowolny rozmiar"
+  uk: "Будь-який розмір"
+  sk: "Ľubovoľná veľkosť"
+  cs: "Libovolná velikost"
 
 settings.size_empty:
   en: "Empty"
@@ -8759,6 +9088,16 @@ settings.size_empty:
   es: Vacío
   pt-BR: Vazio
   ja: 空ファイル
+  ru: "Пустой"
+  fr: "Vide"
+  ko: "빈 파일"
+  th: "ว่าง"
+  vi: "Rỗng"
+  it: "Vuoto"
+  pl: "Pusty"
+  uk: "Порожній"
+  sk: "Prázdny"
+  cs: "Prázdný"
 
 settings.size_lt1mb:
   en: "Under 1 MB"
@@ -8768,6 +9107,16 @@ settings.size_lt1mb:
   es: Menos de 1 MB
   pt-BR: Menos de 1 MB
   ja: 1 MB 未満
+  ru: "Меньше 1 МБ"
+  fr: "Moins de 1 Mo"
+  ko: "1MB 미만"
+  th: "ต่ำกว่า 1 MB"
+  vi: "Dưới 1 MB"
+  it: "Meno di 1 MB"
+  pl: "Poniżej 1 MB"
+  uk: "Менше 1 МБ"
+  sk: "Menej ako 1 MB"
+  cs: "Méně než 1 MB"
 
 settings.size_m1to10mb:
   en: "1–10 MB"
@@ -8777,6 +9126,16 @@ settings.size_m1to10mb:
   es: 1–10 MB
   pt-BR: 1–10 MB
   ja: 1–10 MB
+  ru: "1–10 МБ"
+  fr: "1–10 Mo"
+  ko: "1–10MB"
+  th: "1–10 MB"
+  vi: "1–10 MB"
+  it: "1–10 MB"
+  pl: "1–10 MB"
+  uk: "1–10 МБ"
+  sk: "1–10 MB"
+  cs: "1–10 MB"
 
 settings.size_m10to100mb:
   en: "10–100 MB"
@@ -8786,6 +9145,16 @@ settings.size_m10to100mb:
   es: 10–100 MB
   pt-BR: 10–100 MB
   ja: 10–100 MB
+  ru: "10–100 МБ"
+  fr: "10–100 Mo"
+  ko: "10–100MB"
+  th: "10–100 MB"
+  vi: "10–100 MB"
+  it: "10–100 MB"
+  pl: "10–100 MB"
+  uk: "10–100 МБ"
+  sk: "10–100 MB"
+  cs: "10–100 MB"
 
 settings.size_m100to1gb:
   en: "100 MB–1 GB"
@@ -8795,6 +9164,16 @@ settings.size_m100to1gb:
   es: 100 MB–1 GB
   pt-BR: 100 MB–1 GB
   ja: 100 MB–1 GB
+  ru: "100 МБ–1 ГБ"
+  fr: "100 Mo–1 Go"
+  ko: "100MB–1GB"
+  th: "100 MB–1 GB"
+  vi: "100 MB–1 GB"
+  it: "100 MB–1 GB"
+  pl: "100 MB–1 GB"
+  uk: "100 МБ–1 ГБ"
+  sk: "100 MB–1 GB"
+  cs: "100 MB–1 GB"
 
 settings.size_gt10mb:
   en: "Over 10 MB"
@@ -8804,6 +9183,16 @@ settings.size_gt10mb:
   es: Más de 10 MB
   pt-BR: Mais de 10 MB
   ja: 10 MB 超
+  ru: "Больше 10 МБ"
+  fr: "Plus de 10 Mo"
+  ko: "10MB 초과"
+  th: "เกิน 10 MB"
+  vi: "Trên 10 MB"
+  it: "Oltre 10 MB"
+  pl: "Ponad 10 MB"
+  uk: "Понад 10 МБ"
+  sk: "Viac ako 10 MB"
+  cs: "Více než 10 MB"
 
 settings.size_gt100mb:
   en: "Over 100 MB"
@@ -8813,6 +9202,16 @@ settings.size_gt100mb:
   es: Más de 100 MB
   pt-BR: Mais de 100 MB
   ja: 100 MB 超
+  ru: "Больше 100 МБ"
+  fr: "Plus de 100 Mo"
+  ko: "100MB 초과"
+  th: "เกิน 100 MB"
+  vi: "Trên 100 MB"
+  it: "Oltre 100 MB"
+  pl: "Ponad 100 MB"
+  uk: "Понад 100 МБ"
+  sk: "Viac ako 100 MB"
+  cs: "Více než 100 MB"
 
 settings.size_gt1gb:
   en: "Over 1 GB"
@@ -8822,6 +9221,16 @@ settings.size_gt1gb:
   es: Más de 1 GB
   pt-BR: Mais de 1 GB
   ja: 1 GB 超
+  ru: "Больше 1 ГБ"
+  fr: "Plus de 1 Go"
+  ko: "1GB 초과"
+  th: "เกิน 1 GB"
+  vi: "Trên 1 GB"
+  it: "Oltre 1 GB"
+  pl: "Ponad 1 GB"
+  uk: "Понад 1 ГБ"
+  sk: "Viac ako 1 GB"
+  cs: "Více než 1 GB"
 
 settings.date_any:
   en: "Any time"
@@ -8831,6 +9240,16 @@ settings.date_any:
   es: Cualquier momento
   pt-BR: Qualquer momento
   ja: いつでも
+  ru: "Любое время"
+  fr: "À tout moment"
+  ko: "모든 시간"
+  th: "ทุกเวลา"
+  vi: "Mọi thời điểm"
+  it: "Qualsiasi data"
+  pl: "Dowolny czas"
+  uk: "Будь-який час"
+  sk: "Kedykoľvek"
+  cs: "Kdykoli"
 
 settings.date_today:
   en: "Today"
@@ -8840,6 +9259,16 @@ settings.date_today:
   es: Hoy
   pt-BR: Hoje
   ja: 今日
+  ru: "Сегодня"
+  fr: "Aujourd'hui"
+  ko: "오늘"
+  th: "วันนี้"
+  vi: "Hôm nay"
+  it: "Oggi"
+  pl: "Dzisiaj"
+  uk: "Сьогодні"
+  sk: "Dnes"
+  cs: "Dnes"
 
 settings.date_yesterday:
   en: "Yesterday"
@@ -8849,6 +9278,16 @@ settings.date_yesterday:
   es: Ayer
   pt-BR: Ontem
   ja: 昨日
+  ru: "Вчера"
+  fr: "Hier"
+  ko: "어제"
+  th: "เมื่อวาน"
+  vi: "Hôm qua"
+  it: "Ieri"
+  pl: "Wczoraj"
+  uk: "Учора"
+  sk: "Včera"
+  cs: "Včera"
 
 settings.date_thisweek:
   en: "This week"
@@ -8858,6 +9297,16 @@ settings.date_thisweek:
   es: Esta semana
   pt-BR: Esta semana
   ja: 今週
+  ru: "На этой неделе"
+  fr: "Cette semaine"
+  ko: "이번 주"
+  th: "สัปดาห์นี้"
+  vi: "Tuần này"
+  it: "Questa settimana"
+  pl: "W tym tygodniu"
+  uk: "Цього тижня"
+  sk: "Tento týždeň"
+  cs: "Tento týden"
 
 settings.date_thismonth:
   en: "This month"
@@ -8867,6 +9316,16 @@ settings.date_thismonth:
   es: Este mes
   pt-BR: Este mês
   ja: 今月
+  ru: "В этом месяце"
+  fr: "Ce mois-ci"
+  ko: "이번 달"
+  th: "เดือนนี้"
+  vi: "Tháng này"
+  it: "Questo mese"
+  pl: "W tym miesiącu"
+  uk: "Цього місяця"
+  sk: "Tento mesiac"
+  cs: "Tento měsíc"
 
 settings.date_thisyear:
   en: "This year"
@@ -8876,6 +9335,16 @@ settings.date_thisyear:
   es: Este año
   pt-BR: Este ano
   ja: 今年
+  ru: "В этом году"
+  fr: "Cette année"
+  ko: "올해"
+  th: "ปีนี้"
+  vi: "Năm nay"
+  it: "Quest'anno"
+  pl: "W tym roku"
+  uk: "Цього року"
+  sk: "Tento rok"
+  cs: "Tento rok"
 
 settings.date_last1hour:
   en: "Last hour"
@@ -8885,6 +9354,16 @@ settings.date_last1hour:
   es: Última hora
   pt-BR: Última hora
   ja: 過去1時間
+  ru: "За последний час"
+  fr: "Dernière heure"
+  ko: "지난 1시간"
+  th: "ชั่วโมงที่แล้ว"
+  vi: "Giờ qua"
+  it: "Ultima ora"
+  pl: "Ostatnia godzina"
+  uk: "Остання година"
+  sk: "Posledná hodina"
+  cs: "Poslední hodina"
 
 settings.date_last3hours:
   en: "Last 3 hours"
@@ -8894,6 +9373,16 @@ settings.date_last3hours:
   es: Últimas 3 horas
   pt-BR: Últimas 3 horas
   ja: 過去3時間
+  ru: "За последние 3 часа"
+  fr: "3 dernières heures"
+  ko: "지난 3시간"
+  th: "3 ชั่วโมงล่าสุด"
+  vi: "3 giờ qua"
+  it: "Ultime 3 ore"
+  pl: "Ostatnie 3 godziny"
+  uk: "Останні 3 години"
+  sk: "Posledné 3 hodiny"
+  cs: "Poslední 3 hodiny"
 
 settings.date_last24hours:
   en: "Last 24 hours"
@@ -8903,6 +9392,16 @@ settings.date_last24hours:
   es: Últimas 24 horas
   pt-BR: Últimas 24 horas
   ja: 過去24時間
+  ru: "За последние 24 часа"
+  fr: "24 dernières heures"
+  ko: "지난 24시간"
+  th: "24 ชั่วโมงล่าสุด"
+  vi: "24 giờ qua"
+  it: "Ultime 24 ore"
+  pl: "Ostatnie 24 godziny"
+  uk: "Останні 24 години"
+  sk: "Posledných 24 hodín"
+  cs: "Posledních 24 hodin"
 
 settings.date_last7days:
   en: "Last 7 days"
@@ -8912,6 +9411,16 @@ settings.date_last7days:
   es: Últimos 7 días
   pt-BR: Últimos 7 dias
   ja: 過去7日間
+  ru: "За последние 7 дней"
+  fr: "7 derniers jours"
+  ko: "지난 7일"
+  th: "7 วันล่าสุด"
+  vi: "7 ngày qua"
+  it: "Ultimi 7 giorni"
+  pl: "Ostatnie 7 dni"
+  uk: "Останні 7 днів"
+  sk: "Posledných 7 dní"
+  cs: "Posledních 7 dní"
 
 settings.date_last30days:
   en: "Last 30 days"
@@ -8921,6 +9430,16 @@ settings.date_last30days:
   es: Últimos 30 días
   pt-BR: Últimos 30 dias
   ja: 過去30日間
+  ru: "За последние 30 дней"
+  fr: "30 derniers jours"
+  ko: "지난 30일"
+  th: "30 วันล่าสุด"
+  vi: "30 ngày qua"
+  it: "Ultimi 30 giorni"
+  pl: "Ostatnie 30 dni"
+  uk: "Останні 30 днів"
+  sk: "Posledných 30 dní"
+  cs: "Posledních 30 dní"
 
 settings.date_last90days:
   en: "Last 90 days"
@@ -8930,6 +9449,16 @@ settings.date_last90days:
   es: Últimos 90 días
   pt-BR: Últimos 90 dias
   ja: 過去90日間
+  ru: "За последние 90 дней"
+  fr: "90 derniers jours"
+  ko: "지난 90일"
+  th: "90 วันล่าสุด"
+  vi: "90 ngày qua"
+  it: "Ultimi 90 giorni"
+  pl: "Ostatnie 90 dni"
+  uk: "Останні 90 днів"
+  sk: "Posledných 90 dní"
+  cs: "Posledních 90 dní"
 
 settings.attr_readonly:
   en: "Read-only"
@@ -8939,6 +9468,16 @@ settings.attr_readonly:
   es: Solo lectura
   pt-BR: Somente leitura
   ja: 読み取り専用
+  ru: "Только чтение"
+  fr: "Lecture seule"
+  ko: "읽기 전용"
+  th: "อ่านอย่างเดียว"
+  vi: "Chỉ đọc"
+  it: "Sola lettura"
+  pl: "Tylko do odczytu"
+  uk: "Лише читання"
+  sk: "Iba na čítanie"
+  cs: "Jen pro čtení"
 
 settings.attr_hidden:
   en: "Hidden"
@@ -8948,6 +9487,16 @@ settings.attr_hidden:
   es: Oculto
   pt-BR: Oculto
   ja: 非表示
+  ru: "Скрытый"
+  fr: "Caché"
+  ko: "숨김"
+  th: "ซ่อน"
+  vi: "Ẩn"
+  it: "Nascosto"
+  pl: "Ukryty"
+  uk: "Прихований"
+  sk: "Skrytý"
+  cs: "Skrytý"
 
 settings.attr_system:
   en: "System"
@@ -8957,6 +9506,16 @@ settings.attr_system:
   es: Sistema
   pt-BR: Sistema
   ja: システム
+  ru: "Системный"
+  fr: "Système"
+  ko: "시스템"
+  th: "ระบบ"
+  vi: "Hệ thống"
+  it: "Sistema"
+  pl: "Systemowy"
+  uk: "Системний"
+  sk: "Systémový"
+  cs: "Systémový"
 
 settings.attr_archive:
   en: "Archive"
@@ -8966,6 +9525,16 @@ settings.attr_archive:
   es: Archivo
   pt-BR: Arquivo
   ja: アーカイブ
+  ru: "Архивный"
+  fr: "Archive"
+  ko: "보관"
+  th: "เก็บถาวร"
+  vi: "Lưu trữ"
+  it: "Archivio"
+  pl: "Archiwalny"
+  uk: "Архівний"
+  sk: "Archívny"
+  cs: "Archivní"
 
 settings.attr_compressed:
   en: "Compressed"
@@ -8975,6 +9544,16 @@ settings.attr_compressed:
   es: Comprimido
   pt-BR: Comprimido
   ja: 圧縮済み
+  ru: "Сжатый"
+  fr: "Compressé"
+  ko: "압축됨"
+  th: "บีบอัด"
+  vi: "Nén"
+  it: "Compresso"
+  pl: "Skompresowany"
+  uk: "Стиснений"
+  sk: "Komprimovaný"
+  cs: "Komprimovaný"
 
 settings.attr_encrypted:
   en: "Encrypted"
@@ -8984,6 +9563,16 @@ settings.attr_encrypted:
   es: Cifrado
   pt-BR: Criptografado
   ja: 暗号化済み
+  ru: "Зашифрованный"
+  fr: "Chiffré"
+  ko: "암호화됨"
+  th: "เข้ารหัส"
+  vi: "Mã hóa"
+  it: "Crittografato"
+  pl: "Zaszyfrowany"
+  uk: "Зашифрований"
+  sk: "Šifrovaný"
+  cs: "Šifrovaný"
 
 settings.conflict_policy:
   en: "Files with the same name"
@@ -8993,6 +9582,16 @@ settings.conflict_policy:
   es: "Archivos con el mismo nombre"
   pt-BR: "Arquivos com o mesmo nome"
   ja: "同名のファイル"
+  ru: "Файлы с одинаковым именем"
+  fr: "Fichiers de même nom"
+  ko: "이름이 같은 파일"
+  th: "ไฟล์ชื่อเดียวกัน"
+  vi: "Tệp cùng tên"
+  it: "File con lo stesso nome"
+  pl: "Pliki o tej samej nazwie"
+  uk: "Файли з однаковим ім'ям"
+  sk: "Súbory s rovnakým názvom"
+  cs: "Soubory se stejným názvem"
 
 settings.conflict_policy_desc:
   en: "When an extraction, copy or move meets files that are already in the destination folder: ask before replacing them, or replace them without asking."
@@ -9002,6 +9601,16 @@ settings.conflict_policy_desc:
   es: "Cuando una extracción, copia o desplazamiento se tope con archivos que ya están en la carpeta de destino: preguntar antes de reemplazarlos, o reemplazarlos sin preguntar."
   pt-BR: "Quando uma extração, cópia ou movimento encontrar arquivos que já estão na pasta de destino: perguntar antes de substituí-los, ou substituí-los sem perguntar."
   ja: "解凍・コピー・移動で、宛先フォルダに同名のファイルがすでに存在する場合の扱い。置き換える前に確認するか、確認せずに直接置き換えるか。"
+  ru: "Когда распаковка, копирование или перемещение встречает уже существующие файлы: спрашивать перед заменой или заменять без вопроса."
+  fr: "Quand une extraction, une copie ou un déplacement rencontre des fichiers déjà présents : demander avant de remplacer, ou remplacer sans demander."
+  ko: "압축 풀기, 복사, 이동 중 대상 폴더에 이미 있는 파일을 만나면: 바꾸기 전에 물어보거나 묻지 않고 바꿉니다."
+  th: "เมื่อการแตกไฟล์ คัดลอก หรือย้ายพบไฟล์ที่มีอยู่ในโฟลเดอร์ปลายทาง: ถามก่อนแทนที่ หรือแทนที่ทันทีโดยไม่ถาม"
+  vi: "Khi giải nén, sao chép hoặc di chuyển gặp tệp đã có trong thư mục đích: hỏi trước khi thay, hoặc thay ngay không hỏi."
+  it: "Quando estrazione, copia o spostamento incontrano file già presenti nella destinazione: chiedi prima di sostituire, oppure sostituisci senza chiedere."
+  pl: "Gdy rozpakowywanie, kopiowanie lub przenoszenie napotka pliki już w folderze docelowym: pytaj przed zastąpieniem albo zastępuj bez pytania."
+  uk: "Коли розпакування, копіювання чи переміщення зустрічає файли, що вже є в цільовій папці: питати перед заміною або замінювати без питання."
+  sk: "Keď rozbaľovanie, kopírovanie alebo presúvanie narazí na súbory už v cieľovom priečinku: pýtať sa pred nahradením alebo nahradiť bez otázky."
+  cs: "Když rozbalování, kopírování nebo přesun narazí na soubory už v cílové složce: ptát se před nahrazením, nebo nahradit bez otázky."
 
 settings.conflict_policy_ask:
   en: "Ask"
@@ -9011,6 +9620,16 @@ settings.conflict_policy_ask:
   es: "Preguntar"
   pt-BR: "Perguntar"
   ja: "確認する"
+  ru: "Спрашивать"
+  fr: "Demander"
+  ko: "묻기"
+  th: "ถาม"
+  vi: "Hỏi"
+  it: "Chiedi"
+  pl: "Pytaj"
+  uk: "Питати"
+  sk: "Pýtať sa"
+  cs: "Ptát se"
 
 settings.conflict_policy_replace:
   en: "Replace directly"
@@ -9020,6 +9639,16 @@ settings.conflict_policy_replace:
   es: "Reemplazar directamente"
   pt-BR: "Substituir diretamente"
   ja: "直接置き換える"
+  ru: "Заменять сразу"
+  fr: "Remplacer directement"
+  ko: "바로 바꾸기"
+  th: "แทนที่ทันที"
+  vi: "Thay ngay"
+  it: "Sostituisci subito"
+  pl: "Zastępuj od razu"
+  uk: "Замінювати одразу"
+  sk: "Nahradiť hneď"
+  cs: "Nahradit hned"
 
 settings.search_defaults:
   en: "System default exclusions (%{count})"

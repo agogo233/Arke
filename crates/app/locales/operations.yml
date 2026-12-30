@@ -6545,6 +6545,16 @@ extract.overwritten_one:
   es: ", 1 archivo existente reemplazado"
   pt-BR: ", 1 arquivo existente substituído"
   ja: "、既存の 1 個のファイルを置き換えました"
+  ru: ", заменён 1 существующий файл"
+  fr: ", 1 fichier existant remplacé"
+  ko: ", 기존 파일 1개 바뀜"
+  th: ", แทนที่ไฟล์เดิม 1 ไฟล์"
+  vi: ", đã thay thế 1 tệp hiện có"
+  it: ", sostituito 1 file esistente"
+  pl: ", zastąpiono 1 istniejący plik"
+  uk: ", замінено 1 наявний файл"
+  sk: ", nahradený 1 existujúci súbor"
+  cs: ", nahrazen 1 existující soubor"
 
 extract.overwritten_other:
   en: ", replaced %{count} existing files"
@@ -6554,6 +6564,16 @@ extract.overwritten_other:
   es: ", %{count} archivos existentes reemplazados"
   pt-BR: ", %{count} arquivos existentes substituídos"
   ja: "、既存の %{count} 個のファイルを置き換えました"
+  ru: ", заменено %{count} существующих файлов"
+  fr: ", %{count} fichiers existants remplacés"
+  ko: ", 기존 파일 %{count}개 바뀜"
+  th: ", แทนที่ไฟล์เดิม %{count} ไฟล์"
+  vi: ", đã thay thế %{count} tệp hiện có"
+  it: ", sostituiti %{count} file esistenti"
+  pl: ", zastąpiono %{count} istniejących plików"
+  uk: ", замінено %{count} наявних файлів"
+  sk: ", nahradených %{count} existujúcich súborov"
+  cs: ", nahrazeno %{count} existujících souborů"
 
 extract.overwrite_skipped:
   en: " Same names were kept: this format can't check for a password before writing."
@@ -6563,51 +6583,35 @@ extract.overwrite_skipped:
   es: " Se conservaron los archivos con el mismo nombre: este formato no puede comprobar la contraseña antes de escribir."
   pt-BR: " Os arquivos com o mesmo nome foram mantidos: este formato não pode verificar a senha antes de gravar."
   ja: " 同名のファイルは保持されました。この形式では書き込み前にパスワードを確認できません。"
-
-extract.ask_replace_title:
-  en: "Replace existing files?"
-  zh-TW: "取代已有的檔案？"
-  zh-CN: "替换已有文件？"
-  de: "Vorhandene Dateien ersetzen?"
-  es: "¿Reemplazar los archivos existentes?"
-  pt-BR: "Substituir arquivos existentes?"
-  ja: "既存のファイルを置き換えますか？"
-
-extract.ask_replace_body:
-  en: "Files in this folder with the same name as files in the archive will be replaced."
-  zh-TW: "此資料夾中與壓縮包同名的檔案將被取代。"
-  zh-CN: "此文件夹中与压缩包同名的文件将被替换。"
-  de: "Dateien in diesem Ordner mit demselben Namen wie im Archiv werden ersetzt."
-  es: "Los archivos de esta carpeta con el mismo nombre que en la compresión se reemplazarán."
-  pt-BR: "Os arquivos desta pasta com o mesmo nome que na compactação serão substituídos."
-  ja: "このフォルダ内で圧縮ファイルと同名のファイルは置き換えられます。"
-
-extract.ask_replace_ok:
-  en: "Replace"
-  zh-TW: "取代"
-  zh-CN: "替换"
-  de: "Ersetzen"
-  es: "Reemplazar"
-  pt-BR: "Substituir"
-  ja: "置き換える"
-
-extract.ask_replace_keep:
-  en: "Keep existing"
-  zh-TW: "保留原檔"
-  zh-CN: "保留原文件"
-  de: "Vorhandene behalten"
-  es: "Conservar los existentes"
-  pt-BR: "Manter os existentes"
-  ja: "既存のものを保持"
+  ru: " Одинаковые имена сохранены: этот формат не может проверить пароль перед записью."
+  fr: " Les noms identiques ont été conservés : ce format ne peut pas vérifier de mot de passe avant l'écriture."
+  ko: " 같은 이름은 유지되었습니다. 이 형식은 쓰기 전에 비밀번호를 확인할 수 없습니다."
+  th: " ชื่อที่ซ้ำกันถูกเก็บไว้ รูปแบบนี้ตรวจสอบรหัสผ่านก่อนเขียนไม่ได้"
+  vi: " Các tên trùng đã được giữ lại: định dạng này không thể kiểm tra mật khẩu trước khi ghi."
+  it: " I nomi uguali sono stati mantenuti: questo formato non può verificare la parola d'ordine prima di scrivere."
+  pl: " Te same nazwy zostały zachowane: ten format nie może sprawdzić hasła przed zapisem."
+  uk: " Однакові назви збережено: цей формат не може перевірити пароль перед записом."
+  sk: " Rovnaké názvy boli ponechané: tento formát nevie pred zápisom overiť heslo."
+  cs: " Stejné názvy byly ponechány: tento formát nemůže před zápisem ověřit heslo."
 
 notice.names_copied_one:
   en: "Copied 1 name"
-  zh-TW: "已複製 %{count} 個名稱"
-  zh-CN: "已复制 %{count} 个名称"
+  zh-TW: "已複製 1 個名稱"
+  zh-CN: "已复制 1 个名称"
   de: 1 Name kopiert
   es: 1 nombre copiado
   pt-BR: 1 nome copiado
   ja: 1 個の名前をコピーしました
+  ru: "Скопировано 1 имя"
+  fr: "1 nom copié"
+  ko: "이름 1개 복사됨"
+  th: "คัดลอกชื่อ 1 รายการ"
+  vi: "Đã sao chép 1 tên"
+  it: "1 nome copiato"
+  pl: "Skopiowano 1 nazwę"
+  uk: "Скопійовано 1 назву"
+  sk: "Skopírovaný 1 názov"
+  cs: "Zkopírován 1 název"
 
 notice.names_copied_other:
   en: "Copied %{count} names"
@@ -6617,6 +6621,16 @@ notice.names_copied_other:
   es: "%{count} nombres copiados"
   pt-BR: "%{count} nomes copiados"
   ja: "%{count} 個の名前をコピーしました"
+  ru: "Скопировано %{count} имён"
+  fr: "%{count} noms copiés"
+  ko: "이름 %{count}개 복사됨"
+  th: "คัดลอกชื่อ %{count} รายการ"
+  vi: "Đã sao chép %{count} tên"
+  it: "%{count} nomi copiati"
+  pl: "Skopiowano %{count} nazw"
+  uk: "Скопійовано %{count} назв"
+  sk: "Skopírovaných %{count} názvov"
+  cs: "Zkopírováno %{count} názvů"
 
 elevate.no_prompt:
   en: "This system can't ask for administrator permission (pkexec or a polkit authentication agent is missing)"
@@ -6713,206 +6727,920 @@ batch_rename.title:
   en: "Batch rename %{count} items"
   zh-TW: 批次重新命名（%{count} 項）
   zh-CN: 批量重命名（%{count} 项）
+  ja: "%{count} 個の項目を一括名前変更"
+  de: "%{count} Elemente stapelweise umbenennen"
+  es: "Renombrar %{count} elementos en lote"
+  pt-BR: "Renomear %{count} itens em lote"
+  ru: "Пакетное переименование: %{count} элем."
+  fr: "Renommer %{count} éléments par lot"
+  ko: "%{count}개 항목 일괄 이름 바꾸기"
+  th: "เปลี่ยนชื่อ %{count} รายการเป็นกลุ่ม"
+  vi: "Đổi tên %{count} mục hàng loạt"
+  it: "Rinomina %{count} elementi in blocco"
+  pl: "Zmień nazwy %{count} elementów zbiorczo"
+  uk: "Пакетне перейменування: %{count} ел."
+  sk: "Dávkové premenovanie: %{count} pol."
+  cs: "Dávkové přejmenování: %{count} pol."
 batch_rename.tab_unified:
   en: Unified naming
   zh-TW: 統一命名
   zh-CN: 统一命名
+  ja: "同じ名前で統一"
+  de: "Einheitlicher Name"
+  es: "Nombre unificado"
+  pt-BR: "Nome unificado"
+  ru: "Единое имя"
+  fr: "Nom unifié"
+  ko: "통일된 이름"
+  th: "ใช้ชื่อเดียว"
+  vi: "Đặt cùng tên"
+  it: "Nome unificato"
+  pl: "Wspólna nazwa"
+  uk: "Єдине ім'я"
+  sk: "Jednotný názov"
+  cs: "Jednotný název"
 batch_rename.tab_rules:
   en: Rule rename
   zh-TW: 規則改名
   zh-CN: 规则改名
+  ja: "ルールで名前変更"
+  de: "Regelbasierte Umbenennung"
+  es: "Renombrar con reglas"
+  pt-BR: "Renomear por regras"
+  ru: "Переименование по правилам"
+  fr: "Renommer par règles"
+  ko: "규칙으로 이름 바꾸기"
+  th: "เปลี่ยนชื่อตามกฎ"
+  vi: "Đổi tên theo quy tắc"
+  it: "Rinomina con regole"
+  pl: "Zmiana nazw według reguł"
+  uk: "Перейменування за правилами"
+  sk: "Premenovanie podľa pravidiel"
+  cs: "Přejmenování podle pravidel"
 batch_rename.new_name:
   en: New name
   zh-TW: 新名稱
   zh-CN: 新名称
+  ja: "新しい名前"
+  de: "Neuer Name"
+  es: "Nombre nuevo"
+  pt-BR: "Novo nome"
+  ru: "Новое имя"
+  fr: "Nouveau nom"
+  ko: "새 이름"
+  th: "ชื่อใหม่"
+  vi: "Tên mới"
+  it: "Nuovo nome"
+  pl: "Nowa nazwa"
+  uk: "Нове ім'я"
+  sk: "Nový názov"
+  cs: "Nový název"
 batch_rename.new_name_hint:
   en: Type the new name
   zh-TW: 輸入新名稱
   zh-CN: 输入新名称
+  ja: "新しい名前を入力"
+  de: "Neuen Namen eingeben"
+  es: "Escribe el nombre nuevo"
+  pt-BR: "Digite o novo nome"
+  ru: "Введите новое имя"
+  fr: "Saisissez le nouveau nom"
+  ko: "새 이름 입력"
+  th: "พิมพ์ชื่อใหม่"
+  vi: "Nhập tên mới"
+  it: "Digita il nuovo nome"
+  pl: "Wpisz nową nazwę"
+  uk: "Введіть нове ім'я"
+  sk: "Zadajte nový názov"
+  cs: "Zadejte nový název"
 batch_rename.find:
   en: Find
   zh-TW: 查找
   zh-CN: 查找
+  ja: "検索"
+  de: "Suchen"
+  es: "Buscar"
+  pt-BR: "Localizar"
+  ru: "Найти"
+  fr: "Rechercher"
+  ko: "찾기"
+  th: "ค้นหา"
+  vi: "Tìm"
+  it: "Trova"
+  pl: "Znajdź"
+  uk: "Знайти"
+  sk: "Nájsť"
+  cs: "Najít"
 batch_rename.find_hint:
   en: Part of the name
   zh-TW: 名稱的一部分
   zh-CN: 名称的一部分
+  ja: "名前の一部"
+  de: "Teil des Namens"
+  es: "Parte del nombre"
+  pt-BR: "Parte do nome"
+  ru: "Часть имени"
+  fr: "Partie du nom"
+  ko: "이름의 일부"
+  th: "ส่วนของชื่อ"
+  vi: "Một phần của tên"
+  it: "Parte del nome"
+  pl: "Część nazwy"
+  uk: "Частина імені"
+  sk: "Časť názvu"
+  cs: "Část názvu"
 batch_rename.replace_with:
   en: Replace with
   zh-TW: 取代為
   zh-CN: 替换为
+  ja: "置換"
+  de: "Ersetzen durch"
+  es: "Reemplazar por"
+  pt-BR: "Substituir por"
+  ru: "Заменить на"
+  fr: "Remplacer par"
+  ko: "바꿀 내용"
+  th: "แทนที่ด้วย"
+  vi: "Thay bằng"
+  it: "Sostituisci con"
+  pl: "Zamień na"
+  uk: "Замінити на"
+  sk: "Nahradiť s"
+  cs: "Nahradit s"
 batch_rename.replace_hint:
   en: What it becomes
   zh-TW: 它成為什麼
   zh-CN: 它变成什么
+  ja: "置換後の文字"
+  de: "Wird zu"
+  es: "En qué se convierte"
+  pt-BR: "Como fica"
+  ru: "Во что превращается"
+  fr: "Ce qu'il devient"
+  ko: "바뀔 이름"
+  th: "ชื่อที่จะได้"
+  vi: "Sẽ thành"
+  it: "Diventa"
+  pl: "Powstanie"
+  uk: "Стане"
+  sk: "Bude z"
+  cs: "Bude z"
 batch_rename.prefix:
   en: Prefix
   zh-TW: 前綴
   zh-CN: 前缀
+  ja: "接頭辞"
+  de: "Präfix"
+  es: "Prefijo"
+  pt-BR: "Prefixo"
+  ru: "Префикс"
+  fr: "Préfixe"
+  ko: "접두어"
+  th: "คำนำหน้า"
+  vi: "Tiền tố"
+  it: "Prefisso"
+  pl: "Prefiks"
+  uk: "Префікс"
+  sk: "Predpona"
+  cs: "Předpona"
 batch_rename.prefix_hint:
   en: "Before the name; {n} is the item's number"
   zh-TW: 名稱前面；{n} 為項目序號
   zh-CN: 名称前面；{n} 为项目序号
+  ja: "名前の前。{n} は項目の番号"
+  de: "Vor dem Namen; {n} ist die Nummer des Elements"
+  es: "Antes del nombre; {n} es el número del elemento"
+  pt-BR: "Antes do nome; {n} é o número do item"
+  ru: "Перед именем; {n} — номер элемента"
+  fr: "Avant le nom ; {n} est le numéro de l'élément"
+  ko: "이름 앞; {n}은 항목 번호"
+  th: "ก่อนชื่อ; {n} คือหมายเลขรายการ"
+  vi: "Trước tên; {n} là số thứ tự của mục"
+  it: "Prima del nome; {n} è il numero dell'elemento"
+  pl: "Przed nazwą; {n} to numer elementu"
+  uk: "Перед іменем; {n} — номер елемента"
+  sk: "Pred názvom; {n} je číslo položky"
+  cs: "Před názvem; {n} je číslo položky"
 batch_rename.suffix:
   en: Suffix
   zh-TW: 後綴
   zh-CN: 后缀
+  ja: "接尾辞"
+  de: "Suffix"
+  es: "Sufijo"
+  pt-BR: "Sufixo"
+  ru: "Суффикс"
+  fr: "Suffixe"
+  ko: "접미어"
+  th: "คำต่อท้าย"
+  vi: "Hậu tố"
+  it: "Suffisso"
+  pl: "Sufiks"
+  uk: "Суфікс"
+  sk: "Prípona"
+  cs: "Přípona"
 batch_rename.suffix_hint:
   en: "After the name; {n} is the item's number"
   zh-TW: 名稱後面；{n} 為項目序號
   zh-CN: 名称后面；{n} 为项目序号
+  ja: "名前の後。{n} は項目の番号"
+  de: "Nach dem Namen; {n} ist die Nummer des Elements"
+  es: "Después del nombre; {n} es el número del elemento"
+  pt-BR: "Depois do nome; {n} é o número do item"
+  ru: "После имени; {n} — номер элемента"
+  fr: "Après le nom ; {n} est le numéro de l'élément"
+  ko: "이름 뒤; {n}은 항목 번호"
+  th: "หลังชื่อ; {n} คือหมายเลขรายการ"
+  vi: "Sau tên; {n} là số thứ tự của mục"
+  it: "Dopo il nome; {n} è il numero dell'elemento"
+  pl: "Po nazwie; {n} to numer elementu"
+  uk: "Після імені; {n} — номер елемента"
+  sk: "Za názvom; {n} je číslo položky"
+  cs: "Za názvem; {n} je číslo položky"
 batch_rename.match_case:
   en: Match case
   zh-TW: 區分大小寫
   zh-CN: 区分大小写
+  ja: "大文字と小文字を区別"
+  de: "Groß-/Kleinschreibung beachten"
+  es: "Distinguir mayúsculas"
+  pt-BR: "Diferenciar maiúsculas"
+  ru: "Учитывать регистр"
+  fr: "Respecter la casse"
+  ko: "대/소문자 구분"
+  th: "แยกตัวพิมพ์เล็กใหญ่"
+  vi: "Phân biệt hoa thường"
+  it: "Distingui maiuscole"
+  pl: "Rozróżniaj wielkość liter"
+  uk: "Враховувати регістр"
+  sk: "Rozlišovať veľkosť písmen"
+  cs: "Rozlišovat velikost písmen"
 batch_rename.numbering:
   en: Numbering
   zh-TW: 序號
   zh-CN: 序号
+  ja: "連番"
+  de: "Nummerierung"
+  es: "Numeración"
+  pt-BR: "Numeração"
+  ru: "Нумерация"
+  fr: "Numérotation"
+  ko: "번호 매기기"
+  th: "ลำดับเลข"
+  vi: "Đánh số"
+  it: "Numerazione"
+  pl: "Numerowanie"
+  uk: "Нумерація"
+  sk: "Číslovanie"
+  cs: "Číslování"
 batch_rename.start:
   en: Start
   zh-TW: 起始
   zh-CN: 起始
+  ja: "開始"
+  de: "Start"
+  es: "Inicio"
+  pt-BR: "Início"
+  ru: "Начало"
+  fr: "Début"
+  ko: "시작"
+  th: "เริ่ม"
+  vi: "Bắt đầu"
+  it: "Inizio"
+  pl: "Początek"
+  uk: "Початок"
+  sk: "Začiatok"
+  cs: "Začátek"
 batch_rename.step:
   en: Step
   zh-TW: 步長
   zh-CN: 步长
+  ja: "間隔"
+  de: "Schritt"
+  es: "Paso"
+  pt-BR: "Passo"
+  ru: "Шаг"
+  fr: "Pas"
+  ko: "간격"
+  th: "ขั้น"
+  vi: "Bước"
+  it: "Passo"
+  pl: "Krok"
+  uk: "Крок"
+  sk: "Krok"
+  cs: "Krok"
 batch_rename.width:
   en: Digits
   zh-TW: 位數
   zh-CN: 位数
+  ja: "桁数"
+  de: "Stellen"
+  es: "Dígitos"
+  pt-BR: "Dígitos"
+  ru: "Цифры"
+  fr: "Chiffres"
+  ko: "자릿수"
+  th: "จำนวนหลัก"
+  vi: "Số chữ số"
+  it: "Cifre"
+  pl: "Cyfry"
+  uk: "Цифри"
+  sk: "Počet číslic"
+  cs: "Počet číslic"
 batch_rename.case_keep:
   en: Keep case
   zh-TW: 保持原樣
   zh-CN: 保持原样
+  ja: "大文字と小文字を保持"
+  de: "Schreibweise behalten"
+  es: "Mantener mayúsculas"
+  pt-BR: "Manter maiúsculas"
+  ru: "Сохранить регистр"
+  fr: "Conserver la casse"
+  ko: "대/소문자 유지"
+  th: "รักษาตัวพิมพ์"
+  vi: "Giữ hoa thường"
+  it: "Mantieni maiuscole"
+  pl: "Zachowaj wielkość liter"
+  uk: "Зберегти регістр"
+  sk: "Zachovať veľkosť písmen"
+  cs: "Zachovat velikost písmen"
 batch_rename.case_lower:
   en: Lowercase
   zh-TW: 全小寫
   zh-CN: 全小写
+  ja: "小文字"
+  de: "Kleinbuchstaben"
+  es: "Minúsculas"
+  pt-BR: "Minúsculas"
+  ru: "Нижний регистр"
+  fr: "Minuscules"
+  ko: "소문자"
+  th: "ตัวพิมพ์เล็ก"
+  vi: "Chữ thường"
+  it: "Minuscolo"
+  pl: "Małe litery"
+  uk: "Нижній регістр"
+  sk: "Malé písmená"
+  cs: "Malá písmena"
 batch_rename.case_upper:
   en: Uppercase
   zh-TW: 全大寫
   zh-CN: 全大写
+  ja: "大文字"
+  de: "Großbuchstaben"
+  es: "Mayúsculas"
+  pt-BR: "Maiúsculas"
+  ru: "Верхний регистр"
+  fr: "Majuscules"
+  ko: "대문자"
+  th: "ตัวพิมพ์ใหญ่"
+  vi: "Chữ hoa"
+  it: "Maiuscolo"
+  pl: "Wielkie litery"
+  uk: "Верхній регістр"
+  sk: "Veľké písmená"
+  cs: "Velká písmena"
 batch_rename.preview:
   en: Preview
   zh-TW: 預覽
   zh-CN: 预览
+  ja: "プレビュー"
+  de: "Vorschau"
+  es: "Vista previa"
+  pt-BR: "Prévia"
+  ru: "Предпросмотр"
+  fr: "Aperçu"
+  ko: "미리 보기"
+  th: "ตัวอย่าง"
+  vi: "Xem trước"
+  it: "Anteprima"
+  pl: "Podgląd"
+  uk: "Попередній перегляд"
+  sk: "Náhľad"
+  cs: "Náhled"
 batch_rename.will_rename:
   en: will be renamed
   zh-TW: 將重新命名
   zh-CN: 将重命名
+  ja: "名前変更されます"
+  de: "wird umbenannt"
+  es: "se renombrará"
+  pt-BR: "será renomeado"
+  ru: "будет переименовано"
+  fr: "sera renommé"
+  ko: "이름이 바뀝니다"
+  th: "จะถูกเปลี่ยนชื่อ"
+  vi: "sẽ được đổi tên"
+  it: "verrà rinominato"
+  pl: "zostanie zmieniona nazwa"
+  uk: "буде перейменовано"
+  sk: "bude premenované"
+  cs: "bude přejmenováno"
 batch_rename.unchanged:
   en: unchanged
   zh-TW: 不變
   zh-CN: 不变
+  ja: "変更なし"
+  de: "unverändert"
+  es: "sin cambios"
+  pt-BR: "sem alteração"
+  ru: "без изменений"
+  fr: "inchangé"
+  ko: "그대로"
+  th: "ไม่เปลี่ยน"
+  vi: "không đổi"
+  it: "invariato"
+  pl: "bez zmian"
+  uk: "без змін"
+  sk: "bez zmeny"
+  cs: "beze změny"
 batch_rename.conflict:
   en: conflict
   zh-TW: 衝突
   zh-CN: 冲突
+  ja: "競合"
+  de: "Konflikt"
+  es: "conflicto"
+  pt-BR: "conflito"
+  ru: "конфликт"
+  fr: "conflit"
+  ko: "충돌"
+  th: "ขัดแย้ง"
+  vi: "xung đột"
+  it: "conflitto"
+  pl: "konflikt"
+  uk: "конфлікт"
+  sk: "konflikt"
+  cs: "konflikt"
 batch_rename.showing_first:
   en: "Showing the first %{shown} of %{total}"
   zh-TW: "顯示前 %{shown} / %{total}"
   zh-CN: "显示前 %{shown} / %{total}"
+  ja: "最初の %{shown} / %{total} 件を表示"
+  de: "Erste %{shown} von %{total} werden angezeigt"
+  es: "Mostrando los primeros %{shown} de %{total}"
+  pt-BR: "Mostrando os primeiros %{shown} de %{total}"
+  ru: "Показаны первые %{shown} из %{total}"
+  fr: "Affichage des %{shown} premiers sur %{total}"
+  ko: "%{total}개 중 첫 %{shown}개 표시"
+  th: "แสดง %{shown} จาก %{total} รายการแรก"
+  vi: "Đang hiển thị %{shown} đầu trong %{total}"
+  it: "Mostrati i primi %{shown} di %{total}"
+  pl: "Pokazano pierwsze %{shown} z %{total}"
+  uk: "Показано перші %{shown} з %{total}"
+  sk: "Zobrazuje sa prvých %{shown} z %{total}"
+  cs: "Zobrazuje se prvních %{shown} z %{total}"
 batch_rename.summary_will:
   en: "Renaming %{changed} items"
   zh-TW: 將重新命名 %{changed} 項
   zh-CN: 将重命名 %{changed} 项
+  ja: "%{changed} 件の名前を変更"
+  de: "%{changed} Elemente werden umbenannt"
+  es: "Renombrando %{changed} elementos"
+  pt-BR: "Renomeando %{changed} itens"
+  ru: "Переименование: %{changed} элем."
+  fr: "Renommage de %{changed} éléments"
+  ko: "%{changed}개 항목 이름 바꾸기"
+  th: "กำลังเปลี่ยนชื่อ %{changed} รายการ"
+  vi: "Đang đổi tên %{changed} mục"
+  it: "Rinomina di %{changed} elementi"
+  pl: "Zmienianie nazw: %{changed}"
+  uk: "Перейменування: %{changed} ел."
+  sk: "Premenúva sa %{changed} položiek"
+  cs: "Přejmenovává se %{changed} položek"
 batch_rename.summary_will_and_unchanged:
   en: "Renaming %{changed} items · %{unchanged} unchanged"
   zh-TW: 將重新命名 %{changed} 項 · %{unchanged} 項不變
   zh-CN: 将重命名 %{changed} 项 · %{unchanged} 项不变
+  ja: "%{changed} 件の名前を変更 · %{unchanged} 件は変更なし"
+  de: "%{changed} Elemente werden umbenannt · %{unchanged} unverändert"
+  es: "Renombrando %{changed} elementos · %{unchanged} sin cambios"
+  pt-BR: "Renomeando %{changed} itens · %{unchanged} sem alteração"
+  ru: "Переименование: %{changed} элем. · %{unchanged} без изменений"
+  fr: "Renommage de %{changed} éléments · %{unchanged} inchangés"
+  ko: "%{changed}개 항목 이름 바꾸기 · %{unchanged}개 그대로"
+  th: "กำลังเปลี่ยนชื่อ %{changed} รายการ · %{unchanged} ไม่เปลี่ยน"
+  vi: "Đang đổi tên %{changed} mục · %{unchanged} không đổi"
+  it: "Rinomina di %{changed} elementi · %{unchanged} invariati"
+  pl: "Zmienianie nazw: %{changed} · %{unchanged} bez zmian"
+  uk: "Перейменування: %{changed} ел. · %{unchanged} без змін"
+  sk: "Premenúva sa %{changed} položiek · %{unchanged} bez zmeny"
+  cs: "Přejmenovává se %{changed} položek · %{unchanged} beze změny"
 batch_rename.summary_will_skip:
   en: "Renaming %{changed} items · %{skipped} left alone"
   zh-TW: 將重新命名 %{changed} 項 · 略過 %{skipped} 項
   zh-CN: 将重命名 %{changed} 项 · 跳过 %{skipped} 项
+  ja: "%{changed} 件の名前を変更 · %{skipped} 件はそのまま"
+  de: "%{changed} Elemente werden umbenannt · %{skipped} bleiben unverändert"
+  es: "Renombrando %{changed} elementos · %{skipped} se dejan igual"
+  pt-BR: "Renomeando %{changed} itens · %{skipped} ficam como estão"
+  ru: "Переименование: %{changed} элем. · %{skipped} без изменений"
+  fr: "Renommage de %{changed} éléments · %{skipped} laissés tels quels"
+  ko: "%{changed}개 항목 이름 바꾸기 · %{skipped}개 제외"
+  th: "กำลังเปลี่ยนชื่อ %{changed} รายการ · %{skipped} คงไว้"
+  vi: "Đang đổi tên %{changed} mục · giữ nguyên %{skipped}"
+  it: "Rinomina di %{changed} elementi · %{skipped} lasciati"
+  pl: "Zmienianie nazw: %{changed} · %{skipped} pominięto"
+  uk: "Перейменування: %{changed} ел. · %{skipped} без змін"
+  sk: "Premenúva sa %{changed} položiek · %{skipped} ponechaných"
+  cs: "Přejmenovává se %{changed} položek · %{skipped} ponecháno"
 batch_rename.summary_blocked:
   en: "%{blocked} items can't be renamed"
   zh-TW: 有 %{blocked} 項無法重新命名
   zh-CN: 有 %{blocked} 项无法重命名
+  ja: "%{blocked} 件は名前変更できません"
+  de: "%{blocked} Elemente können nicht umbenannt werden"
+  es: "%{blocked} elementos no se pueden renombrar"
+  pt-BR: "%{blocked} itens não podem ser renomeados"
+  ru: "Нельзя переименовать: %{blocked} элем."
+  fr: "%{blocked} éléments ne peuvent pas être renommés"
+  ko: "%{blocked}개 항목은 이름을 바꿀 수 없습니다"
+  th: "เปลี่ยนชื่อไม่ได้ %{blocked} รายการ"
+  vi: "Không thể đổi tên %{blocked} mục"
+  it: "%{blocked} elementi non possono essere rinominati"
+  pl: "Nie można zmienić nazw: %{blocked}"
+  uk: "Не можна перейменувати: %{blocked} ел."
+  sk: "%{blocked} položiek sa nedá premenovať"
+  cs: "%{blocked} položek nelze přejmenovat"
 batch_rename.summary_no_changes:
   en: No names to change
   zh-TW: 沒有需要更改的名稱
   zh-CN: 没有需要更改的名称
+  ja: "変更する名前はありません"
+  de: "Keine Namen zu ändern"
+  es: "No hay nombres que cambiar"
+  pt-BR: "Nenhum nome para alterar"
+  ru: "Нет имён для изменения"
+  fr: "Aucun nom à modifier"
+  ko: "바꿀 이름이 없습니다"
+  th: "ไม่มีชื่อที่ต้องเปลี่ยน"
+  vi: "Không có tên nào để đổi"
+  it: "Nessun nome da cambiare"
+  pl: "Brak nazw do zmiany"
+  uk: "Немає імен для зміни"
+  sk: "Žiadne názvy na zmenu"
+  cs: "Žádné názvy ke změně"
 batch_rename.checking:
   en: "Checking the folders for hidden items…"
   zh-TW: 正在核對資料夾中的隱藏項目…
   zh-CN: 正在核对文件夹中的隐藏项…
+  ja: "フォルダに隠し項目がないか確認しています…"
+  de: "Ordner werden auf versteckte Elemente geprüft…"
+  es: "Comprobando si las carpetas tienen elementos ocultos…"
+  pt-BR: "Verificando itens ocultos nas pastas…"
+  ru: "Проверка папок на скрытые элементы…"
+  fr: "Recherche d'éléments cachés dans les dossiers…"
+  ko: "폴더에 숨겨진 항목이 있는지 확인하는 중…"
+  th: "กำลังตรวจหาไฟล์ซ่อนในโฟลเดอร์…"
+  vi: "Đang kiểm tra mục ẩn trong thư mục…"
+  it: "Controllo degli elementi nascosti nelle cartelle…"
+  pl: "Sprawdzanie ukrytych elementów w folderach…"
+  uk: "Перевірка папок на приховані елементи…"
+  sk: "Kontrola skrytých položiek v priečinkoch…"
+  cs: "Kontrola skrytých položek ve složkách…"
 batch_rename.checked:
   en: Checked the folders for hidden items
   zh-TW: 已核對資料夾中的隱藏項目
   zh-CN: 已核对文件夹中的隐藏项
+  ja: "フォルダの隠し項目を確認しました"
+  de: "Ordner auf versteckte Elemente geprüft"
+  es: "Carpetas comprobadas en busca de elementos ocultos"
+  pt-BR: "Pastas verificadas quanto a itens ocultos"
+  ru: "Папки проверены на скрытые элементы"
+  fr: "Dossiers vérifiés pour les éléments cachés"
+  ko: "폴더의 숨겨진 항목을 확인했습니다"
+  th: "ตรวจหาไฟล์ซ่อนในโฟลเดอร์แล้ว"
+  vi: "Đã kiểm tra mục ẩn trong thư mục"
+  it: "Cartelle controllate per elementi nascosti"
+  pl: "Sprawdzono ukryte elementy w folderach"
+  uk: "Папки перевірено на приховані елементи"
+  sk: "Priečinky skontrolované na skryté položky"
+  cs: "Složky zkontrolovány na skryté položky"
 batch_rename.check_unavailable:
   en: "The folders couldn't be checked; what the list shows stands in"
   zh-TW: 無法核對資料夾，先按清單顯示的名稱
   zh-CN: 无法核对文件夹，暂按列表显示的名称
+  ja: "フォルダを確認できませんでした。一覧の内容で続行します"
+  de: "Die Ordner konnten nicht geprüft werden; es gilt die Liste"
+  es: "No se pudieron comprobar las carpetas; se usa lo que muestra la lista"
+  pt-BR: "Não foi possível verificar as pastas; vale o que a lista mostra"
+  ru: "Не удалось проверить папки; используется то, что видно в списке"
+  fr: "Les dossiers n'ont pas pu être vérifiés ; la liste fait foi"
+  ko: "폴더를 확인하지 못했습니다. 목록에 보이는 내용으로 진행합니다"
+  th: "ตรวจโฟลเดอร์ไม่ได้ จึงใช้รายการที่แสดงอยู่"
+  vi: "Không kiểm tra được thư mục; dùng nội dung danh sách đang thấy"
+  it: "Non è stato possibile controllare le cartelle; vale la lista"
+  pl: "Nie udało się sprawdzić folderów; obowiązuje lista"
+  uk: "Не вдалося перевірити папки; використовується те, що видно у списку"
+  sk: "Priečinky sa nepodarilo skontrolovať; platí zoznam"
+  cs: "Složky se nepodařilo zkontrolovat; platí seznam"
 batch_rename.apply:
   en: Rename
   zh-TW: 重新命名
   zh-CN: 重命名
+  ja: "名前変更"
+  de: "Umbenennen"
+  es: "Renombrar"
+  pt-BR: "Renomear"
+  ru: "Переименовать"
+  fr: "Renommer"
+  ko: "이름 바꾸기"
+  th: "เปลี่ยนชื่อ"
+  vi: "Đổi tên"
+  it: "Rinomina"
+  pl: "Zmień nazwy"
+  uk: "Перейменувати"
+  sk: "Premenovať"
+  cs: "Přejmenovat"
 batch_rename.apply_count:
   en: "Rename %{count} items"
   zh-TW: 重新命名 %{count} 項
   zh-CN: 重命名 %{count} 项
+  ja: "%{count} 件の名前を変更"
+  de: "%{count} Elemente umbenennen"
+  es: "Renombrar %{count} elementos"
+  pt-BR: "Renomear %{count} itens"
+  ru: "Переименовать %{count} элем."
+  fr: "Renommer %{count} éléments"
+  ko: "%{count}개 항목 이름 바꾸기"
+  th: "เปลี่ยนชื่อ %{count} รายการ"
+  vi: "Đổi tên %{count} mục"
+  it: "Rinomina %{count} elementi"
+  pl: "Zmień nazwy %{count} elementów"
+  uk: "Перейменувати %{count} ел."
+  sk: "Premenovať %{count} položiek"
+  cs: "Přejmenovat %{count} položek"
 batch_rename.apply_count_skip:
   en: "Rename %{count} items · %{skipped} left alone"
   zh-TW: 重新命名 %{count} 項 · 略過 %{skipped} 項
   zh-CN: 重命名 %{count} 项 · 跳过 %{skipped} 项
+  ja: "%{count} 件の名前を変更 · %{skipped} 件はそのまま"
+  de: "%{count} Elemente umbenennen · %{skipped} bleiben unverändert"
+  es: "Renombrar %{count} elementos · %{skipped} se dejan igual"
+  pt-BR: "Renomear %{count} itens · %{skipped} ficam como estão"
+  ru: "Переименовать %{count} элем. · %{skipped} без изменений"
+  fr: "Renommer %{count} éléments · %{skipped} laissés tels quels"
+  ko: "%{count}개 항목 이름 바꾸기 · %{skipped}개 제외"
+  th: "เปลี่ยนชื่อ %{count} รายการ · %{skipped} คงไว้"
+  vi: "Đổi tên %{count} mục · giữ nguyên %{skipped}"
+  it: "Rinomina %{count} elementi · %{skipped} lasciati"
+  pl: "Zmień nazwy %{count} elementów · %{skipped} pominięto"
+  uk: "Перейменувати %{count} ел. · %{skipped} без змін"
+  sk: "Premenovať %{count} položiek · %{skipped} ponechaných"
+  cs: "Přejmenovat %{count} položek · %{skipped} ponecháno"
 batch_rename.unified_note:
   en: Extensions are kept. When several items share an extension they are numbered; numbers already in the folder are passed over.
   zh-TW: 擴展名會保留。多個項目同為一個擴展名時會自動編號，資料夾中已佔用的編號會自動跳過。
   zh-CN: 扩展名会保留。多个项目同一扩展名时自动编号，文件夹中已占用的编号会自动跳过。
+  ja: "拡張子は保持されます。同じ拡張子の項目が複数ある場合は番号が付き、フォルダ内で使用済みの番号は飛ばされます。"
+  de: "Endungen bleiben erhalten. Haben mehrere Elemente dieselbe Endung, werden sie nummeriert; bereits im Ordner vorhandene Nummern werden übersprungen."
+  es: "Se conservan las extensiones. Si varios elementos comparten extensión se numeran; los números que ya existen en la carpeta se saltan."
+  pt-BR: "As extensões são mantidas. Quando vários itens compartilham uma extensão, eles são numerados; números já existentes na pasta são pulados."
+  ru: "Расширения сохраняются. Если у нескольких элементов одинаковое расширение, они нумеруются; уже занятые в папке номера пропускаются."
+  fr: "Les extensions sont conservées. Quand plusieurs éléments partagent une extension, ils sont numérotés ; les numéros déjà présents dans le dossier sont sautés."
+  ko: "확장자는 유지됩니다. 같은 확장자의 항목이 여러 개면 번호가 붙으며, 폴더에 이미 있는 번호는 건너뜁니다."
+  th: "นามสกุลจะถูกเก็บไว้ หากมีหลายรายการใช้นามสกุลเดียวกันจะใส่เลขให้ และข้ามหมายเลขที่มีอยู่แล้วในโฟลเดอร์"
+  vi: "Phần mở rộng được giữ. Khi nhiều mục có cùng phần mở rộng, chúng được đánh số; các số đã có trong thư mục sẽ bị bỏ qua."
+  it: "Le estensioni vengono mantenute. Se più elementi condividono un'estensione vengono numerati; i numeri già presenti nella cartella vengono saltati."
+  pl: "Rozszerzenia zostają. Gdy kilka elementów ma to samo rozszerzenie, są numerowane; numery już obecne w folderze są pomijane."
+  uk: "Розширення зберігаються. Якщо кілька елементів мають однакове розширення, вони нумеруються; уже зайняті в папці номери пропускаються."
+  sk: "Prípony sa zachovajú. Keď viac položiek zdieľa príponu, číslujú sa; čísla už v priečinku sa preskakujú."
+  cs: "Přípony se zachovají. Když více položek sdílí příponu, číslují se; čísla už ve složce se přeskakují."
 batch_rename.rules_note:
   en: "Rules are applied as find and replace, then case, then prefix and suffix. Extensions are kept, and items are numbered in the order shown when numbering is on."
   zh-TW: 依「查找取代 → 大小寫 → 前綴/後綴」套用；擴展名保持不變，勾選序號時按顯示順序編號。
   zh-CN: 按“查找替换 → 大小写 → 前缀/后缀”套用；扩展名保持不变，勾选序号时按显示顺序编号。
+  ja: "ルールは検索と置換、大文字と小文字、接頭辞と接尾辞の順に適用されます。拡張子は保持され、連番がオンの場合は表示順に番号が付きます。"
+  de: "Regeln werden als Suchen und Ersetzen, dann Schreibweise, dann Präfix und Suffix angewendet. Endungen bleiben erhalten; bei Nummerierung werden die Elemente in der angezeigten Reihenfolge nummeriert."
+  es: "Las reglas se aplican como buscar y reemplazar, después mayúsculas y luego prefijo y sufijo. Se conservan las extensiones y, con la numeración activa, se numeran en el orden mostrado."
+  pt-BR: "As regras são aplicadas como localizar e substituir, depois maiúsculas, depois prefixo e sufixo. As extensões são mantidas e, com a numeração ativa, os itens são numerados na ordem exibida."
+  ru: "Правила применяются так: найти и заменить, затем регистр, затем префикс и суффикс. Расширения сохраняются; при включённой нумерации элементы нумеруются в показанном порядке."
+  fr: "Les règles s'appliquent dans l'ordre : rechercher et remplacer, casse, puis préfixe et suffixe. Les extensions sont conservées et, avec la numérotation, les éléments sont numérotés selon l'ordre affiché."
+  ko: "규칙은 찾기/바꾸기, 대/소문자, 접두어/접미어 순서로 적용됩니다. 확장자는 유지되며, 번호 매기기를 켜면 표시 순서대로 번호가 붙습니다."
+  th: "ใช้กฎตามลำดับ ค้นหาและแทนที่ ตัวพิมพ์ใหญ่เล็ก แล้วคำนำหน้าและคำต่อท้าย นามสกุลถูกเก็บไว้ และเมื่อเปิดลำดับเลขจะเรียงตามลำดับที่แสดง"
+  vi: "Quy tắc áp dụng theo thứ tự tìm và thay, chữ hoa thường, rồi tiền tố và hậu tố. Phần mở rộng được giữ và khi bật đánh số, các mục được đánh số theo thứ tự hiển thị."
+  it: "Le regole si applicano come trova e sostituisci, poi maiuscole, poi prefisso e suffisso. Le estensioni restano e, con la numerazione attiva, gli elementi sono numerati nell'ordine mostrato."
+  pl: "Reguły stosuje się po kolei: znajdź i zamień, wielkość liter, prefiks i sufiks. Rozszerzenia zostają, a przy włączonym numerowaniu elementy są numerowane w pokazanej kolejności."
+  uk: "Правила застосовуються так: знайти й замінити, потім регістр, потім префікс і суфікс. Розширення зберігаються; увімкнена нумерація нумерує елементи в показаному порядку."
+  sk: "Pravidlá sa uplatnia ako nájsť a nahradiť, potom veľkosť písmen, potom predpona a prípona. Prípony sa zachovajú a pri zapnutom číslovaní sa položky číslujú v zobrazenom poradí."
+  cs: "Pravidla se použijí jako najít a nahradit, pak velikost písmen, pak předpona a přípona. Přípony se zachovají a při zapnutém číslování se položky číslují v zobrazeném pořadí."
 batch_rename.error_empty_name:
   en: Type a new name
   zh-TW: 請輸入新名稱
   zh-CN: 请输入新名称
+  ja: "新しい名前を入力してください"
+  de: "Einen neuen Namen eingeben"
+  es: "Escribe un nombre nuevo"
+  pt-BR: "Digite um novo nome"
+  ru: "Введите новое имя"
+  fr: "Saisissez un nouveau nom"
+  ko: "새 이름을 입력하세요"
+  th: "พิมพ์ชื่อใหม่"
+  vi: "Nhập tên mới"
+  it: "Digita un nuovo nome"
+  pl: "Wpisz nową nazwę"
+  uk: "Введіть нове ім'я"
+  sk: "Zadajte nový názov"
+  cs: "Zadejte nový název"
 batch_rename.error_numbers:
   en: The numbering's start, step or digits are not what they must be
   zh-TW: 序號的起始、步長或位數不合規定
   zh-CN: 序号的起始、步长或位数不合规定
+  ja: "連番の開始、間隔、桁数が正しくありません"
+  de: "Start, Schritt oder Stellen der Nummerierung sind nicht gültig"
+  es: "El inicio, el paso o los dígitos de la numeración no son válidos"
+  pt-BR: "O início, o passo ou os dígitos da numeração não são válidos"
+  ru: "Начало, шаг или число цифр нумерации заданы неверно"
+  fr: "Le début, le pas ou le nombre de chiffres de la numérotation sont invalides"
+  ko: "번호 매기기의 시작, 간격 또는 자릿수가 올바르지 않습니다"
+  th: "ค่าเริ่มต้น ขั้น หรือจำนวนหลักของลำดับเลขไม่ถูกต้อง"
+  vi: "Giá trị bắt đầu, bước hoặc số chữ số không hợp lệ"
+  it: "Inizio, passo o cifre della numerazione non sono validi"
+  pl: "Początek, krok lub liczba cyfr numerowania są nieprawidłowe"
+  uk: "Початок, крок або кількість цифр нумерації задані неправильно"
+  sk: "Začiatok, krok alebo počet číslic číslovania nie sú správne"
+  cs: "Začátek, krok nebo počet číslic číslování nejsou správné"
 batch_rename.error_empty_stem:
   en: The name would be left empty
   zh-TW: 名稱主體會為空
   zh-CN: 名称主体会为空
+  ja: "名前が空になります"
+  de: "Der Name wäre leer"
+  es: "El nombre quedaría vacío"
+  pt-BR: "O nome ficaria vazio"
+  ru: "Имя останется пустым"
+  fr: "Le nom serait vide"
+  ko: "이름이 비게 됩니다"
+  th: "ชื่อจะว่างเปล่า"
+  vi: "Tên sẽ bị bỏ trống"
+  it: "Il nome resterebbe vuoto"
+  pl: "Nazwa byłaby pusta"
+  uk: "Ім'я залишиться порожнім"
+  sk: "Názov by zostal prázdny"
+  cs: "Název by zůstal prázdný"
 batch_rename.error_bad_chars:
   en: The name has characters the file system won't take
   zh-TW: 名稱包含無效字元
   zh-CN: 名称包含非法字符
+  ja: "ファイルシステムで使えない文字が含まれています"
+  de: "Der Name enthält Zeichen, die das Dateisystem nicht annimmt"
+  es: "El nombre tiene caracteres que el sistema de archivos no acepta"
+  pt-BR: "O nome tem caracteres que o sistema de arquivos não aceita"
+  ru: "В имени есть символы, которые не принимает файловая система"
+  fr: "Le nom contient des caractères refusés par le système de fichiers"
+  ko: "파일 시스템이 허용하지 않는 문자가 있습니다"
+  th: "ชื่อมีอักขระที่ระบบไฟล์ไม่รับ"
+  vi: "Tên có ký tự hệ thống tệp không chấp nhận"
+  it: "Il nome contiene caratteri che il file system non accetta"
+  pl: "Nazwa zawiera znaki, których system plików nie przyjmuje"
+  uk: "В імені є символи, які не приймає файлова система"
+  sk: "Názov obsahuje znaky, ktoré súborový systém neprijme"
+  cs: "Název obsahuje znaky, které souborový systém nepřijme"
 batch_rename.error_trailing:
   en: The name can't end with a dot or a space
   zh-TW: 名稱不能以句點或空格結尾
   zh-CN: 名称不能以点或空格结尾
+  ja: "名前の末尾にピリオドやスペースは使えません"
+  de: "Der Name darf nicht mit Punkt oder Leerzeichen enden"
+  es: "El nombre no puede terminar en punto ni espacio"
+  pt-BR: "O nome não pode terminar com ponto ou espaço"
+  ru: "Имя не может заканчиваться точкой или пробелом"
+  fr: "Le nom ne peut pas finir par un point ou un espace"
+  ko: "이름 끝에 점이나 공백을 둘 수 없습니다"
+  th: "ชื่อต้องไม่ลงท้ายด้วยจุดหรือช่องว่าง"
+  vi: "Tên không được kết thúc bằng dấu chấm hoặc khoảng trắng"
+  it: "Il nome non può finire con punto o spazio"
+  pl: "Nazwa nie może kończyć się kropką ani spacją"
+  uk: "Ім'я не може закінчуватися крапкою або пробілом"
+  sk: "Názov nemôže končiť bodkou ani medzerou"
+  cs: "Název nemůže končit tečkou ani mezerou"
 batch_rename.error_too_long:
   en: The name is too long
   zh-TW: 名稱過長
   zh-CN: 名称过长
+  ja: "名前が長すぎます"
+  de: "Der Name ist zu lang"
+  es: "El nombre es demasiado largo"
+  pt-BR: "O nome é longo demais"
+  ru: "Имя слишком длинное"
+  fr: "Le nom est trop long"
+  ko: "이름이 너무 깁니다"
+  th: "ชื่อยาวเกินไป"
+  vi: "Tên quá dài"
+  it: "Il nome è troppo lungo"
+  pl: "Nazwa jest zbyt długa"
+  uk: "Ім'я занадто довге"
+  sk: "Názov je príliš dlhý"
+  cs: "Název je příliš dlouhý"
 batch_rename.error_reserved:
   en: The name is reserved by Windows
   zh-TW: 該名稱是 Windows 保留名稱
   zh-CN: 该名称是 Windows 保留名称
+  ja: "Windows で予約されている名前です"
+  de: "Der Name ist von Windows reserviert"
+  es: "El nombre está reservado por Windows"
+  pt-BR: "O nome é reservado pelo Windows"
+  ru: "Это имя зарезервировано Windows"
+  fr: "Ce nom est réservé par Windows"
+  ko: "Windows에서 예약한 이름입니다"
+  th: "ชื่อนี้ Windows สงวนไว้"
+  vi: "Tên này do Windows dành riêng"
+  it: "Il nome è riservato da Windows"
+  pl: "Ta nazwa jest zastrzeżona przez Windows"
+  uk: "Це ім'я зарезервовано Windows"
+  sk: "Názov je rezervovaný Windows"
+  cs: "Název je vyhrazený Windows"
 batch_rename.error_duplicate:
   en: Two items of the batch would come out the same
   zh-TW: 批次內多個項目會得到同一名稱
   zh-CN: 批内多个项目会得到同一个名称
+  ja: "バッチ内の 2 項目が同じ名前になります"
+  de: "Zwei Elemente des Stapels würden denselben Namen bekommen"
+  es: "Dos elementos del lote acabarían con el mismo nombre"
+  pt-BR: "Dois itens do lote ficariam com o mesmo nome"
+  ru: "Два элемента пакета получат одинаковое имя"
+  fr: "Deux éléments du lot auraient le même nom"
+  ko: "일괄 항목 두 개가 같은 이름이 됩니다"
+  th: "สองรายการในชุดจะได้ชื่อเดียวกัน"
+  vi: "Hai mục trong nhóm sẽ trùng tên"
+  it: "Due elementi del blocco avrebbero lo stesso nome"
+  pl: "Dwa elementy zbioru otrzymałyby tę samą nazwę"
+  uk: "Два елементи пакета отримають однакове ім'я"
+  sk: "Dve položky dávky by mali rovnaký názov"
+  cs: "Dvě položky dávky by měly stejný název"
 batch_rename.error_taken:
   en: The name is already in the folder
   zh-TW: 該名稱已存在於資料夾中
   zh-CN: 该名称已存在于文件夹中
+  ja: "その名前はフォルダに既にあります"
+  de: "Der Name ist bereits im Ordner vorhanden"
+  es: "El nombre ya está en la carpeta"
+  pt-BR: "O nome já existe na pasta"
+  ru: "Такое имя уже есть в папке"
+  fr: "Ce nom existe déjà dans le dossier"
+  ko: "폴더에 이미 있는 이름입니다"
+  th: "มีชื่อนี้ในโฟลเดอร์แล้ว"
+  vi: "Tên đã có trong thư mục"
+  it: "Il nome è già nella cartella"
+  pl: "Ta nazwa już jest w folderze"
+  uk: "Таке ім'я вже є в папці"
+  sk: "Názov už je v priečinku"
+  cs: "Název už je ve složce"
 batch_rename.error_occupies:
   en: The name is another item's, and swapping them isn't supported
   zh-TW: 該名稱是另一項的原名稱，互換暫不支持
   zh-CN: 该名称是另一项的原名称，互换暂不支持
+  ja: "その名前は別の項目のもので、入れ替えには対応していません"
+  de: "Der Name gehört einem anderen Element; Tauschen wird nicht unterstützt"
+  es: "El nombre es de otro elemento y no se admite intercambiarlos"
+  pt-BR: "O nome pertence a outro item e a troca não é suportada"
+  ru: "Это имя другого элемента; перестановка не поддерживается"
+  fr: "Ce nom appartient à un autre élément ; l'échange n'est pas pris en charge"
+  ko: "다른 항목의 이름이며 서로 바꾸기는 지원되지 않습니다"
+  th: "ชื่อนี้เป็นของอีกรายการ และไม่รองรับการสลับ"
+  vi: "Tên thuộc về mục khác và không hỗ trợ hoán đổi"
+  it: "Il nome è di un altro elemento e lo scambio non è supportato"
+  pl: "Nazwa należy do innego elementu, a zamiana nie jest obsługiwana"
+  uk: "Це ім'я іншого елемента; перестановка не підтримується"
+  sk: "Názov patrí inej položke a zámena nie je podporovaná"
+  cs: "Název patří jiné položce a záměna není podporována"
 batch_rename.error_shown:
   en: The folder's own display name can't be renamed by rules
   zh-TW: 資料夾的顯示名稱無法以規則重新命名
   zh-CN: 文件夹的显示名称无法用规则重命名
+  ja: "フォルダの表示名はルールで名前変更できません"
+  de: "Der angezeigte Name des Ordners kann nicht per Regel umbenannt werden"
+  es: "El nombre visible de la carpeta no se puede renombrar con reglas"
+  pt-BR: "O nome exibido da pasta não pode ser renomeado por regras"
+  ru: "Отображаемое имя папки нельзя изменить правилами"
+  fr: "Le nom affiché du dossier ne peut pas être modifié par des règles"
+  ko: "폴더의 표시 이름은 규칙으로 바꿀 수 없습니다"
+  th: "ชื่อที่แสดงของโฟลเดอร์เปลี่ยนตามกฎไม่ได้"
+  vi: "Tên hiển thị của thư mục không thể đổi bằng quy tắc"
+  it: "Il nome visualizzato della cartella non può essere rinominato con regole"
+  pl: "Wyświetlanej nazwy folderu nie można zmienić regułami"
+  uk: "Відображуване ім'я папки не можна змінити правилами"
+  sk: "Zobrazovaný názov priečinka sa nedá zmeniť pravidlami"
+  cs: "Zobrazovaný název složky nelze změnit pravidly"
 batch_rename.error_nested:
   en: A folder and an item inside it are both selected
   zh-TW: 同時選中了資料夾及其中的項目
   zh-CN: 同时选中了文件夹及其中的项目
+  ja: "フォルダとその中の項目が両方選択されています"
+  de: "Ein Ordner und ein Element darin sind beide ausgewählt"
+  es: "Se seleccionaron una carpeta y un elemento dentro de ella"
+  pt-BR: "Uma pasta e um item dentro dela estão ambos selecionados"
+  ru: "Выбраны папка и элемент внутри неё"
+  fr: "Un dossier et un élément qu'il contient sont tous deux sélectionnés"
+  ko: "폴더와 그 안의 항목이 모두 선택되었습니다"
+  th: "เลือกทั้งโฟลเดอร์และรายการที่อยู่ข้างใน"
+  vi: "Đã chọn cả thư mục và một mục bên trong"
+  it: "Sono selezionati una cartella e un elemento al suo interno"
+  pl: "Wybrano folder i element w nim"
+  uk: "Вибрано папку та елемент у ній"
+  sk: "Je vybraný priečinok aj položka v ňom"
+  cs: "Je vybrána složka i položka v ní"
 
 remote.opened_copy:
   en: This is a copy. Changes to it aren't saved back where it came from.

@@ -7348,6 +7348,12 @@ preview.apk_unreadable:
   fr: "Impossible de lire les informations de l'APK"
   ko: "APK 정보를 읽을 수 없습니다"
   th: "ไม่สามารถอ่านข้อมูล APK ได้"
+  vi: "Không đọc được thông tin APK"
+  it: "Impossibile leggere le informazioni APK"
+  pl: "Nie można odczytać informacji APK"
+  uk: "Не вдалося прочитати відомості APK"
+  sk: "Nedá sa prečítať informácie APK"
+  cs: "Nelze přečíst informace APK"
 preview.apk_unsigned:
   en: Unsigned
   zh-TW: 未簽名
@@ -7360,6 +7366,12 @@ preview.apk_unsigned:
   fr: Non signé
   ko: 서명 없음
   th: "ไม่ได้ลงนาม"
+  vi: "Chưa ký"
+  it: "Non firmato"
+  pl: "Niepodpisany"
+  uk: "Не підписано"
+  sk: "Nepodpísané"
+  cs: "Nepodepsáno"
 preview.apk_signature_unverified:
   en: "Not verified (parse only)"
   zh-TW: "未驗證（僅解析）"
@@ -7372,6 +7384,12 @@ preview.apk_signature_unverified:
   fr: "Non vérifié (analyse seulement)"
   ko: "미검증 (해석만)"
   th: "ไม่ได้ตรวจสอบ (แยกวิเคราะห์เท่านั้น)"
+  vi: "Chưa xác minh (chỉ phân tích)"
+  it: "Non verificato (solo analisi)"
+  pl: "Niezweryfikowany (tylko analiza)"
+  uk: "Не перевірено (лише розбір)"
+  sk: "Neoverené (iba analýza)"
+  cs: "Neověřeno (pouze analýza)"
 preview.apk_application_name:
   en: Application name
   zh-TW: 應用程式名稱
@@ -7384,6 +7402,12 @@ preview.apk_application_name:
   fr: Nom de l'application
   ko: 앱 이름
   th: "ชื่อแอปพลิเคชัน"
+  vi: "Tên ứng dụng"
+  it: "Nome applicazione"
+  pl: "Nazwa aplikacji"
+  uk: "Назва застосунку"
+  sk: "Názov aplikácie"
+  cs: "Název aplikace"
 preview.apk_package_name:
   en: Package
   zh-TW: 套件
@@ -7396,6 +7420,12 @@ preview.apk_package_name:
   fr: Paquet
   ko: 패키지
   th: "แพ็กเกจ"
+  vi: "Gói"
+  it: "Pacchetto"
+  pl: "Pakiet"
+  uk: "Пакет"
+  sk: "Balík"
+  cs: "Balíček"
 preview.apk_version_name:
   en: Version
   zh-TW: 版本
@@ -7408,6 +7438,12 @@ preview.apk_version_name:
   fr: Version
   ko: 버전
   th: "เวอร์ชัน"
+  vi: "Phiên bản"
+  it: "Versione"
+  pl: "Wersja"
+  uk: "Версія"
+  sk: "Verzia"
+  cs: "Verze"
 preview.apk_version_code:
   en: Version code
   zh-TW: 版本代碼
@@ -7420,6 +7456,12 @@ preview.apk_version_code:
   fr: Code de version
   ko: 버전 코드
   th: "รหัสเวอร์ชัน"
+  vi: "Mã phiên bản"
+  it: "Codice versione"
+  pl: "Kod wersji"
+  uk: "Код версії"
+  sk: "Kód verzie"
+  cs: "Kód verze"
 preview.apk_signature_scheme:
   en: Signature scheme
   zh-TW: 簽名方案
@@ -7432,6 +7474,12 @@ preview.apk_signature_scheme:
   fr: Schéma de signature
   ko: 서명 방식
   th: "รูปแบบลายเซ็น"
+  vi: "Lược đồ chữ ký"
+  it: "Schema di firma"
+  pl: "Schemat podpisu"
+  uk: "Схема підпису"
+  sk: "Schéma podpisu"
+  cs: "Schéma podpisu"
 preview.apk_signature_status:
   en: Signature status
   zh-TW: 簽名狀態
@@ -7444,6 +7492,12 @@ preview.apk_signature_status:
   fr: État de la signature
   ko: 서명 상태
   th: "สถานะลายเซ็น"
+  vi: "Trạng thái chữ ký"
+  it: "Stato della firma"
+  pl: "Stan podpisu"
+  uk: "Стан підпису"
+  sk: "Stav podpisu"
+  cs: "Stav podpisu"
 preview.apk_certificate_subject:
   en: Certificate subject
   zh-TW: 憑證主體
@@ -7456,6 +7510,12 @@ preview.apk_certificate_subject:
   fr: Sujet du certificat
   ko: 인증서 주체
   th: "ผู้ถือใบรับรอง"
+  vi: "Chủ thể chứng chỉ"
+  it: "Soggetto del certificato"
+  pl: "Podmiot certyfikatu"
+  uk: "Суб'єкт сертифіката"
+  sk: "Subjekt certifikátu"
+  cs: "Předmět certifikátu"
 preview.apk_certificate_issuer:
   en: Issuer
   zh-TW: 簽發者
@@ -7468,6 +7528,12 @@ preview.apk_certificate_issuer:
   fr: Émetteur
   ko: 발급자
   th: "ผู้ออกใบรับรอง"
+  vi: "Nhà phát hành"
+  it: "Emittente"
+  pl: "Wystawca"
+  uk: "Видавець"
+  sk: "Vydavateľ"
+  cs: "Vydavatel"
 preview.apk_certificate_validity:
   en: Validity
   zh-TW: 有效期
@@ -7480,6 +7546,12 @@ preview.apk_certificate_validity:
   fr: Validité
   ko: 유효 기간
   th: "อายุการใช้งาน"
+  vi: "Hiệu lực"
+  it: "Validità"
+  pl: "Ważność"
+  uk: "Термін дії"
+  sk: "Platnosť"
+  cs: "Platnost"
 preview.apk_certificate_algorithm:
   en: Algorithm
   zh-TW: 演算法
@@ -7492,6 +7564,12 @@ preview.apk_certificate_algorithm:
   fr: Algorithme
   ko: 알고리즘
   th: "อัลกอริทึม"
+  vi: "Thuật toán"
+  it: "Algoritmo"
+  pl: "Algorytm"
+  uk: "Алгоритм"
+  sk: "Algoritmus"
+  cs: "Algoritmus"
 preview.apk_certificate_sha256:
   en: SHA-256 fingerprint
   zh-TW: SHA-256 指紋
@@ -7504,6 +7582,12 @@ preview.apk_certificate_sha256:
   fr: Empreinte SHA-256
   ko: SHA-256 지문
   th: "ลายนิ้วมือ SHA-256"
+  vi: "Vân tay SHA-256"
+  it: "Impronta SHA-256"
+  pl: "Odcisk SHA-256"
+  uk: "Відбиток SHA-256"
+  sk: "Odtlačok SHA-256"
+  cs: "Otisk SHA-256"
 preview.apk_copy_application_name:
   en: "Copy application name"
   zh-TW: "複製應用程式名稱"
@@ -7516,6 +7600,12 @@ preview.apk_copy_application_name:
   fr: "Copier le nom de l'application"
   ko: "앱 이름 복사"
   th: "คัดลอกชื่อแอปพลิเคชัน"
+  vi: "Sao chép tên ứng dụng"
+  it: "Copia nome applicazione"
+  pl: "Kopiuj nazwę aplikacji"
+  uk: "Копіювати назву застосунку"
+  sk: "Kopírovať názov aplikácie"
+  cs: "Kopírovat název aplikace"
 preview.apk_copy_package_name:
   en: "Copy package name"
   zh-TW: "複製套件"
@@ -7528,3 +7618,9 @@ preview.apk_copy_package_name:
   fr: "Copier le nom du paquet"
   ko: "패키지 이름 복사"
   th: "คัดลอกชื่อแพ็กเกจ"
+  vi: "Sao chép tên gói"
+  it: "Copia nome pacchetto"
+  pl: "Kopiuj nazwę pakietu"
+  uk: "Копіювати назву пакета"
+  sk: "Kopírovať názov balíka"
+  cs: "Kopírovat název balíčku"
