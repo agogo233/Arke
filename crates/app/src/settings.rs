@@ -1629,7 +1629,7 @@ impl Default for Settings {
             queue_same_drive: true,
             verify_copies: false,
             conflict_policy: ConflictPolicy::default(),
-            new_folder_date_name: true,
+            new_folder_date_name: false,
             external_copy: String::new(),
             double_click_up: false,
             folder_sizes: true,

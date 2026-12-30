@@ -73,8 +73,8 @@ fn background_menu_new_text_file_and_more_options(cx: &mut TestAppContext) {
     );
 }
 
-/// The "New" submenu's date row: checked by default; picking it flips the persisted setting, and
-/// the check follows it on the next opening.
+/// The "New" submenu's date row: off by default, so existing habits stay; picking it flips the
+/// persisted setting, and the check follows it on the next opening.
 #[gpui::test]
 fn the_new_submenus_date_row_toggles_the_setting(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
@@ -93,7 +93,7 @@ fn the_new_submenus_date_row_toggles_the_setting(cx: &mut TestAppContext) {
                 .new_folder_date_name
         })
     };
-    assert!(dated(), "dated names are the default");
+    assert!(!dated(), "dated names are opt-in, not the default");
 
     let open_new = || {
         right_click(&view, cx, None);
@@ -114,19 +114,19 @@ fn the_new_submenus_date_row_toggles_the_setting(cx: &mut TestAppContext) {
 
     open_new();
     assert!(
-        checked_at_1().contains(&t!("menu.new_folder_date").into_owned()),
-        "the row is checked while the setting is on"
+        !checked_at_1().contains(&t!("menu.new_folder_date").into_owned()),
+        "the row is unchecked while the setting is off"
     );
     run_command(&view, cx, MenuCommand::ToggleNewFolderDate);
-    assert!(!dated(), "picking it turns the setting off");
+    assert!(dated(), "picking it turns the setting on");
 
     open_new();
     assert!(
-        !checked_at_1().contains(&t!("menu.new_folder_date").into_owned()),
+        checked_at_1().contains(&t!("menu.new_folder_date").into_owned()),
         "the check follows the setting"
     );
     run_command(&view, cx, MenuCommand::ToggleNewFolderDate);
-    assert!(dated(), "and back on");
+    assert!(!dated(), "and back off");
 }
 
 /// Shortcuts to folders open inside Arke; shortcuts to files go to the default app. The menu has
