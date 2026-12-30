@@ -286,6 +286,9 @@ pub(crate) struct SettingsPanel {
 struct RuleEdit {
     /// The rule the inputs show; `None` while there are no rules.
     target: std::cell::Cell<Option<usize>>,
+    /// The stored name/extensions last loaded into the boxes: an outside change that leaves the
+    /// count alone is noticed by comparing with this.
+    synced: Option<(String, String)>,
     name: Entity<TextInput>,
     _name_sub: Subscription,
     exts: Entity<TextInput>,
@@ -919,6 +922,7 @@ impl SettingsPanel {
                 TextInput::new(t!("settings.color_rules_exts_ph").to_string(), cx).key_stop()
             });
             let exts_sub = cx.subscribe_in(&exts, window, Self::on_rule_exts_input);
+            let synced = target.map(|ix| (rules[ix].name.clone(), rules[ix].exts.clone()));
             if let Some(ix) = target {
                 let rule = &rules[ix];
                 name.update(cx, |i, cx| i.replace_text(rule.name.clone(), cx));
@@ -926,6 +930,7 @@ impl SettingsPanel {
             }
             RuleEdit {
                 target: std::cell::Cell::new(target),
+                synced,
                 name,
                 _name_sub: name_sub,
                 exts,
@@ -1834,19 +1839,48 @@ impl SettingsPanel {
                 }
             });
         }
+        self.rule_edit.synced = target.map(|ix| {
+            (
+                settings.color_rules[ix].name.clone(),
+                settings.color_rules[ix].exts.clone(),
+            )
+        });
+    }
+
+    /// Writes what the name/extensions boxes hold into the rule being edited (a draft kept in
+    /// the box is not lost when the editor moves to another rule or the list changes).
+    fn commit_rule_draft(&mut self, cx: &mut Context<Self>) {
+        let target = self.rule_edit.target.get();
+        let name = self.rule_edit.name.read(cx).committed_text().to_string();
+        let exts = self.rule_edit.exts.read(cx).committed_text().to_string();
+        set(cx, move |s| {
+            if let Some(ix) = target.and_then(|i| (i < s.color_rules.len()).then_some(i))
+                && let Some(rule) = s.color_rules.get_mut(ix)
+            {
+                rule.name = name;
+                rule.exts = exts;
+            }
+        });
     }
 
     /// The rules can change somewhere else (an import, a late settings load, another window): the
     /// one-at-a-time pick follows. A pick out of range lands on the first rule; a pick that is
     /// still valid is left alone, so the text being typed is not clobbered.
     fn sync_rule_edit(&mut self, cx: &mut Context<Self>) {
-        let rules = SettingsStore::global(cx).read(cx).settings.color_rules.len();
+        let settings = SettingsStore::global(cx).read(cx).settings.clone();
+        let rules = settings.color_rules.len();
         let picked = self.rule_edit.target.get();
         let target = match picked {
             Some(ix) if ix < rules => Some(ix),
             _ => (rules > 0).then_some(0),
         };
-        if target == picked {
+        let current = target.map(|ix| {
+            (
+                settings.color_rules[ix].name.clone(),
+                settings.color_rules[ix].exts.clone(),
+            )
+        });
+        if target == picked && self.rule_edit.synced == current {
             return;
         }
         self.rule_edit.target.set(target);
@@ -1863,6 +1897,7 @@ impl SettingsPanel {
         if n >= MAX_COLOR_RULES {
             return;
         }
+        self.commit_rule_draft(cx);
         let color = RULE_COLORS[n % RULE_COLORS.len()];
         set(cx, move |s| {
             s.color_rules.push(arke_core::color_rule::ColorRule {
@@ -1875,7 +1910,8 @@ impl SettingsPanel {
         cx.notify();
     }
 
-    /// Remove the rule in the editor; the last one moves in.
+    /// Remove the rule in the editor; the one after it moves in, or the last if it was the
+    /// last, so removing in the middle doesn't jump to the end.
     fn rule_remove(&mut self, cx: &mut Context<Self>) {
         let target = self.rule_edit.target.get();
         set(cx, move |s| {
@@ -1888,7 +1924,11 @@ impl SettingsPanel {
             .settings
             .color_rules
             .len();
-        self.rule_edit.target.set(n.checked_sub(1));
+        self.rule_edit.target.set(
+            target
+                .filter(|_| n > 0)
+                .map(|ix| ix.min(n.saturating_sub(1))),
+        );
         self.sync_rule_inputs(cx);
         cx.notify();
     }
@@ -1915,6 +1955,7 @@ impl SettingsPanel {
         });
         if let Some(to) = to {
             let from = from.unwrap();
+            self.commit_rule_draft(cx);
             set(cx, move |s| s.color_rules.swap(from, to));
             self.rule_edit.target.set(Some(to));
             self.sync_rule_inputs(cx);

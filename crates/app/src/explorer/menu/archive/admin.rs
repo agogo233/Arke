@@ -260,7 +260,14 @@ impl Bench {
         progress.done.store(count, Ordering::Relaxed);
         let (result, landed) = ran.unwrap_or_else(|e| (Err(e.into()), None));
         match result {
-            Ok(OpOutcome::Done) => Ok(Placed::AsAdmin(landed.unwrap_or_default())),
+            Ok(OpOutcome::Done) => Ok(Placed::AsAdmin(
+                landed
+                    .unwrap_or_default()
+                    .names
+                    .into_iter()
+                    .map(|(_, name)| name)
+                    .collect(),
+            )),
             Ok(OpOutcome::Cancelled) if progress.refused.load(Ordering::Relaxed) => {
                 Ok(Placed::Refused)
             }

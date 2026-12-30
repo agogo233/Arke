@@ -122,16 +122,28 @@ impl PathColors {
     pub(crate) fn rebase(&mut self, from: &Path, to: &Path) -> bool {
         let from_key = path_key(from);
         let to_key = path_key(to);
-        let prefix = if from_key.ends_with(SEP) {
+        // Remote and archive keys are URLs/paths with `/` whatever the disk's separator is.
+        // The source and destination may be of different kinds, so each keeps its own separator.
+        let from_sep = if arke_core::site::off_disk(Path::new(&from_key)) {
+            '/'
+        } else {
+            SEP
+        };
+        let to_sep = if arke_core::site::off_disk(Path::new(&to_key)) {
+            '/'
+        } else {
+            SEP
+        };
+        let prefix = if from_key.ends_with(from_sep) {
             from_key.clone()
         } else {
-            format!("{from_key}{SEP}")
+            format!("{from_key}{from_sep}")
         };
         let join = |base: &str, rest: &str| {
-            if base.ends_with(SEP) {
+            if base.ends_with(to_sep) {
                 format!("{base}{rest}")
             } else {
-                format!("{base}{SEP}{rest}")
+                format!("{base}{to_sep}{rest}")
             }
         };
         let mut out = HashMap::with_capacity(self.tags.len());
@@ -358,8 +370,9 @@ impl PathColorStore {
         }
     }
 
-    /// Find tags whose paths no longer exist, off the UI thread, then drop them. Network and
-    /// remote paths are skipped: an offline share must never look like a deleted file.
+    /// Find tags whose paths no longer exist, off the UI thread, then drop them. Network paths
+    /// and paths that aren't on the disk at all (archives, servers) are skipped: an offline share
+    /// or an archive entry must never look like a deleted file.
     pub(crate) fn forget_missing(&mut self, cx: &mut Context<Self>) {
         let keys: Vec<String> = self.tags.snapshot().keys().cloned().collect();
         let (tx, rx) = flume::bounded::<Vec<String>>(1);
@@ -370,8 +383,10 @@ impl PathColorStore {
                     .into_iter()
                     .filter(|key| {
                         let path = PathBuf::from(key);
+                        // An offline share or a path that isn't on the disk at all (inside an
+                        // archive, on a server) isn't missing just because the disk can't see it.
                         if arke_core::fs::is_network_path(&path)
-                            || arke_core::remote::is_remote(&path)
+                            || arke_core::site::off_disk(&path)
                         {
                             return false;
                         }

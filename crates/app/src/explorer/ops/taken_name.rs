@@ -286,12 +286,12 @@ impl Explorer {
         let subject = Some((item_name(&path), 1));
         let (job, progress) = self.track_op("op.move", subject, true, cx);
         spawn_thread("merge-folder", move || {
-            let (op, result, undo, reruns) = match merge_op(&*env.fs, &path, &into) {
+            let (op, result, undo, landed, reruns) = match merge_op(&*env.fs, &path, &into) {
                 Ok(op) => {
-                    let (result, undo, _, _, reruns) = env.run(&op, &progress);
-                    (Some(op), result, undo, reruns)
+                    let (result, undo, _, landed, reruns) = env.run(&op, &progress);
+                    (Some(op), result, undo, landed, reruns)
                 }
-                Err(error) => (None, Err(error), None, None),
+                Err(error) => (None, Err(error), None, None, None),
             };
             let mut follow = OpFollowUp {
                 undo,
@@ -299,6 +299,11 @@ impl Explorer {
                 reruns,
                 ..follow
             };
+            if let Some(landed) = &landed
+                && matches!(op.as_ref(), Some(FileOp::Move { .. }))
+            {
+                follow.landed = Some(landed.moves.clone());
+            }
             // The rename again, when the name was free after all or something other than a folder
             // has it now.
             let verb = op.as_ref().map_or("op.move", FileOp::verb);

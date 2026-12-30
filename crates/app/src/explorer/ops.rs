@@ -131,6 +131,10 @@ pub(crate) struct OpFollowUp {
     /// Copied or moved into this folder under these names: once done, they are selected there,
     /// in this pane or in the other one (whichever shows the folder), like a paste.
     arrive: Option<(PathBuf, Vec<Arc<str>>)>,
+    /// Where each copied or moved item really landed (`source` -> destination path). `Some(empty)`
+    /// means the operation was settled and nothing landed (all skipped); `None` means the caller
+    /// did not have the settled result, so the old default name is the fallback.
+    landed: Option<Vec<(PathBuf, PathBuf)>>,
     /// It ran as administrator (#586): a failure offers neither Retry nor running it as
     /// administrator again.
     elevated: bool,
@@ -464,13 +468,13 @@ fn into_itself(op: &FileOp) -> Vec<ItemFailure> {
 }
 
 /// How a job ended: result, how to undo what completed, whether the external copy program took
-/// it over, for a copy or move the names its items landed under in the destination (Keep both
-/// gives some new ones) when known, and the items that failed and can run again.
+/// it over, for a copy or move where each item that went landed (Keep both gives some new
+/// names) when known, and the items that failed and can run again.
 type JobOutcome = (
     Result<OpOutcome, ShellError>,
     Option<Undo>,
     bool,
-    Option<Vec<Arc<str>>>,
+    Option<Landed>,
     Option<Box<Reruns>>,
 );
 
@@ -505,13 +509,22 @@ pub(crate) enum Names {
     Placed(Box<SettledOp>),
 }
 
-/// The names the top-level items of a settled copy or move land under in its destination: their
-/// own, a Keep both name, or for a folder that merged, the folder's. A copy beside itself is
-/// named by the system: known once it is among `created`, what the copy reported making.
-fn landed(settled: &SettledOp, created: &[PathBuf]) -> Vec<Arc<str>> {
+/// Where the items of a settled copy or move land: the top-level items' names (for selecting
+/// what arrived) and every item's exact source -> destination path (for manual color tags, with
+/// nested items of a merged folder included and deepest first so their exact names win over a
+/// folder's prefix rebase).
+#[derive(Default)]
+pub(super) struct Landed {
+    pub(super) names: Vec<(PathBuf, Arc<str>)>,
+    pub(super) moves: Vec<(PathBuf, PathBuf)>,
+}
+
+/// The top-level names and every exact landing of a settled copy or move. A copy beside itself
+/// is named by the system: known once it is among `created`, what the copy reported making.
+fn landed(settled: &SettledOp, created: &[PathBuf]) -> Landed {
     use arke_core::path::key as path_key;
     let (FileOp::Copy { sources, dest } | FileOp::Move { sources, dest }) = &settled.op else {
-        return Vec::new();
+        return Landed::default();
     };
     let home = path_key(dest);
     let tops: std::collections::HashMap<String, &Landing> = settled
@@ -524,6 +537,8 @@ fn landed(settled: &SettledOp, created: &[PathBuf]) -> Vec<Arc<str>> {
         path.file_name()
             .map(|n| Arc::<str>::from(n.to_string_lossy().as_ref()))
     };
+    // Only a top-level copy into its own folder is a duplicate: a folder that merges into one
+    // of the same name hands its items over one by one, each into the folder it merges with.
     let beside: std::collections::HashMap<String, Arc<str>> =
         if tops.values().any(|l| **l == Landing::Duplicate) {
             settled_copies(settled, created)
@@ -533,14 +548,50 @@ fn landed(settled: &SettledOp, created: &[PathBuf]) -> Vec<Arc<str>> {
         } else {
             std::collections::HashMap::new()
         };
-    sources
+    // `settled.op.sources` is already only the items that go (skipped ones were dropped), so
+    // these pairs line up with what was really handed to the copy engine.
+    let names = sources
         .iter()
-        .filter_map(|source| match tops.get(&path_key(source)) {
-            Some(Landing::Renamed(name)) => Some(Arc::from(name.as_str())),
-            Some(Landing::Duplicate) => beside.get(&path_key(source)).cloned(),
-            _ => name_of(source),
+        .filter_map(|source| {
+            let name = match tops.get(&path_key(source)) {
+                Some(Landing::Renamed(name)) => Some(Arc::from(name.as_str())),
+                Some(Landing::Duplicate) => beside.get(&path_key(source)).cloned(),
+                Some(Landing::Free | Landing::Replaces) => name_of(source),
+                None => name_of(source),
+            }?;
+            Some((source.clone(), name))
         })
-        .collect()
+        .collect();
+    let mut moves = Vec::new();
+    for item in &settled.items {
+        let target = match &item.landing {
+            Landing::Duplicate => beside
+                .get(&path_key(&item.source))
+                .map(|name| item.folder.join(&**name)),
+            _ => item.target(),
+        };
+        if let Some(target) = target {
+            moves.push((item.source.clone(), target));
+        }
+    }
+    // A top-level folder that merged into an existing folder has no `Placed` of its own; its
+    // own path is still where it landed.
+    for source in sources {
+        if !moves
+            .iter()
+            .any(|(from, _)| path_key(from) == path_key(source))
+            && let Some(name) = source.file_name()
+        {
+            moves.push((source.clone(), dest.join(name)));
+        }
+    }
+    moves.sort_by_key(|(from, _)| std::cmp::Reverse(from.components().count()));
+    Landed { names, moves }
+}
+
+/// The names alone of [`Landed::names`].
+fn landed_names(landed: &[(PathBuf, Arc<str>)]) -> Vec<Arc<str>> {
+    landed.iter().map(|(_, name)| Arc::clone(name)).collect()
 }
 
 /// Which copy belongs to which source in a settled copy: each item's own target, and for the
@@ -787,7 +838,7 @@ impl JobEnv {
             Ok(settled) => settled,
             // Nothing is left to do (everything skipped): nothing landed.
             Err(OpOutcome::Done) => {
-                return (Ok(OpOutcome::Done), None, false, Some(Vec::new()), None);
+                return (Ok(OpOutcome::Done), None, false, Some(Landed::default()), None);
             }
             Err(outcome) => return (Ok(outcome), None, false, None, None),
         };
@@ -929,13 +980,13 @@ impl JobEnv {
 
     /// Runs an operation as administrator after waiting for its turn on the drives it touches;
     /// a copy or move settles its name conflicts with the user first, as `names` says. Also
-    /// returns, for a copy or move, the names its items landed under. Background thread.
+    /// returns, for a copy or move, where each item that went landed. Background thread.
     pub(super) fn run_elevated(
         &self,
         op: &FileOp,
         progress: &Arc<OpProgress>,
         names: &Names,
-    ) -> (Result<OpOutcome, ShellError>, Option<Vec<Arc<str>>>) {
+    ) -> (Result<OpOutcome, ShellError>, Option<Landed>) {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let turn = match self.op_turn(op, progress) {
                 Ok(turn) => turn,
@@ -949,7 +1000,13 @@ impl JobEnv {
                 Names::Ask(earlier) if matches!(op, FileOp::Copy { .. } | FileOp::Move { .. }) => {
                     match self.settle(op, progress, earlier) {
                         Ok(settled) => settled,
-                        Err(outcome) => return (Ok(outcome), None),
+                        // Everything skipped: known to have landed nothing.
+                        Err(outcome) => {
+                            return (
+                                Ok(outcome),
+                                matches!(outcome, OpOutcome::Done).then(Landed::default),
+                            );
+                        }
                     }
                 }
                 Names::Ask(_) => SettledOp::plain(op.clone()),
@@ -1111,8 +1168,13 @@ fn move_virtual_drop(
             feedback.copied();
         }
     }
-    if let (Some(names), Some((_, arrive))) = (landed, follow.arrive.as_mut()) {
-        *arrive = names;
+    if let Some(landed) = landed {
+        if let Some((_, arrive)) = follow.arrive.as_mut() {
+            *arrive = landed_names(&landed.names);
+        }
+        if matches!(op, FileOp::Copy { .. } | FileOp::Move { .. }) {
+            follow.landed = Some(landed.moves);
+        }
     }
     follow.handed_off = handed_off;
     // Undone like a copy: what arrived is removed (to the Recycle Bin), not put back in the
@@ -1470,10 +1532,14 @@ pub(crate) fn removed_paths(op: &FileOp, result: &Result<OpOutcome, ShellError>)
 }
 
 /// The (from, to) pairs a finished rename or move says its manual color tags should follow: one
-/// per renamed item, and one per moved item, to its destination. Copies don't travel with their
-/// tags. Where a move met a taken name ("keep both"), the pair points at the plain destination
-/// and the tag orphans until "clear missing"; a settled landing isn't known here.
-fn color_tag_rebases(op: &FileOp) -> Vec<(PathBuf, PathBuf)> {
+/// per renamed item, and one per moved item, to where it actually landed. Copies don't travel
+/// with their tags. `landed` is the settled source -> destination pairing, `Some(empty)` when
+/// everything was skipped (so nothing moves), and `None` when the operation did not report the
+/// settled result (only then the plain destination name is used as a fallback).
+fn color_tag_rebases(
+    op: &FileOp,
+    landed: Option<&[(PathBuf, PathBuf)]>,
+) -> Vec<(PathBuf, PathBuf)> {
     let mut out = Vec::new();
     match op {
         FileOp::Rename { path, new_name } => {
@@ -1489,9 +1555,13 @@ fn color_tag_rebases(op: &FileOp) -> Vec<(PathBuf, PathBuf)> {
             }
         }
         FileOp::Move { sources, dest } => {
-            for source in sources {
-                if let Some(name) = source.file_name() {
-                    out.push((source.clone(), dest.join(name)));
+            if let Some(landed) = landed {
+                out.extend(landed.iter().cloned());
+            } else {
+                for source in sources {
+                    if let Some(name) = source.file_name() {
+                        out.push((source.clone(), dest.join(name)));
+                    }
                 }
             }
         }
@@ -1898,7 +1968,10 @@ impl Explorer {
             } else {
                 (Ok(OpOutcome::Cancelled), None, false, None, None)
             };
-            let result = match (dropped, &landed, &arrive) {
+            let names = landed
+                .as_ref()
+                .map(|landed| landed_names(&landed.names));
+            let result = match (dropped, names.as_deref(), &arrive) {
                 (Some(dropped), Some(names), Some((dest, _))) if !handed_off => {
                     dropped.checked(result, sources, dest, names)
                 }
@@ -1906,13 +1979,15 @@ impl Explorer {
             };
             if !writable.is_empty()
                 && matches!(result, Ok(OpOutcome::Done))
-                && let (Some(names), Some((dest, _))) = (&landed, &arrive)
+                && let (Some(names), Some((dest, _))) = (names.as_deref(), &arrive)
             {
                 writable.unlock_copies(dest, names);
             }
-            let arrive = match (landed, arrive) {
-                (Some(names), Some((dir, _))) => Some((dir, names)),
-                (_, arrive) => arrive,
+            let (arrive, landed) = match (landed, arrive, names) {
+                (Some(landed), Some((dir, _)), Some(names)) => {
+                    (Some((dir, names)), Some(landed.moves))
+                }
+                (_, arrive, _) => (arrive, None),
             };
             deliver(
                 &tx,
@@ -1926,6 +2001,7 @@ impl Explorer {
                         handed_off,
                         touched,
                         arrive,
+                        landed,
                         reruns,
                         ..OpFollowUp::default()
                     }),
@@ -2352,6 +2428,11 @@ impl Explorer {
             let (result, landed) = env.run_elevated(&op, &progress, &names);
             let (follow, op) = follow.after_bin_ask(op, listening.answered(), &result);
             let refused = progress.refused.load(std::sync::atomic::Ordering::Relaxed);
+            let arrive = landed.as_ref().and_then(|landed| {
+                dest.as_ref()
+                    .map(|dir| (dir.clone(), landed_names(&landed.names)))
+            });
+            let landed = landed.map(|landed| landed.moves);
             deliver(
                 &tx,
                 AppEvent::OpFinished {
@@ -2359,7 +2440,8 @@ impl Explorer {
                     result,
                     follow: Box::new(OpFollowUp {
                         job,
-                        arrive: dest.zip(landed),
+                        arrive,
+                        landed,
                         op: Some(Box::new(op)),
                         refused,
                         ..follow
@@ -2444,10 +2526,15 @@ impl Explorer {
     }
 
     pub(crate) fn run_op(&mut self, op: FileOp, follow: OpFollowUp, cx: &mut Context<Self>) {
-        let env = JobEnv {
+        let mut env = JobEnv {
             merged: follow.merged.clone(),
             ..self.job_env(false, cx)
         };
+        // A redo restores what an undo took away; it must not silently replace something that
+        // took its place meanwhile under the Replace policy.
+        if follow.redone.is_some() {
+            env.conflict_policy = crate::settings::ConflictPolicy::Ask;
+        }
         let tx = self.events_tx.clone();
         self.running.start();
         self.notice.text = None;
@@ -2465,8 +2552,14 @@ impl Explorer {
                 env.make_folder_again(folder);
             }
             let listening = super::bin_ask::listen(&op, &progress, &tx, &env.fs);
-            let (result, undo, _, _, reruns) = env.run(&op, &progress);
-            let (follow, op) = follow.after_bin_ask(op, listening.answered(), &result);
+            let (result, undo, _, landed, reruns) = env.run(&op, &progress);
+            let (mut follow, op) = follow.after_bin_ask(op, listening.answered(), &result);
+            if let Some(landed) = landed
+                && let FileOp::Copy { dest, .. } | FileOp::Move { dest, .. } = &op
+            {
+                follow.arrive = Some((dest.clone(), landed_names(&landed.names)));
+                follow.landed = Some(landed.moves);
+            }
             let follow = follow.looked_after(&op, &result, &*env.fs);
             // A new file of a type: given its start before it shows to be renamed (#735).
             if let (Ok(OpOutcome::Done), Some(fill), FileOp::NewFile { parent, name }) =
@@ -2678,7 +2771,7 @@ impl Explorer {
         if matches!(result, Ok(OpOutcome::Done))
             && let Some(op) = follow.op.as_ref()
         {
-            for (from, to) in color_tag_rebases(op) {
+            for (from, to) in color_tag_rebases(op, follow.landed.as_deref()) {
                 crate::path_colors::PathColorStore::global(cx).update(cx, |store, cx| {
                     store.rebase(&from, &to, cx);
                 });
@@ -3363,12 +3456,61 @@ mod tests {
         let created = [s.join("a - Copy.txt"), s.join("b.txt")];
         let names = |created: &[PathBuf]| -> Vec<String> {
             landed(&op, created)
+                .names
                 .iter()
-                .map(ToString::to_string)
+                .map(|(_, name)| name.to_string())
                 .collect()
         };
         assert_eq!(names(&created), ["a - Copy.txt", "b.txt"]);
         assert_eq!(names(&[]), ["b.txt"]);
+    }
+
+    /// Where each item to follow with its color tag landed: a folder merged into one of the same
+    /// name has its own path and every item inside it at the folder it merged into, under its
+    /// Keep both name where it got one, deepest first so a nested item's exact place is applied
+    /// before its folder's prefix.
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn landed_moves_cover_nested_items_of_a_merged_folder() {
+        let op = SettledOp {
+            items: vec![
+                placed(
+                    r"C:\s\Docs\sub\deep.txt",
+                    r"E:\docs\Sub",
+                    Landing::Renamed("deep (2).txt".into()),
+                ),
+                placed(
+                    r"C:\s\Docs\sub\same.txt",
+                    r"E:\docs\Sub",
+                    Landing::Free,
+                ),
+                placed(r"C:\s\x.txt", r"E:\", Landing::Free),
+            ],
+            ..SettledOp::plain(FileOp::Move {
+                sources: [r"C:\s\Docs", r"C:\s\x.txt"]
+                    .map(PathBuf::from)
+                    .to_vec(),
+                dest: PathBuf::from(r"E:\"),
+            })
+        };
+        assert_eq!(
+            landed(&op, &[]).moves,
+            [
+                (
+                    PathBuf::from(r"C:\s\Docs\sub\deep.txt"),
+                    PathBuf::from(r"E:\docs\Sub\deep (2).txt")
+                ),
+                (
+                    PathBuf::from(r"C:\s\Docs\sub\same.txt"),
+                    PathBuf::from(r"E:\docs\Sub\same.txt")
+                ),
+                (
+                    PathBuf::from(r"C:\s\x.txt"),
+                    PathBuf::from(r"E:\x.txt")
+                ),
+                (PathBuf::from(r"C:\s\Docs"), PathBuf::from(r"E:\Docs")),
+            ]
+        );
     }
 
     /// Items that failed only for properties the destination can't keep (#613) run again where

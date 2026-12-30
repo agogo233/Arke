@@ -163,6 +163,11 @@ pub fn resolve_at(rules: &[ColorRule], entry: &Entry, clock: Clock) -> Option<u3
         if !rule.exts.is_empty() && !exts_match(&rule.exts, entry) {
             continue;
         }
+        // A folder has no size of its own in a listing (it reads as zero), so a size band
+        // describes files only: it never matches folders, even under the Both scope.
+        if rule.size != ColorRuleSize::Any && entry.is_dir_like() {
+            continue;
+        }
         if !size_matches(rule.size, entry.size) {
             continue;
         }
@@ -611,6 +616,21 @@ mod tests {
         let file_link = Entry::new("lnk", EntryKind::Link { is_dir: false }, 0, None, 0);
         assert!(scope_allows(ColorRuleScope::Files, &file_link));
         assert!(!scope_allows(ColorRuleScope::Folders, &file_link));
+    }
+
+    #[test]
+    fn a_size_band_never_matches_a_folder() {
+        let mut sized = rule();
+        sized.size = ColorRuleSize::Empty;
+        sized.scope = ColorRuleScope::Both;
+        let d = folder("empty-looking");
+        assert_eq!(resolve_at(&[sized.clone()], &d, Clock::default()), None);
+        // Files still match, and an unsized rule still covers folders.
+        let f = file("zero.txt", 0, 0);
+        assert_eq!(resolve_at(&[sized.clone()], &f, Clock::default()), Some(sized.color));
+        let mut any = rule();
+        any.color = 0x123456;
+        assert_eq!(resolve_at(&[any], &d, Clock::default()), Some(0x123456));
     }
 
     #[test]

@@ -23,8 +23,9 @@ use super::rows::{
 };
 use super::tiles::{Held, THEME_TILE, mode_tiles, pick, radio_group, swatch, swatch_size};
 use super::{
-    Browse, Page, RULE_ATTR_ARCHIVE, RULE_ATTR_COMPRESSED, RULE_ATTR_ENCRYPTED, RULE_ATTR_HIDDEN,
-    RULE_ATTR_READONLY, RULE_ATTR_SYSTEM, RULE_COLORS, SettingsEvent, SettingsPanel,
+    Browse, MAX_COLOR_RULES, Page, RULE_ATTR_ARCHIVE, RULE_ATTR_COMPRESSED, RULE_ATTR_ENCRYPTED,
+    RULE_ATTR_HIDDEN, RULE_ATTR_READONLY, RULE_ATTR_SYSTEM, RULE_COLORS, SettingsEvent,
+    SettingsPanel,
 };
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
@@ -1088,11 +1089,15 @@ pub(super) fn color_rules(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyE
             t!("settings.color_rules_count", n = active).into_owned()
         })
         .into_any_element();
-    let add = text_button(
+    let add = crate::components::Button::new(
         "color-rule-add",
-        t!("settings.color_rules_add"),
-        cx.listener(|this, _: &ClickEvent, _, cx| this.rule_add(cx)),
-    );
+        t!("settings.color_rules_add").to_string(),
+    )
+    .in_row()
+    .key_stop()
+    .disabled(n >= MAX_COLOR_RULES)
+    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.rule_add(cx)))
+    .into_any_element();
     let target = p
         .panel
         .rule_edit
@@ -1117,6 +1122,7 @@ pub(super) fn color_rules(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyE
         let pick = move |value: usize, cx: &mut App| {
             if let Some(panel) = panel.upgrade() {
                 panel.update(cx, |this, cx| {
+                    this.commit_rule_draft(cx);
                     this.rule_edit.target.set(Some(value));
                     this.sync_rule_inputs(cx);
                     cx.notify();

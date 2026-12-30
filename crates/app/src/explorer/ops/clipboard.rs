@@ -646,8 +646,11 @@ fn run_pasted(
     follow: &mut OpFollowUp,
 ) -> Result<OpOutcome, ShellError> {
     let (result, undo, handed_off, landed, reruns) = env.run(&op, progress);
-    if let Some(names) = landed {
-        follow.select = names;
+    if let Some(landed) = landed {
+        if matches!(op, FileOp::Copy { .. } | FileOp::Move { .. }) {
+            follow.select = super::landed_names(&landed.names);
+            follow.landed = Some(landed.moves);
+        }
     }
     follow.undo = undo;
     follow.reruns = reruns;

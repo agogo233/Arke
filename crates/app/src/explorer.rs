@@ -1763,6 +1763,9 @@ impl Explorer {
             _subscriptions: subscriptions,
         };
         this.navigate(start_path, NavKind::New, cx);
+        // Rules that follow the clock are watched from the first frame, not only after the
+        // settings next change (a pane opened with such a rule already on must keep up).
+        this.rule_clock_tick(cx);
         // Whoever opens the pane because the folder was asked for says so.
         this.printers = Printers::Stay;
         this

@@ -1065,7 +1065,16 @@ impl Explorer {
         } else {
             item(lab("shelf", t!("menu.add_to_shelf")), KEYED, C::AddToShelf)
         });
-        entries.push(self.color_submenu(targets, tags));
+        // Manual color tags are for paths on this computer's disk: an archive entry or a
+        // server's path is never a file whose tag could be kept in step or cleared as missing.
+        let tagged: Vec<(PathBuf, bool)> = targets
+            .iter()
+            .filter(|(path, _)| !arke_core::site::off_disk(path))
+            .cloned()
+            .collect();
+        if !tagged.is_empty() {
+            entries.push(self.color_submenu(&tagged, tags));
+        }
         entries.push(item(
             lab("copy_path", t!("menu.copy_path")),
             None,
