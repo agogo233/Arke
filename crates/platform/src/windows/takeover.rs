@@ -2321,27 +2321,10 @@ pub fn reveal_in_explorer(path: &Path, select: bool) -> Result<(), PlatformError
             }
         }
     } else {
-        // Without a selection the shell's default verb shows the folder or drive itself (in its own
-        // window, reusing an open one), not the parent with it selected.
-        let open_path = || -> Result<(), PlatformError> {
-            let file = windows::core::HSTRING::from(path.as_os_str());
-            let mut info = SHELLEXECUTEINFOW {
-                cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
-                fMask: SEE_MASK_NOASYNC,
-                lpFile: PCWSTR(file.as_ptr()),
-                nShow: SW_SHOWNORMAL.0,
-                ..Default::default()
-            };
-            // SAFETY: the string pointer in info is valid for the call. Only asks the shell to open.
-            unsafe { ShellExecuteExW(&raw mut info) }.map_err(PlatformError::from)
-        };
-        open_path().or_else(|err| {
-            log::info!(
-                "takeover: reveal_in_explorer: opening {} failed, falling back to explorer.exe: {err}",
-                path.display()
-            );
-            launch_explorer()
-        })
+        // Without a selection, start Explorer explicitly rather than asking the shell for the
+        // folder's default verb: "Open folders in Arke" registers Arke for both Folder\shell\open
+        // and Folder\shell\explore, so the default verb would bring Arke back instead.
+        launch_explorer()
     };
 
     if com.is_ok() {
