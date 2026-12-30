@@ -1367,9 +1367,6 @@ impl UpdateState {
 
 /// Check for updates in the background; results go to [`UpdateState`].
 pub(crate) fn start_check(channel: Channel, cx: &mut App) {
-    if !build_info::UPDATES_ENABLED {
-        return;
-    }
     if matches!(
         UpdateState::get(cx),
         UpdateState::Checking | UpdateState::Downloading(..)
@@ -1841,10 +1838,7 @@ pub(crate) fn channel_changed(channel: Channel, cx: &mut App) {
         .read(cx)
         .settings
         .update_auto;
-    let can_check = auto
-        && build_info::UPDATES_ENABLED
-        && !build_info::RELEASES_REPO.is_empty()
-        && package_manager().is_none();
+    let can_check = auto && crate::update_quiet::host(cx).can_update();
     // A background download the new channel doesn't offer is dropped; one it does stays.
     if crate::update_quiet::channel_changed(channel, cx) {
         if can_check {
@@ -1901,11 +1895,7 @@ pub(crate) fn auto_check(cx: &mut App) {
         .read(cx)
         .settings
         .clone();
-    if !settings.update_auto
-        || !build_info::UPDATES_ENABLED
-        || build_info::RELEASES_REPO.is_empty()
-        || package_manager().is_some()
-    {
+    if !settings.update_auto || !crate::update_quiet::host(cx).can_update() {
         return;
     }
     if check_due(settings.update_checked, unix_now()) {

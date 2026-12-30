@@ -364,8 +364,12 @@ fn body(
             .child(status_block(status))
             .children(settings)
     };
-    if !source || !build_info::UPDATES_ENABLED {
+    if !source {
         let none = Status::plain(Icon::Info, theme::text_muted(), t!("update.no_source"));
+        return out(none).into_any_element();
+    }
+    if !build_info::UPDATES_ENABLED {
+        let none = Status::plain(Icon::Info, theme::text_muted(), t!("update.disabled"));
         return out(none).into_any_element();
     }
     let channel = s.update_channel();
