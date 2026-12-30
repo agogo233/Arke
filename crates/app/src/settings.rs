@@ -838,8 +838,8 @@ pub(crate) enum NavScope {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ConflictPolicy {
-    /// Ask before replacing: the name conflict dialog of copies and moves, a single confirmation
-    /// for extractions into a folder that already holds files.
+    /// Ask before replacing: the name conflict dialog of copies, moves and extractions into a
+    /// folder that already holds files (one choice per name, or for all at once).
     #[default]
     Ask,
     /// Replace directly: conflicting files are replaced without a question.

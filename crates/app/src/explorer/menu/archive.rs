@@ -43,9 +43,9 @@ pub(crate) struct ExtractJob {
     /// The folder it makes its new folder or zip in, and that name (lowercase): taken for the jobs
     /// queued after it, before it exists.
     claim: Option<(PathBuf, String)>,
-    /// Whether same-named files in the destination are replaced (extracts only; the answer a
-    /// "replace?" confirmation gave, carried through a password retry). `None` when it wasn't
-    /// decided before the extraction started.
+    /// Whether same-named files in the destination are replaced (extracts only; the Replace
+    /// policy's answer, carried through a password retry). `None` when the conflict dialog
+    /// asks per name as files are met.
     pub(crate) overwrite: Option<bool>,
 }
 
@@ -358,52 +358,30 @@ impl Explorer {
     }
 
     /// Extracts a batch of archives, in the order asked. Same-named files in the destination are
-    /// settled by `settings.conflict_policy`: "replace" goes straight to it; "ask" asks once for
-    /// the whole batch, and only when something can meet files there (extracting into a new
-    /// folder can't).
+    /// settled by `settings.conflict_policy`: "replace" goes straight to it; "ask" extracts and
+    /// lets the conflict dialog ask for each name that is really there (or for all at once), so an
+    /// empty destination never shows a question and files with free names are never held up.
     pub(crate) fn extract_archives(
         &mut self,
         reqs: Vec<crate::explorer::ExtractRequest>,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if reqs.is_empty() {
-            return;
-        }
         let policy = crate::settings::SettingsStore::global(cx)
             .read(cx)
             .settings
             .conflict_policy;
-        match policy {
-            crate::settings::ConflictPolicy::Replace => {
-                for req in reqs {
-                    self.extract_archive_with(
-                        req.archive_path,
-                        req.here,
-                        req.password,
-                        Some(true),
-                        cx,
-                    );
-                }
-            }
-            crate::settings::ConflictPolicy::Ask => {
-                if reqs.iter().any(|req| req.here) {
-                    // One question for the batch; its answer settles every archive the same way.
-                    self.ask(
-                        t!("extract.ask_replace_title").into_owned(),
-                        t!("extract.ask_replace_body").into_owned(),
-                        t!("extract.ask_replace_ok").into_owned(),
-                        false,
-                        crate::explorer::confirm::ConfirmAction::Extract(reqs),
-                        window,
-                        cx,
-                    );
-                } else {
-                    // A new folder for each: nothing there can be replaced.
-                    for req in reqs {
-                        self.extract_archive(req.archive_path, req.here, req.password, cx);
-                    }
-                }
+        for req in reqs {
+            if policy == crate::settings::ConflictPolicy::Replace {
+                self.extract_archive_with(
+                    req.archive_path,
+                    req.here,
+                    req.password,
+                    Some(true),
+                    cx,
+                );
+            } else {
+                self.extract_archive(req.archive_path, req.here, req.password, cx);
             }
         }
     }

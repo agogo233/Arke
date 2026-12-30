@@ -1059,19 +1059,15 @@ fn extract_zip_from_context_menu(cx: &mut TestAppContext) {
         "extracted folder should be selected"
     );
 
-    // Extract here again: "ask" (the default) asks first; keeping the existing files still
-    // extracts the rest, with the same-named one skipped.
+    // Extract here again: "ask" (the default) asks about the file whose name is really taken
+    // (the conflict dialog), while the free ones come out; skipping it leaves the user's file.
     std::fs::write(sandbox.join("readme.txt"), "user").unwrap();
     right_click(&view, cx, Some(0));
     run_command(&view, cx, MenuCommand::ExtractHere);
-    view.update(cx, |v, _| {
-        assert_eq!(
-            v.confirm_title().as_deref(),
-            Some(&*t!("extract.ask_replace_title")),
-            "asks before replacing"
-        );
+    wait_until(cx, &view, "asks about readme.txt", |v| {
+        v.conflict_rows().is_some_and(|rows| rows.len() == 1)
     });
-    cx.simulate_keystrokes("escape");
+    cx.simulate_keystrokes("3 enter");
     cx.run_until_parked();
     let skipped = before_mark(&t!("extract.skipped_existing_other", count = MARK));
     wait_until(cx, &view, "extract here kept", |v| {

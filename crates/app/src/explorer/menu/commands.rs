@@ -163,8 +163,8 @@ impl Explorer {
             }
             C::ExtractAll => self.extract_all(cx),
             C::ExtractToFolder | C::ExtractHere => {
-                // Several selected: each in turn, in the order of the selection (#407). One
-                // question for the whole batch when it asks (`extract_archives`).
+                // Several selected: each in turn, in the order of the selection (#407). The
+                // conflict dialog asks per name that is really taken (`extract_archives`).
                 let here = command == C::ExtractHere;
                 let reqs = targets
                     .iter()
@@ -340,6 +340,9 @@ impl Explorer {
             C::ColorTag(color) => {
                 let store = crate::path_colors::PathColorStore::global(cx);
                 for (path, _) in &targets {
+                    if arke_core::site::off_disk(path) {
+                        continue;
+                    }
                     store.update(cx, |store, cx| store.set(path, color, cx));
                 }
             }

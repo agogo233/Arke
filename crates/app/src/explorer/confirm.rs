@@ -271,10 +271,6 @@ pub(crate) enum ConfirmAction {
     /// Copy or move again, without the properties the destination can't keep, the items kept
     /// back for them; cancelling skips them (#613).
     DropProperties(Box<PropertiesAsk>),
-    /// The extraction batch of `settings.conflict_policy`'s "ask": confirming replaces the files
-    /// already in the destinations, cancelling extracts the rest and keeps what is there
-    /// (`menu/archive.rs`).
-    Extract(Vec<super::ExtractRequest>),
     /// Run a rename or a new item refused for lack of permission again, as administrator (#586).
     /// Confirming keeps the dialog up while the system's prompt is: a "no" there comes back to
     /// it, anything else closes it.
@@ -314,8 +310,6 @@ impl ConfirmAction {
     fn cancel_label(&self) -> SharedString {
         match self {
             Self::DropProperties(_) => t!("conflict.skip"),
-            // The extraction still runs, only without replacing: "keep" what is there.
-            Self::Extract(_) => t!("extract.ask_replace_keep"),
             Self::Op(..)
             | Self::NoBin { .. }
             | Self::Elevate(_)
@@ -820,17 +814,6 @@ impl Explorer {
                 );
             }
             ConfirmAction::DropProperties(ask) => self.run_without_properties(*ask, cx),
-            ConfirmAction::Extract(reqs) => {
-                for req in reqs {
-                    self.extract_archive_with(
-                        req.archive_path,
-                        req.here,
-                        req.password,
-                        Some(true),
-                        cx,
-                    );
-                }
-            }
             ConfirmAction::TakenName(taken) => self.taken_name_agreed(*taken, cx),
             // Both answered above.
             ConfirmAction::Elevate(_) | ConfirmAction::Bin(_) => {}
@@ -873,8 +856,7 @@ impl Explorer {
 
     /// Cancel (Esc, the button, clicking outside): the dialog fades out. Confirming closes it at
     /// once, since the operation starts right away. Items kept back for properties the
-    /// destination can't keep are skipped, and reported as such. Declining a "replace?" for an
-    /// extraction keeps what is there but still extracts the rest.
+    /// destination can't keep are skipped, and reported as such.
     fn confirm_cancel(&mut self, _: &ConfirmCancel, window: &mut Window, cx: &mut Context<Self>) {
         if self.admin_dialog_waiting() {
             return;
@@ -890,14 +872,9 @@ impl Explorer {
                     self.taken_name_declined(taken);
                     None
                 }
-                ConfirmAction::Extract(..) | ConfirmAction::Op(..)
-                | ConfirmAction::NoBin { .. }
+                ConfirmAction::Op(..) | ConfirmAction::NoBin { .. }
                 | ConfirmAction::Elevate(_)
                 | ConfirmAction::Redirect { .. } => None,
-            };
-            let keep = match &confirm.action {
-                ConfirmAction::Extract(reqs) => Some(reqs.clone()),
-                _ => None,
             };
             crate::motion::Leaving::start(
                 self,
@@ -908,17 +885,6 @@ impl Explorer {
             window.focus(&self.list_focus, cx);
             if let Some(failed) = skipped {
                 self.skip_without_properties(&failed, cx);
-            }
-            if let Some(reqs) = keep {
-                for req in reqs {
-                    self.extract_archive_with(
-                        req.archive_path,
-                        req.here,
-                        req.password,
-                        Some(false),
-                        cx,
-                    );
-                }
             }
             cx.notify();
         }
